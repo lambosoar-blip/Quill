@@ -39,12 +39,19 @@
   /* ------------------------------------------------------------ helpers */
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
 
-  function toast(msg) {
+  function toast(msg, actionLabel, action) {
     var t = $('#toast');
     t.textContent = msg;
+    if (actionLabel) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = actionLabel;
+      b.addEventListener('click', function () { t.classList.remove('show'); action(); });
+      t.appendChild(b);
+    }
     t.classList.add('show');
     clearTimeout(toast.timer);
-    toast.timer = setTimeout(function () { t.classList.remove('show'); }, 2400);
+    toast.timer = setTimeout(function () { t.classList.remove('show'); }, actionLabel ? 5000 : 2400);
   }
 
   function escapeHtml(s) {
@@ -134,7 +141,65 @@
   }
 
   /* ------------------------------------------------------------ library */
+  var TRASH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+
+  function setEditing(on) {
+    document.body.classList.toggle('editing', on);
+    $('#editBtn').textContent = on ? 'Done' : 'Edit';
+    closeSwipes();
+  }
+
+  function closeSwipes(except) {
+    Array.prototype.forEach.call(document.querySelectorAll('.doc-item.open'), function (i) {
+      if (i !== except) i.classList.remove('open');
+    });
+  }
+
+  function removeDoc(d, li) {
+    li.classList.add('removing');
+    setTimeout(function () {
+      store.del(d.id).then(function () {
+        li.remove();
+        var left = document.querySelectorAll('.doc-item').length;
+        if (!left) { setEditing(false); $('#editBtn').hidden = true; $('#empty').hidden = false; }
+        toast('Document deleted', 'Undo', function () { store.put(d).then(showLibrary); });
+      });
+    }, 280);
+  }
+
+  function addSwipe(li, card) {
+    var sx = 0, sy = 0, dx = 0, base = 0, dragging = null;
+    card.addEventListener('touchstart', function (e) {
+      if (document.body.classList.contains('editing')) return;
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; dragging = null;
+      base = li.classList.contains('open') ? -100 : 0;
+    }, { passive: true });
+    card.addEventListener('touchmove', function (e) {
+      if (dragging === false || document.body.classList.contains('editing')) return;
+      dx = e.touches[0].clientX - sx;
+      var dy = e.touches[0].clientY - sy;
+      if (dragging === null) {
+        if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) { dragging = true; li.classList.add('dragging'); closeSwipes(li); }
+        else if (Math.abs(dy) > 8) { dragging = false; return; }
+        else return;
+      }
+      e.preventDefault();
+      var x = Math.min(0, Math.max(-150, base + dx));
+      card.style.transform = 'translateX(' + x + 'px)';
+    }, { passive: false });
+    card.addEventListener('touchend', function () {
+      if (!dragging) return;
+      li.classList.remove('dragging');
+      card.style.transform = '';
+      li.classList.toggle('open', base + dx < -45);
+      li.justSwiped = true;
+      setTimeout(function () { li.justSwiped = false; }, 400);
+      dragging = null;
+    });
+  }
+
   function showLibrary() {
+    if (window.quillUpdateReady) { location.reload(); return; }
     document.body.className = 'show-library';
     current = null;
     store.all().then(function (docs) {
@@ -142,18 +207,37 @@
       var list = $('#docList');
       list.innerHTML = '';
       $('#empty').hidden = docs.length > 0;
+      $('#editBtn').hidden = docs.length === 0;
+      setEditing(false);
       docs.forEach(function (d) {
         var li = document.createElement('li');
-        li.className = 'doc-card';
+        li.className = 'doc-item';
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'doc-del';
+        del.innerHTML = TRASH_ICON + '<span>Delete</span>';
+        del.addEventListener('click', function () { removeDoc(d, li); });
+        var card = document.createElement('div');
+        card.className = 'doc-card';
         var h = document.createElement('h2'); h.textContent = d.title;
         var p = document.createElement('p'); p.textContent = d.snippet || '';
         var t = document.createElement('time'); t.textContent = niceDate(d.updated);
-        li.appendChild(h); li.appendChild(p); li.appendChild(t);
-        li.addEventListener('click', function () { openDoc(d.id); });
+        card.appendChild(h); card.appendChild(p); card.appendChild(t);
+        card.addEventListener('click', function () {
+          if (li.justSwiped || document.body.classList.contains('editing')) return;
+          if (document.querySelector('.doc-item.open')) { closeSwipes(); return; }
+          openDoc(d.id);
+        });
+        addSwipe(li, card);
+        li.appendChild(del); li.appendChild(card);
         list.appendChild(li);
       });
     });
   }
+
+  $('#editBtn').addEventListener('click', function () {
+    setEditing(!document.body.classList.contains('editing'));
+  });
 
   function openDoc(id) {
     store.get(id).then(function (d) { if (d) showEditor(d); });
@@ -197,8 +281,8 @@
     var text = refreshMeta();
     current.html = editor.innerHTML;
     current.title = titleOf(text);
-    var rest = text.replace(/\s+/g, ' ').trim();
-    current.snippet = rest.slice(current.title.replace(/…$/, '').length).trim().slice(0, 180);
+    var lines = text.split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+    current.snippet = lines.slice(1).join(' ').replace(/\s+/g, ' ').slice(0, 180);
     current.updated = Date.now();
     var doc = current;
     return store.put(doc).then(function () {
@@ -431,5 +515,12 @@
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(function () {});
+    // when a new version arrives, reload (but never while someone is writing)
+    if (navigator.serviceWorker.controller) {
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (document.body.classList.contains('show-library')) location.reload();
+        else window.quillUpdateReady = true;
+      });
+    }
   }
 })();

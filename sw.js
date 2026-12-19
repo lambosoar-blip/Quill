@@ -1,11 +1,11 @@
 /* Keeps Quill working offline. Bump VERSION when files change. */
-var VERSION = 'quill-v1';
+var VERSION = 'quill-v2';
 var FILES = ['./', 'index.html', 'style.css', 'app.js', 'docx.js', 'manifest.webmanifest',
   'vendor/jszip.min.js', 'vendor/mammoth.browser.min.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
+  e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(FILES.map(function (f) { return new Request(f, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); }));
 });
 
 self.addEventListener('activate', function (e) {
