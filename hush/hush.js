@@ -21,7 +21,7 @@ if (window.GPUAdapter && GPUAdapter.prototype.requestDevice) {
   };
 }
 
-var HUSH_VERSION = 6;
+var HUSH_VERSION = 7;
 var $ = function (id) { return document.getElementById(id); };
 function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
@@ -33,9 +33,9 @@ var MODELS = [
     f16: 'Llama-3.2-1B-Instruct-q4f16_1-MLC', f32: 'Llama-3.2-1B-Instruct-q4f32_1-MLC' },
   { key: 'qwen15', name: 'Juniper', size: '1.5B', blurb: 'Noticeably smarter, a little slower.',
     f16: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC' },
-  { key: 'qwen35', name: 'Cedar', size: '2B', blurb: 'The newest design, and the best at facts for its size.', badge: 'Smartest', think: true,
+  { key: 'qwen35', name: 'Cedar', size: '2B', blurb: 'The newest design, and the best at facts for its size.', badge: 'Smartest', think: true, ctx: 2048,
     f16: 'Qwen3.5-2B-q4f16_1-MLC', f32: 'Qwen3.5-2B-q4f32_1-MLC' },
-  { key: 'llama3', name: 'Oak', size: '3B', blurb: 'Big and well-read, but slower. May be too big for Safari’s memory.', badge: 'Experimental', warn: true,
+  { key: 'llama3', name: 'Oak', size: '3B', blurb: 'Big and well-read, but slower. May be too big for Safari’s memory.', badge: 'Experimental', warn: true, ctx: 2048,
     f16: 'Llama-3.2-3B-Instruct-q4f16_1-MLC', f32: 'Llama-3.2-3B-Instruct-q4f32_1-MLC' }
 ];
 var DEFAULTS = {
@@ -146,7 +146,8 @@ async function loadModel(m, onProgress) {
       setStatus('busy', label);
       if (onProgress) onProgress(r.progress, label + (mbm && !cached ? ' · ' + mbm[1] + ' MB' : ''));
     };
-    state.engine = await webllm.CreateMLCEngine(id, { initProgressCallback: progress, appConfig: STORE });
+    // Big brains get a shorter memory of the chat, so they fit in Safari's share of the phone's memory.
+    state.engine = await webllm.CreateMLCEngine(id, { initProgressCallback: progress, appConfig: STORE }, m.ctx ? { context_window_size: m.ctx } : undefined);
     if (CAN_OPFS) webllm.deleteModelAllInfoInCache(id, OLD_STORE).catch(function () {});
     state.loadedKey = m.key; state.lastModel = m.key; state.cached[m.key] = true;
     state.stats.loadSecs = Math.round((performance.now() - t0) / 1000);
@@ -269,10 +270,11 @@ function scrollDown(force) {
 }
 
 // Brains read about 4,096 word-pieces at once, answer included. Roughly 3 characters per piece, to be safe.
-var CONTEXT = 4096;
+function contextSize() { var m = byKey(state.loadedKey); return (m && m.ctx) || 4096; }
+function answerLength() { return Math.min(state.settings.maxTokens, Math.floor(contextSize() / 2)); }
 function charBudget(shrink) {
   var persona = (state.settings.persona || DEFAULTS.persona).length / 3;
-  return Math.max(1500, Math.floor((CONTEXT - state.settings.maxTokens - persona - 150) * 3 * (shrink || 1)));
+  return Math.max(1500, Math.floor((contextSize() - answerLength() - persona - 150) * 3 * (shrink || 1)));
 }
 function buildPrompt(shrink) {
   var budget = charBudget(shrink), used = 0, picked = [];
@@ -343,7 +345,7 @@ async function answer() {
     var make = function (shrink) {
       return state.engine.chat.completions.create({
         messages: buildPrompt(shrink), stream: true, stream_options: { include_usage: true },
-        temperature: state.settings.temperature, max_tokens: state.settings.maxTokens,
+        temperature: state.settings.temperature, max_tokens: answerLength(),
         extra_body: byKey(state.loadedKey).think ? { enable_thinking: false } : undefined
       });
     };
