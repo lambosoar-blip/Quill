@@ -25,6 +25,12 @@ var state = {
   generating: false, chat: null, settings: Object.assign({}, DEFAULTS), lastModel: null,
   stats: {}, cached: {}, errors: JSON.parse(localStorage.getItem('hush.errors') || '[]')
 };
+/* Where brains are kept. The private file area (OPFS) is sturdier than the browser cache,
+   so use it when Safari supports writing files there; otherwise fall back to the cache. */
+var CAN_OPFS = !!(navigator.storage && navigator.storage.getDirectory && window.FileSystemFileHandle &&
+  'createWritable' in FileSystemFileHandle.prototype);
+var STORE = Object.assign({}, webllm.prebuiltAppConfig, CAN_OPFS ? { cacheBackend: 'opfs', opfsAccessMode: 'async' } : {});
+var OLD_STORE = webllm.prebuiltAppConfig; // where earlier versions of Hush kept brains
 function modelId(m) { return state.f16 ? m.f16 : m.f32; }
 function byKey(k) { return MODELS.find(function (m) { return m.key === k; }); }
 function memGB(m) {
@@ -98,14 +104,14 @@ async function loadModel(m, onProgress) {
   state.loading = true; renderModels();
   var id = modelId(m);
   var cached = false;
-  try { cached = await webllm.hasModelInCache(id); } catch (e) {}
+  try { cached = await webllm.hasModelInCache(id, STORE); } catch (e) {}
   localStorage.setItem('hush.pending', m.key);
   $('loadbar').hidden = false; $('loadFill').style.width = '0';
   setStatus('busy', cached ? 'Waking up ' + m.name + '…' : 'Downloading ' + m.name + '…');
   var t0 = performance.now();
   try {
     if (state.engine) { await state.engine.unload(); state.engine = null; state.loadedKey = null; }
-    if (navigator.storage && navigator.storage.persist) { try { await navigator.storage.persist(); } catch (e) {} }
+    await askToKeep();
     var progress = function (r) {
       var pct = Math.round(r.progress * 100), t = r.text || '';
       var mbm = t.match(/(\d+)\s*MB/);
@@ -116,7 +122,8 @@ async function loadModel(m, onProgress) {
       setStatus('busy', label);
       if (onProgress) onProgress(r.progress, label + (mbm && !cached ? ' · ' + mbm[1] + ' MB' : ''));
     };
-    state.engine = await webllm.CreateMLCEngine(id, { initProgressCallback: progress });
+    state.engine = await webllm.CreateMLCEngine(id, { initProgressCallback: progress, appConfig: STORE });
+    if (CAN_OPFS) webllm.deleteModelAllInfoInCache(id, OLD_STORE).catch(function () {});
     state.loadedKey = m.key; state.lastModel = m.key; state.cached[m.key] = true;
     state.stats.loadSecs = Math.round((performance.now() - t0) / 1000);
     state.stats.loadFrom = cached ? 'phone' : 'internet';
@@ -139,6 +146,16 @@ async function loadModel(m, onProgress) {
     state.loading = false; $('loadbar').hidden = true;
     refreshStatus(); renderModels(); renderDiag(); updateStorage();
   }
+}
+
+// Ask iOS not to clear Hush's storage when space runs low.
+async function askToKeep() {
+  if (!navigator.storage) return;
+  try {
+    state.persisted = navigator.storage.persisted ? await navigator.storage.persisted() : false;
+    if (!state.persisted && navigator.storage.persist) state.persisted = await navigator.storage.persist();
+  } catch (e) {}
+  renderDiag();
 }
 
 /* ---------- conversation ---------- */
@@ -440,7 +457,7 @@ function renderModels() {
         var del = el('button', 'del', 'Delete'); del.type = 'button';
         del.disabled = state.loading;
         del.onclick = async function () {
-          try { await webllm.deleteModelAllInfoInCache(modelId(m)); } catch (e) { logError('deleting', e); }
+          try { await webllm.deleteModelAllInfoInCache(modelId(m), STORE); } catch (e) { logError('deleting', e); }
           state.cached[m.key] = false; renderModels(); updateStorage(); toast(m.name + ' deleted');
         };
         act.appendChild(del);
@@ -477,6 +494,8 @@ function renderDiag() {
     ['Home Screen app', isStandalone() ? 'Yes' : 'No (in Safari)'],
     ['Graphics chip', state.webgpu ? 'WebGPU on' + (state.gpu ? ' (' + state.gpu + ')' : '') : 'Not available'],
     ['Fast maths (16-bit)', state.f16 ? 'Yes' : 'No'],
+    ['Brains kept in', CAN_OPFS ? 'Private files (sturdy)' : 'Browser cache'],
+    ['Protected from clean-up', state.persisted ? 'Yes' : 'Not yet'],
     ['Internet', navigator.onLine ? 'Connected (not used for chats)' : 'Offline'],
     ['Brain', m ? m.name + ' · ' + modelId(m) : 'None loaded'],
     ['Memory it needs', m ? memGB(m) : '–'],
@@ -513,7 +532,7 @@ $('wipeChats').onclick = async function () {
 $('wipeModels').onclick = async function () {
   if (state.generating || state.loading) return;
   if (state.engine) { try { await state.engine.unload(); } catch (e) {} state.engine = null; state.loadedKey = null; }
-  for (var m of MODELS) for (var id of [m.f16, m.f32]) { try { await webllm.deleteModelAllInfoInCache(id); } catch (e) {} }
+  for (var m of MODELS) for (var id of [m.f16, m.f32]) { for (var st of [STORE, OLD_STORE]) { try { await webllm.deleteModelAllInfoInCache(id, st); } catch (e) {} } }
   MODELS.forEach(function (m) { state.cached[m.key] = false; });
   state.lastModel = null; kvSet('lastModel', null);
   refreshStatus(); renderModels(); updateStorage(); toast('All brains deleted');
@@ -583,7 +602,8 @@ async function start() {
     showSetup('This browser can’t use the graphics chip, so Hush can’t think here. On iPhone you need iOS 26 or later.');
     $('setupGo').disabled = true; renderDiag(); return;
   }
-  for (var m of MODELS) { try { state.cached[m.key] = await webllm.hasModelInCache(modelId(m)); } catch (e) {} }
+  for (var m of MODELS) { try { state.cached[m.key] = await webllm.hasModelInCache(modelId(m), STORE); } catch (e) {} }
+  askToKeep();
 
   var crashed = localStorage.getItem('hush.pending');
   localStorage.removeItem('hush.pending');
