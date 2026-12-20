@@ -11983,7 +11983,8 @@ class LLMChatPipeline {
         });
         this.params = this.tvm.detachFromCurrentScope(this.tvm.getParamsFromCacheByName(paramNames));
         // 4. Read in compilation configurations from metadata
-        this.prefillChunkSize = metadata.prefill_chunk_size;
+        // Hush: allow a smaller prefill chunk so each GPU dispatch stays short on iPhone.
+        this.prefillChunkSize = Math.min(metadata.prefill_chunk_size, globalThis.__hushPrefillChunk || metadata.prefill_chunk_size);
         log.info("Using prefillChunkSize: ", this.prefillChunkSize);
         if (this.prefillChunkSize <= 0) {
             throw new MinValueError("prefill_chunk_size", 0);

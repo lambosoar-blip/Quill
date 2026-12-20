@@ -1,5 +1,26 @@
 import * as webllm from './vendor/web-llm.js';
 
+// Read long prompts in small bites, so iPhone's graphics chip never works on one piece for too long.
+globalThis.__hushPrefillChunk = 128;
+
+// Write down why the graphics chip gives up, if it does, so the Lab can show it.
+if (window.GPUAdapter && GPUAdapter.prototype.requestDevice) {
+  var origRequestDevice = GPUAdapter.prototype.requestDevice;
+  GPUAdapter.prototype.requestDevice = function (desc) {
+    return origRequestDevice.call(this, desc).then(function (dev) {
+      dev.lost.then(function (info) {
+        if (info && info.reason === 'destroyed') return;
+        logError('graphics chip lost', ((info && info.reason) || '?') + ' / ' + ((info && info.message) || 'no message'));
+      });
+      var seen = 0;
+      dev.addEventListener('uncapturederror', function (e) {
+        if (seen++ < 3) logError('graphics chip error', (e.error && e.error.constructor && e.error.constructor.name || '') + ': ' + (e.error && e.error.message));
+      });
+      return dev;
+    });
+  };
+}
+
 var $ = function (id) { return document.getElementById(id); };
 function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
@@ -263,7 +284,9 @@ function buildPrompt(shrink) {
     picked.unshift({ role: m.role, content: text });
   }
   if (picked.length && picked[0].role === 'assistant') picked.shift();
-  return [{ role: 'system', content: state.settings.persona || DEFAULTS.persona }].concat(picked);
+  var out = [{ role: 'system', content: state.settings.persona || DEFAULTS.persona }].concat(picked);
+  state.lastPromptChars = out.reduce(function (n, m) { return n + m.content.length; }, 0);
+  return out;
 }
 var LOST = /device (was )?lost|lost device|disposed|DeviceLost|GPUDevice|compatible GPU|instance (is )?(destroyed|invalid)/i;
 // A lost graphics chip can only be fully reset by reloading the page. Do it once, then carry on.
@@ -338,7 +361,7 @@ async function answer() {
     state.stats.promptTokens = usage ? usage.prompt_tokens : null;
     state.stats.replyTokens = usage ? usage.completion_tokens : count;
   } catch (err) {
-    var msg = logError('answering', err);
+    var msg = logError('answering (' + (state.lastPromptChars || 0) + ' characters to read)', err);
     if (LOST.test(msg) || /memory|GPU/i.test(msg)) {
       state.engine = null; state.loadedKey = null;
       state.chat.messages = state.chat.messages.filter(function (m) { return m.role !== 'assistant' || m.content; });
