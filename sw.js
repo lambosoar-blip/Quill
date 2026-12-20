@@ -1,5 +1,5 @@
 /* Keeps Quill working offline. Bump VERSION when files change. */
-var VERSION = 'quill-v2';
+var VERSION = 'quill-v3';
 var FILES = ['./', 'index.html', 'style.css', 'app.js', 'docx.js', 'manifest.webmanifest',
   'vendor/jszip.min.js', 'vendor/mammoth.browser.min.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
