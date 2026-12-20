@@ -21,7 +21,7 @@ if (window.GPUAdapter && GPUAdapter.prototype.requestDevice) {
   };
 }
 
-var HUSH_VERSION = 5;
+var HUSH_VERSION = 6;
 var $ = function (id) { return document.getElementById(id); };
 function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
@@ -33,7 +33,9 @@ var MODELS = [
     f16: 'Llama-3.2-1B-Instruct-q4f16_1-MLC', f32: 'Llama-3.2-1B-Instruct-q4f32_1-MLC' },
   { key: 'qwen15', name: 'Juniper', size: '1.5B', blurb: 'Noticeably smarter, a little slower.',
     f16: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC' },
-  { key: 'llama3', name: 'Oak', size: '3B', blurb: 'The smartest. May be too big for Safari’s memory.', badge: 'Experimental', warn: true,
+  { key: 'qwen35', name: 'Cedar', size: '2B', blurb: 'The newest design, and the best at facts for its size.', badge: 'Smartest', think: true,
+    f16: 'Qwen3.5-2B-q4f16_1-MLC', f32: 'Qwen3.5-2B-q4f32_1-MLC' },
+  { key: 'llama3', name: 'Oak', size: '3B', blurb: 'Big and well-read, but slower. May be too big for Safari’s memory.', badge: 'Experimental', warn: true,
     f16: 'Llama-3.2-3B-Instruct-q4f16_1-MLC', f32: 'Llama-3.2-3B-Instruct-q4f32_1-MLC' }
 ];
 var DEFAULTS = {
@@ -180,6 +182,9 @@ async function askToKeep() {
   renderDiag();
 }
 
+// Some brains can 'think out loud' first. Hush asks them not to, and hides it if they do.
+function stripThinking(t) { return t.replace(/<think>[\s\S]*?(<\/think>\s*|$)/g, '').replace(/^\s+/, ''); }
+
 /* ---------- conversation ---------- */
 function newChat() {
   state.chat = { id: 'c' + Date.now() + Math.random().toString(36).slice(2, 6), title: 'New chat', created: Date.now(), updated: Date.now(), messages: [] };
@@ -193,6 +198,7 @@ function inline(s) {
     .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?]|$)/g, '$1<em>$2</em>');
 }
 function renderMarkdown(src) {
+  src = stripThinking(src);
   var out = [], parts = escapeHTML(src).split(/```/);
   parts.forEach(function (part, i) {
     if (i % 2) { out.push('<pre><code>' + part.replace(/^[\w+-]*\n/, '') + '</code></pre>'); return; }
@@ -337,7 +343,8 @@ async function answer() {
     var make = function (shrink) {
       return state.engine.chat.completions.create({
         messages: buildPrompt(shrink), stream: true, stream_options: { include_usage: true },
-        temperature: state.settings.temperature, max_tokens: state.settings.maxTokens
+        temperature: state.settings.temperature, max_tokens: state.settings.maxTokens,
+        extra_body: byKey(state.loadedKey).think ? { enable_thinking: false } : undefined
       });
     };
     var stream;
@@ -356,6 +363,7 @@ async function answer() {
       }
       if (chunk.usage) usage = chunk.usage;
     }
+    reply.content = stripThinking(reply.content);
     var ex = usage && usage.extra || {};
     state.stats.speed = ex.decode_tokens_per_s || (first ? count / ((performance.now() - first) / 1000) : 0);
     state.stats.firstWord = ex.time_to_first_token_s || (first ? (first - t0) / 1000 : 0);

@@ -1,5 +1,5 @@
 /* Keeps Hush working offline (the models themselves are cached by the page). Bump VERSION when files change. */
-var VERSION = 'hush-v5';
+var VERSION = 'hush-v6';
 var FILES = ['./', 'index.html', 'hush.css', 'hush.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'vendor/web-llm.js'];
 
 self.addEventListener('install', function (e) {
