@@ -21,7 +21,7 @@ if (window.GPUAdapter && GPUAdapter.prototype.requestDevice) {
   };
 }
 
-var HUSH_VERSION = 5;
+var HUSH_VERSION = 8;
 var $ = function (id) { return document.getElementById(id); };
 function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
@@ -33,7 +33,9 @@ var MODELS = [
     f16: 'Llama-3.2-1B-Instruct-q4f16_1-MLC', f32: 'Llama-3.2-1B-Instruct-q4f32_1-MLC' },
   { key: 'qwen15', name: 'Juniper', size: '1.5B', blurb: 'Noticeably smarter, a little slower.',
     f16: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC' },
-  { key: 'llama3', name: 'Oak', size: '3B', blurb: 'The smartest. May be too big for Safari’s memory.', badge: 'Experimental', warn: true,
+  { key: 'qwen35', name: 'Cedar', size: '2B', blurb: 'The newest design, and the best at facts for its size.', badge: 'Smartest', think: true, ctx: 2048,
+    f16: 'Qwen3.5-2B-q4f16_1-MLC', f32: 'Qwen3.5-2B-q4f32_1-MLC' },
+  { key: 'llama3', name: 'Oak', size: '3B', blurb: 'Big and well-read, but slower. May be too big for Safari’s memory.', badge: 'Experimental', warn: true, ctx: 2048,
     f16: 'Llama-3.2-3B-Instruct-q4f16_1-MLC', f32: 'Llama-3.2-3B-Instruct-q4f32_1-MLC' }
 ];
 var DEFAULTS = {
@@ -61,7 +63,12 @@ function memGB(m) {
 }
 function logError(where, err) {
   var msg = String(err && err.message || err);
-  state.errors.unshift(new Date().toLocaleTimeString() + '  ' + where + ': ' + msg.slice(0, 400));
+  // Note where in the engine it happened (function name and line), for Claude to read.
+  var trail = String(err && err.stack || '').split('\n').slice(0, 6).map(function (l) {
+    var m = l.match(/^\s*(?:at\s+)?([^@(\s]*)[@(\s]*.*?([\w.-]+\.js):(\d+)/);
+    return m ? (m[1] || '?') + ':' + m[3] : '';
+  }).filter(Boolean).join(' < ');
+  state.errors.unshift(new Date().toLocaleTimeString() + '  ' + where + ': ' + msg.slice(0, 400) + (trail ? ' [' + trail + ']' : ''));
   state.errors = state.errors.slice(0, 8);
   try { localStorage.setItem('hush.errors', JSON.stringify(state.errors)); } catch (e) {}
   renderDiag();
@@ -144,7 +151,8 @@ async function loadModel(m, onProgress) {
       setStatus('busy', label);
       if (onProgress) onProgress(r.progress, label + (mbm && !cached ? ' · ' + mbm[1] + ' MB' : ''));
     };
-    state.engine = await webllm.CreateMLCEngine(id, { initProgressCallback: progress, appConfig: STORE });
+    // Big brains get a shorter memory of the chat, so they fit in Safari's share of the phone's memory.
+    state.engine = await webllm.CreateMLCEngine(id, { initProgressCallback: progress, appConfig: STORE }, m.ctx ? { context_window_size: m.ctx } : undefined);
     if (CAN_OPFS) webllm.deleteModelAllInfoInCache(id, OLD_STORE).catch(function () {});
     state.loadedKey = m.key; state.lastModel = m.key; state.cached[m.key] = true;
     state.stats.loadSecs = Math.round((performance.now() - t0) / 1000);
@@ -180,6 +188,9 @@ async function askToKeep() {
   renderDiag();
 }
 
+// Some brains can 'think out loud' first. Hush asks them not to, and hides it if they do.
+function stripThinking(t) { return t.replace(/<think>[\s\S]*?(<\/think>\s*|$)/g, '').replace(/^\s+/, ''); }
+
 /* ---------- conversation ---------- */
 function newChat() {
   state.chat = { id: 'c' + Date.now() + Math.random().toString(36).slice(2, 6), title: 'New chat', created: Date.now(), updated: Date.now(), messages: [] };
@@ -193,6 +204,7 @@ function inline(s) {
     .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?]|$)/g, '$1<em>$2</em>');
 }
 function renderMarkdown(src) {
+  src = stripThinking(src);
   var out = [], parts = escapeHTML(src).split(/```/);
   parts.forEach(function (part, i) {
     if (i % 2) { out.push('<pre><code>' + part.replace(/^[\w+-]*\n/, '') + '</code></pre>'); return; }
@@ -263,10 +275,11 @@ function scrollDown(force) {
 }
 
 // Brains read about 4,096 word-pieces at once, answer included. Roughly 3 characters per piece, to be safe.
-var CONTEXT = 4096;
+function contextSize() { var m = byKey(state.loadedKey); return (m && m.ctx) || 4096; }
+function answerLength() { return Math.min(state.settings.maxTokens, Math.floor(contextSize() / 2)); }
 function charBudget(shrink) {
   var persona = (state.settings.persona || DEFAULTS.persona).length / 3;
-  return Math.max(1500, Math.floor((CONTEXT - state.settings.maxTokens - persona - 150) * 3 * (shrink || 1)));
+  return Math.max(1500, Math.floor((contextSize() - answerLength() - persona - 150) * 3 * (shrink || 1)));
 }
 function buildPrompt(shrink) {
   var budget = charBudget(shrink), used = 0, picked = [];
@@ -334,10 +347,14 @@ async function answer() {
     state.chat.messages.push(reply);
     node.innerHTML = '';
     var t0 = performance.now(), first = 0, count = 0, usage = null, pending = false;
-    var make = function (shrink) {
+    var make = async function (shrink) {
+      // Start each answer with a clean slate: the brain re-reads the chat instead of continuing
+      // from its last answer, which is the step that trips Juniper on follow-up questions.
+      await state.engine.resetChat();
       return state.engine.chat.completions.create({
         messages: buildPrompt(shrink), stream: true, stream_options: { include_usage: true },
-        temperature: state.settings.temperature, max_tokens: state.settings.maxTokens
+        temperature: state.settings.temperature, max_tokens: answerLength(),
+        extra_body: byKey(state.loadedKey).think ? { enable_thinking: false } : undefined
       });
     };
     var stream;
@@ -356,6 +373,7 @@ async function answer() {
       }
       if (chunk.usage) usage = chunk.usage;
     }
+    reply.content = stripThinking(reply.content);
     var ex = usage && usage.extra || {};
     state.stats.speed = ex.decode_tokens_per_s || (first ? count / ((performance.now() - first) / 1000) : 0);
     state.stats.firstWord = ex.time_to_first_token_s || (first ? (first - t0) / 1000 : 0);
