@@ -1,0 +1,557 @@
+import * as webllm from './vendor/web-llm.js';
+
+var $ = function (id) { return document.getElementById(id); };
+function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+/* ---------- brains (models) ---------- */
+var MODELS = [
+  { key: 'tiny',  name: 'Pebble', size: '360M', blurb: 'Tiny and quick, but simple-minded.',
+    f16: 'SmolLM2-360M-Instruct-q4f16_1-MLC', f32: 'SmolLM2-360M-Instruct-q4f32_1-MLC' },
+  { key: 'llama1', name: 'Willow', size: '1B', blurb: 'Fast and sensible. Passed your iPhone test at 24 words a second.', badge: 'Recommended',
+    f16: 'Llama-3.2-1B-Instruct-q4f16_1-MLC', f32: 'Llama-3.2-1B-Instruct-q4f32_1-MLC' },
+  { key: 'qwen15', name: 'Juniper', size: '1.5B', blurb: 'Noticeably smarter, a little slower.',
+    f16: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC' },
+  { key: 'llama3', name: 'Oak', size: '3B', blurb: 'The smartest. May be too big for Safari’s memory.', badge: 'Experimental', warn: true,
+    f16: 'Llama-3.2-3B-Instruct-q4f16_1-MLC', f32: 'Llama-3.2-3B-Instruct-q4f32_1-MLC' }
+];
+var DEFAULTS = {
+  temperature: 0.7, maxTokens: 512,
+  persona: 'You are Hush, a warm, thoughtful assistant that runs privately on the user’s iPhone. Keep answers clear and reasonably short unless asked for more.'
+};
+var IDEAS = ['Help me write a kind birthday message', 'Explain black holes simply', 'Give me three dinner ideas', 'Make this sentence sound better: …'];
+
+var state = {
+  f16: false, webgpu: false, gpu: '', engine: null, loadedKey: null, loading: false,
+  generating: false, chat: null, settings: Object.assign({}, DEFAULTS), lastModel: null,
+  stats: {}, cached: {}, errors: []
+};
+function modelId(m) { return state.f16 ? m.f16 : m.f32; }
+function byKey(k) { return MODELS.find(function (m) { return m.key === k; }); }
+function memGB(m) {
+  var rec = webllm.prebuiltAppConfig.model_list.find(function (r) { return r.model_id === modelId(m); });
+  return rec ? (rec.vram_required_MB / 1024).toFixed(1) + ' GB' : '?';
+}
+function logError(where, err) {
+  var msg = String(err && err.message || err);
+  state.errors.unshift(new Date().toLocaleTimeString() + '  ' + where + ': ' + msg.slice(0, 400));
+  state.errors = state.errors.slice(0, 8);
+  renderDiag();
+  return msg;
+}
+function toast(text) {
+  var t = $('toast'); t.textContent = text; t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true; }, 2600);
+}
+
+/* ---------- storage (IndexedDB) ---------- */
+var db;
+function openDB() {
+  return new Promise(function (res, rej) {
+    var r = indexedDB.open('hush', 1);
+    r.onupgradeneeded = function () {
+      var d = r.result;
+      if (!d.objectStoreNames.contains('chats')) d.createObjectStore('chats', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+    };
+    r.onsuccess = function () { res(r.result); };
+    r.onerror = function () { rej(r.error); };
+  });
+}
+function tx(store, mode, fn) {
+  return new Promise(function (res, rej) {
+    if (!db) return res(null);
+    var t = db.transaction(store, mode), s = t.objectStore(store), out = fn(s);
+    t.oncomplete = function () { res(out && 'result' in out ? out.result : out); };
+    t.onerror = function () { rej(t.error); };
+  });
+}
+var kvGet = function (k) { return tx('kv', 'readonly', function (s) { return s.get(k); }); };
+var kvSet = function (k, v) { return tx('kv', 'readwrite', function (s) { s.put(v, k); }).catch(function () {}); };
+var allChats = function () { return tx('chats', 'readonly', function (s) { return s.getAll(); }).then(function (l) { return (l || []).sort(function (a, b) { return b.updated - a.updated; }); }); };
+var saveChat = function (c) { c.updated = Date.now(); return tx('chats', 'readwrite', function (s) { s.put(c); }).catch(function (e) { logError('saving chat', e); }); };
+var deleteChat = function (id) { return tx('chats', 'readwrite', function (s) { s.delete(id); }); };
+
+/* ---------- status chip ---------- */
+function setStatus(kind, text) {
+  var c = $('statusChip');
+  c.className = 'chip ' + kind + (navigator.onLine ? '' : ' offline');
+  $('statusText').textContent = text;
+}
+function refreshStatus() {
+  if (state.loading) return;
+  if (!state.webgpu) return setStatus('err', 'Can’t run on this browser');
+  if (!state.engine) return setStatus('', state.lastModel ? 'Asleep · tap to wake' : 'No brain yet');
+  var m = byKey(state.loadedKey);
+  setStatus('ready', navigator.onLine ? m.name + ' · on this iPhone' : 'Offline · still working');
+}
+addEventListener('online', refreshStatus);
+addEventListener('offline', refreshStatus);
+$('statusChip').addEventListener('click', function () {
+  if (!state.engine && !state.loading && state.lastModel) loadModel(byKey(state.lastModel));
+  else openSheet('labSheet');
+});
+
+/* ---------- loading a brain ---------- */
+async function loadModel(m, onProgress) {
+  if (state.loading) return false;
+  state.loading = true; renderModels();
+  var id = modelId(m);
+  var cached = false;
+  try { cached = await webllm.hasModelInCache(id); } catch (e) {}
+  localStorage.setItem('hush.pending', m.key);
+  $('loadbar').hidden = false; $('loadFill').style.width = '0';
+  setStatus('busy', cached ? 'Waking up ' + m.name + '…' : 'Downloading ' + m.name + '…');
+  var t0 = performance.now();
+  try {
+    if (state.engine) { await state.engine.unload(); state.engine = null; state.loadedKey = null; }
+    if (navigator.storage && navigator.storage.persist) { try { await navigator.storage.persist(); } catch (e) {} }
+    var progress = function (r) {
+      var pct = Math.round(r.progress * 100), t = r.text || '';
+      var mbm = t.match(/(\d+)\s*MB/);
+      var label = /shader|GPU/i.test(t) ? 'Warming up…'
+        : cached ? 'Waking up ' + m.name + '… ' + pct + '%'
+        : 'Downloading ' + m.name + '… ' + pct + '%';
+      $('loadFill').style.width = pct + '%';
+      setStatus('busy', label);
+      if (onProgress) onProgress(r.progress, label + (mbm && !cached ? ' · ' + mbm[1] + ' MB' : ''));
+    };
+    state.engine = await webllm.CreateMLCEngine(id, { initProgressCallback: progress });
+    state.loadedKey = m.key; state.lastModel = m.key; state.cached[m.key] = true;
+    state.stats.loadSecs = Math.round((performance.now() - t0) / 1000);
+    state.stats.loadFrom = cached ? 'phone' : 'internet';
+    kvSet('lastModel', m.key);
+    return true;
+  } catch (err) {
+    state.engine = null; state.loadedKey = null;
+    var msg = logError('loading ' + m.name, err);
+    var plain = /memory|allocation|device (was )?lost|OOM/i.test(msg) ? m.name + ' is too big for this iPhone’s memory. Try a smaller brain.'
+      : /network|fetch|Failed to load/i.test(msg) ? 'The download stopped. Check the internet and try again.'
+      : /quota|storage/i.test(msg) ? 'Not enough storage space for ' + m.name + '.'
+      : 'Couldn’t load ' + m.name + '. Details are in the Lab.';
+    toast(plain);
+    if (onProgress) onProgress(0, plain);
+    return false;
+  } finally {
+    localStorage.removeItem('hush.pending');
+    state.loading = false; $('loadbar').hidden = true;
+    refreshStatus(); renderModels(); renderDiag(); updateStorage();
+  }
+}
+
+/* ---------- conversation ---------- */
+function newChat() {
+  state.chat = { id: 'c' + Date.now() + Math.random().toString(36).slice(2, 6), title: 'New chat', created: Date.now(), updated: Date.now(), messages: [] };
+  renderChat();
+}
+
+function escapeHTML(s) { return s.replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function inline(s) {
+  return s.replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?]|$)/g, '$1<em>$2</em>');
+}
+function renderMarkdown(src) {
+  var out = [], parts = escapeHTML(src).split(/```/);
+  parts.forEach(function (part, i) {
+    if (i % 2) { out.push('<pre><code>' + part.replace(/^[\w+-]*\n/, '') + '</code></pre>'); return; }
+    part.split(/\n{2,}/).forEach(function (block) {
+      block = block.replace(/^\n+|\n+$/g, '');
+      if (!block) return;
+      var lines = block.split('\n');
+      if (lines.every(function (l) { return /^\s*[-*•]\s+/.test(l); })) {
+        out.push('<ul>' + lines.map(function (l) { return '<li>' + inline(l.replace(/^\s*[-*•]\s+/, '')) + '</li>'; }).join('') + '</ul>');
+      } else if (lines.every(function (l) { return /^\s*\d+[.)]\s+/.test(l); })) {
+        out.push('<ol>' + lines.map(function (l) { return '<li>' + inline(l.replace(/^\s*\d+[.)]\s+/, '')) + '</li>'; }).join('') + '</ol>');
+      } else if (/^#{1,6}\s/.test(block)) {
+        var h = lines.shift().replace(/^#+\s*/, '');
+        out.push('<h4>' + inline(h) + '</h4>' + (lines.length ? '<p>' + inline(lines.join('<br>')) + '</p>' : ''));
+      } else {
+        out.push('<p>' + inline(lines.join('<br>')) + '</p>');
+      }
+    });
+  });
+  return out.join('');
+}
+
+function msgNode(m) {
+  if (m.role === 'user') return el('div', 'msg user', m.content);
+  var wrap = el('div', 'msg ai');
+  wrap.innerHTML = renderMarkdown(m.content || '');
+  if (m.stopped) wrap.appendChild(el('p', 'thinking', '(stopped)'));
+  return wrap;
+}
+function toolsFor(m, isLast) {
+  var t = el('div', 'msg-tools');
+  var copy = el('button', null, 'Copy'); copy.type = 'button';
+  copy.onclick = function () { navigator.clipboard.writeText(m.content).then(function () { toast('Copied'); }); };
+  t.appendChild(copy);
+  if (isLast) {
+    var again = el('button', null, 'Try again'); again.type = 'button';
+    again.onclick = function () { regenerate(); };
+    t.appendChild(again);
+  }
+  return t;
+}
+function renderChat() {
+  var box = $('messages'); box.textContent = '';
+  var msgs = state.chat ? state.chat.messages : [];
+  $('empty').hidden = msgs.length > 0;
+  msgs.forEach(function (m, i) {
+    box.appendChild(msgNode(m));
+    if (m.role === 'assistant' && m.content) box.appendChild(toolsFor(m, i === msgs.length - 1));
+  });
+  scrollDown(true);
+}
+function scrollDown(force) {
+  var c = $('chat');
+  if (force || c.scrollHeight - c.scrollTop - c.clientHeight < 160) c.scrollTop = c.scrollHeight;
+}
+
+function buildPrompt() {
+  var budget = 9000, used = 0, picked = [];
+  var msgs = state.chat.messages;
+  for (var i = msgs.length - 1; i >= 0; i--) {
+    var m = msgs[i];
+    if (!m.content) continue;
+    used += m.content.length;
+    if (used > budget && picked.length) break;
+    picked.unshift({ role: m.role, content: m.content });
+  }
+  return [{ role: 'system', content: state.settings.persona || DEFAULTS.persona }].concat(picked);
+}
+
+async function ensureEngine() {
+  if (state.engine) return true;
+  var m = byKey(state.lastModel) || MODELS[1];
+  if (!state.cached[m.key] && !navigator.onLine) { toast('No brain downloaded yet, and you’re offline.'); return false; }
+  return loadModel(m);
+}
+
+async function send(text) {
+  if (state.generating || !text.trim()) return;
+  if (!state.chat) newChat();
+  state.chat.messages.push({ role: 'user', content: text.trim() });
+  if (state.chat.title === 'New chat') state.chat.title = text.trim().slice(0, 48);
+  renderChat(); saveChat(state.chat);
+  await answer();
+}
+
+async function regenerate() {
+  if (state.generating) return;
+  var msgs = state.chat.messages;
+  if (msgs.length && msgs[msgs.length - 1].role === 'assistant') msgs.pop();
+  renderChat();
+  await answer();
+}
+
+async function answer() {
+  state.generating = true; setComposerBusy(true);
+  var reply = { role: 'assistant', content: '' };
+  var node = el('div', 'msg ai typing');
+  node.appendChild(el('p', 'thinking', state.engine ? '' : 'Waking up…'));
+  $('messages').appendChild(node); scrollDown(true);
+  try {
+    if (!(await ensureEngine())) { node.remove(); return; }
+    state.chat.messages.push(reply);
+    node.innerHTML = '';
+    var t0 = performance.now(), first = 0, count = 0, usage = null, pending = false;
+    var stream = await state.engine.chat.completions.create({
+      messages: buildPrompt().concat([]).filter(function (m, i, a) { return !(i === a.length - 1 && m.role === 'assistant'); }),
+      stream: true, stream_options: { include_usage: true },
+      temperature: state.settings.temperature, max_tokens: state.settings.maxTokens
+    });
+    for await (var chunk of stream) {
+      var d = chunk.choices && chunk.choices[0] && chunk.choices[0].delta && chunk.choices[0].delta.content;
+      if (d) {
+        if (!first) first = performance.now();
+        count++; reply.content += d;
+        if (!pending) {
+          pending = true;
+          requestAnimationFrame(function () { pending = false; node.innerHTML = renderMarkdown(reply.content); scrollDown(); });
+        }
+      }
+      if (chunk.usage) usage = chunk.usage;
+    }
+    var ex = usage && usage.extra || {};
+    state.stats.speed = ex.decode_tokens_per_s || (first ? count / ((performance.now() - first) / 1000) : 0);
+    state.stats.firstWord = ex.time_to_first_token_s || (first ? (first - t0) / 1000 : 0);
+    state.stats.promptTokens = usage ? usage.prompt_tokens : null;
+    state.stats.replyTokens = usage ? usage.completion_tokens : count;
+  } catch (err) {
+    var msg = logError('answering', err);
+    if (/device (was )?lost|disposed|GPU|memory/i.test(msg)) {
+      state.engine = null; state.loadedKey = null;
+      state.chat.messages.push({ role: 'note', content: 'The brain fell asleep (iPhone reclaimed its memory). Tap “Try again” to wake it.' });
+    } else {
+      state.chat.messages.push({ role: 'note', content: 'Something went wrong. Details are in the Lab.' });
+    }
+  } finally {
+    if (state.chat) {
+      state.chat.messages = state.chat.messages.filter(function (m) { return m.role !== 'assistant' || m.content; });
+      var notes = state.chat.messages.filter(function (m) { return m.role === 'note'; });
+      renderChat();
+      notes.forEach(function (n) { $('messages').appendChild(el('div', 'msg note err', n.content)); });
+      state.chat.messages = state.chat.messages.filter(function (m) { return m.role !== 'note'; });
+      if (notes.length && state.chat.messages.length) {
+        var retry = el('div', 'msg-tools'), b = el('button', null, 'Try again'); b.type = 'button';
+        b.onclick = function () { regenerate(); }; retry.appendChild(b); retry.style.alignSelf = 'center';
+        $('messages').appendChild(retry);
+      }
+      scrollDown(true);
+      saveChat(state.chat);
+    }
+    state.generating = false; setComposerBusy(false); refreshStatus(); renderDiag();
+  }
+}
+
+function setComposerBusy(b) { $('sendBtn').hidden = b; $('stopBtn').hidden = !b; }
+$('stopBtn').addEventListener('click', function () { if (state.engine) state.engine.interruptGenerate(); });
+
+var input = $('input');
+function autosize() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; }
+input.addEventListener('input', autosize);
+input.addEventListener('keydown', function (e) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover: hover)').matches) { e.preventDefault(); $('composer').requestSubmit(); }
+});
+$('composer').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var t = input.value; if (!t.trim() || state.generating) return;
+  input.value = ''; autosize(); send(t);
+});
+
+IDEAS.forEach(function (idea) {
+  var b = el('button', null, idea); b.type = 'button';
+  b.onclick = function () {
+    if (/…$/.test(idea)) { input.value = idea.replace('…', ''); autosize(); input.focus(); }
+    else send(idea);
+  };
+  $('ideas').appendChild(b);
+});
+
+/* ---------- sheets ---------- */
+function openSheet(id) {
+  closeSheets();
+  $(id).classList.add('open'); $(id).setAttribute('aria-hidden', 'false'); $('scrim').hidden = false;
+  if (id === 'chatsSheet') renderChatList();
+  if (id === 'labSheet') { renderModels(); renderDiag(); updateStorage(); }
+}
+function closeSheets() {
+  ['chatsSheet', 'labSheet'].forEach(function (id) { $(id).classList.remove('open'); $(id).setAttribute('aria-hidden', 'true'); });
+  $('scrim').hidden = true;
+}
+$('chatsBtn').onclick = function () { openSheet('chatsSheet'); };
+$('labBtn').onclick = function () { openSheet('labSheet'); };
+$('scrim').onclick = closeSheets;
+document.querySelectorAll('[data-close]').forEach(function (b) { b.onclick = closeSheets; });
+$('newChatBtn').onclick = function () { if (state.generating) return; newChat(); closeSheets(); input.focus(); };
+
+function when(ts) {
+  var d = new Date(ts), now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+async function renderChatList() {
+  var ul = $('chatList'); ul.textContent = '';
+  var list = (await allChats()).filter(function (c) { return c.messages.length; });
+  if (!list.length) { ul.appendChild(el('li', 'none', 'No saved chats yet.')); return; }
+  list.forEach(function (c) {
+    var li = el('li', state.chat && state.chat.id === c.id ? 'current' : '');
+    var open = el('button', 'open'); open.type = 'button';
+    open.appendChild(el('span', 't', c.title)); open.appendChild(el('span', 'd', when(c.updated)));
+    open.onclick = function () { if (state.generating) return; state.chat = c; renderChat(); closeSheets(); };
+    var del = el('button', 'del'); del.type = 'button'; del.setAttribute('aria-label', 'Delete chat');
+    del.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+    del.onclick = async function () {
+      if (state.generating && state.chat && state.chat.id === c.id) return;
+      await deleteChat(c.id);
+      if (state.chat && state.chat.id === c.id) newChat();
+      renderChatList(); toast('Chat deleted');
+    };
+    li.appendChild(open); li.appendChild(del); ul.appendChild(li);
+  });
+}
+
+/* ---------- lab ---------- */
+function renderModels() {
+  var box = $('modelList'); box.textContent = '';
+  MODELS.forEach(function (m) {
+    var row = el('div', 'model' + (state.loadedKey === m.key ? ' current' : ''));
+    row.appendChild(el('span', 'sz', m.size));
+    var inf = el('span', 'inf');
+    var nm = el('span', 'nm', m.name + ' ');
+    if (m.badge) nm.appendChild(el('span', 'badge' + (m.warn ? ' warn' : ''), m.badge));
+    inf.appendChild(nm);
+    var status = state.loadedKey === m.key ? 'In use' : state.cached[m.key] ? 'Downloaded' : 'Not downloaded';
+    inf.appendChild(el('span', 'sb', m.blurb + ' Needs about ' + memGB(m) + '. ' + status + '.'));
+    row.appendChild(inf);
+    var act = el('span', 'act');
+    if (state.loadedKey !== m.key) {
+      var use = el('button', null, state.cached[m.key] ? 'Use' : 'Download'); use.type = 'button';
+      use.disabled = state.loading || state.generating;
+      use.onclick = function () { loadModel(m); };
+      act.appendChild(use);
+      if (state.cached[m.key]) {
+        var del = el('button', 'del', 'Delete'); del.type = 'button';
+        del.disabled = state.loading;
+        del.onclick = async function () {
+          try { await webllm.deleteModelAllInfoInCache(modelId(m)); } catch (e) { logError('deleting', e); }
+          state.cached[m.key] = false; renderModels(); updateStorage(); toast(m.name + ' deleted');
+        };
+        act.appendChild(del);
+      }
+    }
+    row.appendChild(act);
+    box.appendChild(row);
+  });
+  $('unloadBtn').disabled = !state.engine || state.loading || state.generating;
+}
+$('unloadBtn').onclick = async function () {
+  if (!state.engine || state.generating) return;
+  try { await state.engine.unload(); } catch (e) {}
+  state.engine = null; state.loadedKey = null; refreshStatus(); renderModels(); renderDiag(); toast('Brain asleep. Memory freed.');
+};
+
+function renderSettings() {
+  var s = state.settings;
+  $('temp').value = s.temperature; $('tempVal').textContent = (+s.temperature).toFixed(1);
+  $('maxLen').value = s.maxTokens; $('lenVal').textContent = '~' + Math.round(s.maxTokens * 0.75) + ' words';
+  $('persona').value = s.persona;
+}
+function saveSettings() { kvSet('settings', state.settings); }
+$('temp').oninput = function () { state.settings.temperature = +this.value; renderSettings(); saveSettings(); };
+$('maxLen').oninput = function () { state.settings.maxTokens = +this.value; renderSettings(); saveSettings(); };
+$('persona').onchange = function () { state.settings.persona = this.value.trim() || DEFAULTS.persona; saveSettings(); };
+$('resetStyle').onclick = function () { state.settings = Object.assign({}, DEFAULTS); renderSettings(); saveSettings(); toast('Back to defaults'); };
+
+function renderDiag() {
+  var ua = navigator.userAgent, v = ua.match(/Version\/([\d.]+)/);
+  var m = byKey(state.loadedKey), s = state.stats;
+  var rows = [
+    ['Browser', v ? 'Safari ' + v[1] : 'Other'],
+    ['Home Screen app', isStandalone() ? 'Yes' : 'No (in Safari)'],
+    ['Graphics chip', state.webgpu ? 'WebGPU on' + (state.gpu ? ' (' + state.gpu + ')' : '') : 'Not available'],
+    ['Fast maths (16-bit)', state.f16 ? 'Yes' : 'No'],
+    ['Internet', navigator.onLine ? 'Connected (not used for chats)' : 'Offline'],
+    ['Brain', m ? m.name + ' · ' + modelId(m) : 'None loaded'],
+    ['Memory it needs', m ? memGB(m) : '–'],
+    ['Last load', s.loadSecs != null ? s.loadSecs + ' s from ' + s.loadFrom : '–'],
+    ['Speed', s.speed ? s.speed.toFixed(1) + ' word-pieces/s' : '–'],
+    ['First word after', s.firstWord ? s.firstWord.toFixed(1) + ' s' : '–'],
+    ['Last question size', s.promptTokens != null ? s.promptTokens + ' word-pieces' : '–'],
+    ['Last answer size', s.replyTokens != null ? s.replyTokens + ' word-pieces' : '–']
+  ];
+  var dl = $('diag'); dl.textContent = '';
+  rows.forEach(function (r) { dl.appendChild(el('dt', null, r[0])); dl.appendChild(el('dd', null, r[1])); });
+  $('errors').textContent = state.errors.length ? 'Recent problems:\n' + state.errors.join('\n') : '';
+}
+
+async function updateStorage() {
+  if (!navigator.storage || !navigator.storage.estimate) return;
+  try {
+    var e = await navigator.storage.estimate();
+    $('storageInfo').textContent = 'Hush is using about ' + (e.usage / 1073741824).toFixed(2) + ' GB of ' + (e.quota / 1073741824).toFixed(0) + ' GB it may use.';
+  } catch (err) {}
+}
+$('wipeChats').onclick = async function () {
+  if (state.generating) return;
+  if (!confirm('Delete all chats? This can’t be undone.')) return;
+  await tx('chats', 'readwrite', function (s) { s.clear(); });
+  newChat(); renderChatList(); toast('All chats deleted');
+};
+$('wipeModels').onclick = async function () {
+  if (state.generating || state.loading) return;
+  if (state.engine) { try { await state.engine.unload(); } catch (e) {} state.engine = null; state.loadedKey = null; }
+  for (var m of MODELS) for (var id of [m.f16, m.f32]) { try { await webllm.deleteModelAllInfoInCache(id); } catch (e) {} }
+  MODELS.forEach(function (m) { state.cached[m.key] = false; });
+  state.lastModel = null; kvSet('lastModel', null);
+  refreshStatus(); renderModels(); updateStorage(); toast('All brains deleted');
+  showSetup();
+};
+
+/* ---------- first-run setup ---------- */
+function isStandalone() { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; }
+var setupPick = 'llama1';
+function renderSetupModels() {
+  var box = $('setupModels'); box.textContent = '';
+  MODELS.forEach(function (m) {
+    var row = el('button', 'model pick' + (setupPick === m.key ? ' sel' : '')); row.type = 'button';
+    row.appendChild(el('span', 'radio'));
+    var inf = el('span', 'inf');
+    inf.appendChild(el('span', 'nm', m.name + ' · ' + m.size));
+    inf.appendChild(el('span', 'sb', m.blurb));
+    row.appendChild(inf);
+    if (m.badge) { var a = el('span', 'act'); a.appendChild(el('span', 'badge' + (m.warn ? ' warn' : ''), m.badge)); row.appendChild(a); }
+    row.onclick = function () { if (state.loading) return; setupPick = m.key; renderSetupModels(); };
+    box.appendChild(row);
+  });
+}
+function showSetup(note) {
+  $('setup').hidden = false;
+  $('homeTip').hidden = isStandalone() || !/iPhone|iPad/.test(navigator.userAgent);
+  if (note) { $('setupNote').textContent = note; $('setupNote').hidden = false; }
+  renderSetupModels();
+}
+$('setupGo').onclick = async function () {
+  var m = byKey(setupPick);
+  $('setupGo').disabled = true; $('setupProgress').hidden = false;
+  var ok = await loadModel(m, function (p, label) {
+    $('setupFill').style.width = Math.round(p * 100) + '%'; $('setupText').textContent = label;
+  });
+  $('setupGo').disabled = false;
+  if (ok) { $('setup').hidden = true; $('setupProgress').hidden = true; input.focus(); toast(m.name + ' is ready'); }
+};
+
+/* ---------- start ---------- */
+async function checkGPU() {
+  if (!navigator.gpu) return false;
+  try {
+    var a = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    if (!a) return false;
+    state.f16 = a.features.has('shader-f16');
+    var i = a.info || {}; state.gpu = [i.vendor, i.architecture].filter(Boolean).join(' ');
+    return true;
+  } catch (e) { return false; }
+}
+
+async function start() {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+  try { db = await openDB(); } catch (e) { logError('opening storage', e); }
+  var saved = await kvGet('settings').catch(function () { return null; });
+  if (saved) state.settings = Object.assign({}, DEFAULTS, saved);
+  renderSettings();
+  state.lastModel = await kvGet('lastModel').catch(function () { return null; });
+
+  var chats = await allChats().catch(function () { return []; });
+  state.chat = chats.find(function (c) { return c.messages.length; }) || null;
+  if (!state.chat) newChat(); else renderChat();
+
+  state.webgpu = await checkGPU();
+  if (!state.webgpu) {
+    setStatus('err', 'Can’t run on this browser');
+    showSetup('This browser can’t use the graphics chip, so Hush can’t think here. On iPhone you need iOS 26 or later.');
+    $('setupGo').disabled = true; renderDiag(); return;
+  }
+  for (var m of MODELS) { try { state.cached[m.key] = await webllm.hasModelInCache(modelId(m)); } catch (e) {} }
+
+  var crashed = localStorage.getItem('hush.pending');
+  localStorage.removeItem('hush.pending');
+  var crashNote = crashed && byKey(crashed) ? 'Last time Hush closed while loading ' + byKey(crashed).name + '. It’s probably too big for this iPhone, so pick a smaller one.' : '';
+
+  refreshStatus(); renderDiag();
+  var last = byKey(state.lastModel);
+  if (last && state.cached[last.key] && !crashNote) {
+    loadModel(last);
+  } else if (!MODELS.some(function (m) { return state.cached[m.key]; })) {
+    showSetup(crashNote);
+  } else {
+    if (crashNote) toast(crashNote);
+    refreshStatus();
+  }
+}
+
+// iOS may take the graphics chip back while Hush is in the background.
+document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState === 'visible') { refreshStatus(); }
+});
+
+start();

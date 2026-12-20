@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Hush</title>
+<meta name="description" content="A private AI that lives on your iPhone.">
+<meta name="theme-color" content="#f4efe4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hush">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="hush.css">
+</head>
+<body>
+
+<!-- top bar -->
+<header class="top">
+  <button id="chatsBtn" class="icon-btn" type="button" aria-label="Chats">
+    <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+  </button>
+  <div class="title">
+    <span class="brand">Hush</span>
+    <button id="statusChip" class="chip" type="button"><i class="dot"></i><span id="statusText">Starting…</span></button>
+  </div>
+  <button id="labBtn" class="icon-btn" type="button" aria-label="Lab">
+    <svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6.5L4.8 18.2A1.8 1.8 0 0 0 6.3 21h11.4a1.8 1.8 0 0 0 1.5-2.8L14 9.5V3"/><path d="M7.5 15h9"/></svg>
+  </button>
+  <div class="loadbar" id="loadbar" hidden><div id="loadFill"></div></div>
+</header>
+
+<!-- conversation -->
+<main id="chat" class="chat">
+  <div id="empty" class="empty">
+    <div class="moon"></div>
+    <h1>What’s on your mind?</h1>
+    <p>I live on this iPhone. Nothing you type here leaves it, even with the internet on.</p>
+    <div class="chips" id="ideas"></div>
+  </div>
+  <div id="messages" class="messages"></div>
+</main>
+
+<!-- composer -->
+<form id="composer" class="composer">
+  <textarea id="input" rows="1" placeholder="Message Hush" enterkeyhint="send"></textarea>
+  <button id="sendBtn" class="round" type="submit" aria-label="Send">
+    <svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+  </button>
+  <button id="stopBtn" class="round stop" type="button" aria-label="Stop" hidden>
+    <svg viewBox="0 0 24 24"><rect class="fill" x="7" y="7" width="10" height="10" rx="2"/></svg>
+  </button>
+</form>
+
+<!-- chats sheet -->
+<div id="scrim" class="scrim" hidden></div>
+<aside id="chatsSheet" class="sheet left" aria-hidden="true">
+  <div class="sheet-head">
+    <h2>Chats</h2>
+    <button id="newChatBtn" class="pill" type="button">New chat</button>
+  </div>
+  <ul id="chatList" class="chat-list"></ul>
+</aside>
+
+<!-- lab drawer -->
+<aside id="labSheet" class="sheet right" aria-hidden="true">
+  <div class="sheet-head">
+    <h2>Lab</h2>
+    <button class="text-btn close" type="button" data-close>Done</button>
+  </div>
+  <div class="lab-body">
+    <section>
+      <h3>Brain</h3>
+      <p class="hint">Bigger brains are smarter but slower and need more memory. Each one downloads once.</p>
+      <div id="modelList" class="model-list"></div>
+      <button id="unloadBtn" class="text-btn" type="button">Put the brain to sleep (frees memory)</button>
+    </section>
+    <section>
+      <h3>Style</h3>
+      <label class="slider">
+        <span>Creativity <b id="tempVal"></b></span>
+        <input id="temp" type="range" min="0" max="1.4" step="0.1">
+        <small><span>Precise</span><span>Playful</span></small>
+      </label>
+      <label class="slider">
+        <span>Answer length <b id="lenVal"></b></span>
+        <input id="maxLen" type="range" min="128" max="1536" step="128">
+        <small><span>Short</span><span>Long</span></small>
+      </label>
+      <label class="field">
+        <span>Personality</span>
+        <textarea id="persona" rows="3"></textarea>
+      </label>
+      <button id="resetStyle" class="text-btn" type="button">Back to defaults</button>
+    </section>
+    <section>
+      <h3>Under the hood</h3>
+      <dl id="diag" class="diag"></dl>
+      <div id="errors" class="errors"></div>
+    </section>
+    <section>
+      <h3>Storage</h3>
+      <p id="storageInfo" class="hint"></p>
+      <button id="wipeChats" class="text-btn danger" type="button">Delete all chats</button>
+      <button id="wipeModels" class="text-btn danger" type="button">Delete all downloaded brains</button>
+    </section>
+    <p class="hint small">Hush runs on WebLLM in Safari. The internet is only used to download the app and its brains. Your chats are stored on this iPhone only.</p>
+  </div>
+</aside>
+
+<!-- first-run setup -->
+<section id="setup" class="setup" hidden>
+  <div class="setup-inner">
+    <div class="moon big"></div>
+    <h1>Your private AI</h1>
+    <p class="lede">Hush thinks with your iPhone’s own chip. Once its brain is downloaded, it works with no internet at all.</p>
+    <div id="homeTip" class="tip" hidden>
+      <strong>Tip first:</strong> tap <b>Share</b> then <b>Add to Home Screen</b>, and open Hush from there before downloading. The Home Screen app keeps its own storage, so a brain downloaded here in Safari won’t carry over.
+    </div>
+    <div id="setupNote" class="tip warn" hidden></div>
+    <div id="setupModels" class="model-list"></div>
+    <button id="setupGo" class="pill wide" type="button">Download</button>
+    <div id="setupProgress" class="setup-progress" hidden>
+      <div class="bar"><div id="setupFill"></div></div>
+      <p id="setupText"></p>
+      <p class="hint small">Keep Hush open on screen while it downloads.</p>
+    </div>
+  </div>
+</section>
+
+<div id="toast" class="toast" hidden></div>
+<script type="module" src="hush.js"></script>
+</body>
+</html>
