@@ -21,7 +21,7 @@ if (window.GPUAdapter && GPUAdapter.prototype.requestDevice) {
   };
 }
 
-var HUSH_VERSION = 7;
+var HUSH_VERSION = 8;
 var $ = function (id) { return document.getElementById(id); };
 function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
@@ -63,7 +63,12 @@ function memGB(m) {
 }
 function logError(where, err) {
   var msg = String(err && err.message || err);
-  state.errors.unshift(new Date().toLocaleTimeString() + '  ' + where + ': ' + msg.slice(0, 400));
+  // Note where in the engine it happened (function name and line), for Claude to read.
+  var trail = String(err && err.stack || '').split('\n').slice(0, 6).map(function (l) {
+    var m = l.match(/^\s*(?:at\s+)?([^@(\s]*)[@(\s]*.*?([\w.-]+\.js):(\d+)/);
+    return m ? (m[1] || '?') + ':' + m[3] : '';
+  }).filter(Boolean).join(' < ');
+  state.errors.unshift(new Date().toLocaleTimeString() + '  ' + where + ': ' + msg.slice(0, 400) + (trail ? ' [' + trail + ']' : ''));
   state.errors = state.errors.slice(0, 8);
   try { localStorage.setItem('hush.errors', JSON.stringify(state.errors)); } catch (e) {}
   renderDiag();
@@ -342,7 +347,10 @@ async function answer() {
     state.chat.messages.push(reply);
     node.innerHTML = '';
     var t0 = performance.now(), first = 0, count = 0, usage = null, pending = false;
-    var make = function (shrink) {
+    var make = async function (shrink) {
+      // Start each answer with a clean slate: the brain re-reads the chat instead of continuing
+      // from its last answer, which is the step that trips Juniper on follow-up questions.
+      await state.engine.resetChat();
       return state.engine.chat.completions.create({
         messages: buildPrompt(shrink), stream: true, stream_options: { include_usage: true },
         temperature: state.settings.temperature, max_tokens: answerLength(),
