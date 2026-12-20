@@ -21,6 +21,7 @@ if (window.GPUAdapter && GPUAdapter.prototype.requestDevice) {
   };
 }
 
+var HUSH_VERSION = 5;
 var $ = function (id) { return document.getElementById(id); };
 function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
@@ -513,6 +514,7 @@ function renderDiag() {
   var ua = navigator.userAgent, v = ua.match(/Version\/([\d.]+)/);
   var m = byKey(state.loadedKey), s = state.stats;
   var rows = [
+    ['Hush version', String(HUSH_VERSION)],
     ['Browser', v ? 'Safari ' + v[1] : 'Other'],
     ['Home Screen app', isStandalone() ? 'Yes' : 'No (in Safari)'],
     ['Graphics chip', state.webgpu ? 'WebGPU on' + (state.gpu ? ' (' + state.gpu + ')' : '') : 'Not available'],
@@ -562,6 +564,113 @@ $('wipeModels').onclick = async function () {
   showSetup();
 };
 
+/* ---------- backup to / from Files ---------- */
+// All brains live under one folder in Hush's private files. A backup is that folder packed into one .tar file.
+var STORE_DIR = 'tvmjs-opfs-store';
+async function listStore() {
+  var out = [], root = await navigator.storage.getDirectory(), top;
+  try { top = await root.getDirectoryHandle(STORE_DIR); } catch (e) { return out; }
+  async function walk(dir, path) {
+    for await (var entry of dir.entries()) {
+      var name = entry[0], h = entry[1];
+      if (h.kind === 'directory') await walk(h, path + name + '/');
+      else out.push({ path: path + name, file: await h.getFile() });
+    }
+  }
+  await walk(top, STORE_DIR + '/');
+  return out;
+}
+function tarHeader(path, size) {
+  var b = new Uint8Array(512), enc = new TextEncoder();
+  var name = path, prefix = '';
+  if (path.length > 99) { var i = path.lastIndexOf('/'); prefix = path.slice(0, i); name = path.slice(i + 1); }
+  function put(str, off, len) { var bytes = enc.encode(str); b.set(bytes.subarray(0, len), off); }
+  function oct(n, len) { return n.toString(8).padStart(len - 1, '0') + '\0'; }
+  put(name, 0, 100); put(oct(420, 8), 100, 8); put(oct(0, 8), 108, 8); put(oct(0, 8), 116, 8);
+  put(oct(size, 12), 124, 12); put(oct(Math.floor(Date.now() / 1000), 12), 136, 12);
+  put('        ', 148, 8); put('0', 156, 1); put('ustar\0', 257, 6); put('00', 263, 2); put(prefix, 345, 155);
+  var sum = 0; for (var k = 0; k < 512; k++) sum += b[k];
+  put(sum.toString(8).padStart(6, '0') + '\0 ', 148, 8);
+  return b;
+}
+async function saveBrains() {
+  var files = await listStore();
+  if (!files.length) { toast('No brains downloaded yet.'); return; }
+  $('backupText').textContent = 'Packing…';
+  var parts = [], total = 0;
+  files.forEach(function (f) {
+    parts.push(tarHeader(f.path, f.file.size), f.file);
+    var pad = (512 - f.file.size % 512) % 512;
+    if (pad) parts.push(new Uint8Array(pad));
+    total += f.file.size;
+  });
+  parts.push(new Uint8Array(1024));
+  var names = MODELS.filter(function (m) { return state.cached[m.key]; }).map(function (m) { return m.name; }).join(' + ') || 'brains';
+  var out = new File(parts, 'Hush ' + names + '.tar', { type: 'application/x-tar' });
+  $('backupText').textContent = 'Ready: ' + (total / 1073741824).toFixed(2) + ' GB. Choose “Save to Files”.';
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [out] })) { await navigator.share({ files: [out] }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') { $('backupText').textContent = ''; return; } logError('saving brains', e); }
+  var a = document.createElement('a'); a.href = URL.createObjectURL(out); a.download = out.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
+}
+async function loadBrainsFrom(file, show) {
+  var root = await navigator.storage.getDirectory(), dec = new TextDecoder();
+  var off = 0, count = 0;
+  function str(bytes, a, n) { return dec.decode(bytes.subarray(a, a + n)).replace(/\0.*$/s, ''); }
+  while (off + 512 <= file.size) {
+    var head = new Uint8Array(await file.slice(off, off + 512).arrayBuffer());
+    if (head.every(function (x) { return x === 0; })) break;
+    var name = str(head, 0, 100), prefix = str(head, 345, 155), size = parseInt(str(head, 124, 12).trim(), 8) || 0;
+    var path = prefix ? prefix + '/' + name : name;
+    off += 512;
+    if (path.indexOf(STORE_DIR + '/') === 0 && path.indexOf('..') < 0 && head[156] !== 53) {
+      var bits = path.split('/'), dir = root;
+      for (var i = 0; i < bits.length - 1; i++) dir = await dir.getDirectoryHandle(bits[i], { create: true });
+      var fh = await dir.getFileHandle(bits[bits.length - 1], { create: true });
+      var w = await fh.createWritable();
+      await w.write(file.slice(off, off + size)); await w.close();
+      count++;
+      show(Math.round(off / file.size * 100));
+    }
+    off += size + (512 - size % 512) % 512;
+  }
+  return count;
+}
+function pickBrainFile(onDone) {
+  var input = $('brainFile');
+  input.value = '';
+  input.onchange = async function () {
+    var f = input.files && input.files[0];
+    if (!f) return;
+    var show = function (pct) { $('backupText').textContent = 'Loading… ' + pct + '%'; $('setupText').textContent = 'Loading from Files… ' + pct + '%'; };
+    $('setupProgress').hidden = $('setup').hidden;
+    try {
+      var n = await loadBrainsFrom(f, show);
+      if (!n) throw new Error('No Hush brains found in that file.');
+      for (var m of MODELS) { try { state.cached[m.key] = await webllm.hasModelInCache(modelId(m), STORE); } catch (e) {} }
+      $('backupText').textContent = 'Loaded. ' + MODELS.filter(function (m) { return state.cached[m.key]; }).map(function (m) { return m.name; }).join(', ') + ' ready.';
+      renderModels(); updateStorage();
+      if (onDone) onDone();
+    } catch (e) {
+      var msg = logError('loading brains from Files', e);
+      $('backupText').textContent = $('setupText').textContent = 'Couldn’t load that file. ' + msg.slice(0, 120);
+    }
+  };
+  input.click();
+}
+$('saveBrains').onclick = function () { saveBrains().catch(function (e) { $('backupText').textContent = 'Couldn’t save: ' + logError('saving brains', e).slice(0, 120); }); };
+$('loadBrains').onclick = function () { pickBrainFile(null); };
+$('setupLoad').onclick = function () {
+  pickBrainFile(async function () {
+    var m = MODELS.find(function (x) { return state.cached[x.key] && x.key === 'llama1'; }) || MODELS.find(function (x) { return state.cached[x.key]; });
+    if (m && await loadModel(m, function (p, label) { $('setupFill').style.width = Math.round(p * 100) + '%'; $('setupText').textContent = label; })) {
+      $('setup').hidden = true; toast(m.name + ' is ready');
+    }
+  });
+};
+
 /* ---------- first-run setup ---------- */
 function isStandalone() { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; }
 var setupPick = 'llama1';
@@ -583,6 +692,7 @@ function showSetup(note) {
   $('setup').hidden = false;
   $('homeTip').hidden = isStandalone() || !/iPhone|iPad/.test(navigator.userAgent);
   if (note) { $('setupNote').textContent = note; $('setupNote').hidden = false; }
+  $('setupLoad').hidden = !CAN_OPFS;
   renderSetupModels();
 }
 $('setupGo').onclick = async function () {
@@ -627,6 +737,7 @@ async function start() {
   }
   for (var m of MODELS) { try { state.cached[m.key] = await webllm.hasModelInCache(modelId(m), STORE); } catch (e) {} }
   askToKeep();
+  $('backupBox').hidden = !CAN_OPFS;
 
   var crashed = localStorage.getItem('hush.pending');
   localStorage.removeItem('hush.pending');

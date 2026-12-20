@@ -104,6 +104,12 @@
     <section>
       <h3>Storage</h3>
       <p id="storageInfo" class="hint"></p>
+      <div id="backupBox" hidden>
+        <p class="hint">Keep a copy of your brains in Files or iCloud Drive. If you ever reinstall Hush, load them back instead of downloading again.</p>
+        <button id="saveBrains" class="text-btn" type="button">Save brains to Files</button>
+        <button id="loadBrains" class="text-btn" type="button">Load brains from Files</button>
+        <p id="backupText" class="hint"></p>
+      </div>
       <button id="wipeChats" class="text-btn danger" type="button">Delete all chats</button>
       <button id="wipeModels" class="text-btn danger" type="button">Delete all downloaded brains</button>
     </section>
@@ -123,6 +129,7 @@
     <div id="setupNote" class="tip warn" hidden></div>
     <div id="setupModels" class="model-list"></div>
     <button id="setupGo" class="pill wide" type="button">Download</button>
+    <button id="setupLoad" class="text-btn center-btn" type="button" hidden>Already saved a brain to Files? Load it</button>
     <div id="setupProgress" class="setup-progress" hidden>
       <div class="bar"><div id="setupFill"></div></div>
       <p id="setupText"></p>
@@ -131,6 +138,7 @@
   </div>
 </section>
 
+<input id="brainFile" type="file" hidden>
 <div id="toast" class="toast" hidden></div>
 <script type="module" src="hush.js"></script>
 </body>
