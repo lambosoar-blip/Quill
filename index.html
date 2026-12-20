@@ -44,6 +44,11 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Documents
     </button>
     <span id="saveState" class="save-state"></span>
+    <button id="proofBtn" class="text-btn proof-btn" type="button" aria-label="Proofreader" data-state="off" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18.5h7"/><path d="M4 14h11"/><path d="M4 9.5h16"/><path d="M14 18l2.6 2.6L21 15.5"/></svg>
+      <span class="proof-dot"></span>
+      <span class="proof-count" hidden>0</span>
+    </button>
     <button id="shareBtn" class="text-btn" type="button" aria-label="Share and more">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7.5 7.5L12 3l4.5 4.5M6 11H5v10h14V11h-1"/></svg>
     </button>
@@ -93,9 +98,44 @@
   </div>
 </div>
 
+<!-- Proofreader -->
+<div id="proofBubble" class="proof-bubble" role="dialog" aria-label="Suggestion" hidden></div>
+
+<div id="proofSheet" class="sheet" hidden>
+  <div class="sheet-backdrop" data-proof-close></div>
+  <div class="sheet-panel proof-panel" role="dialog" aria-label="Proofreader">
+    <div class="pp-card">
+      <h2 class="pp-title">Proofreader</h2>
+      <p class="pp-sub">Checks each sentence as soon as you finish it. Works offline, and your words never leave this device.</p>
+      <p id="proofSummary" class="pp-summary"></p>
+      <button id="proofNext" class="pp-next" type="button" hidden>Show me</button>
+    </div>
+    <div class="pp-card pp-rows">
+      <label class="pp-row"><span>Check as I write</span><input id="proofOn" type="checkbox" class="switch"></label>
+      <label class="pp-row" id="proofStyleRow"><span>Style suggestions<small>Long sentences, wordiness and the like</small></span><input id="proofStyle" type="checkbox" class="switch"></label>
+      <label class="pp-row" id="proofDialectRow"><span>English</span>
+        <select id="proofDialect">
+          <option value="American">American</option>
+          <option value="British">British</option>
+          <option value="Canadian">Canadian</option>
+          <option value="Australian">Australian</option>
+          <option value="Indian">Indian</option>
+        </select>
+      </label>
+    </div>
+    <div class="pp-legend">
+      <span><i class="lg-mistake">word</i> possible mistake</span>
+      <span><i class="lg-style">word</i> suggestion</span>
+    </div>
+    <button id="proofForget" class="pp-forget" type="button" hidden>Bring back ignored suggestions in this story</button>
+    <button class="sheet-btn cancel" type="button" data-proof-close>Done</button>
+  </div>
+</div>
+
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script src="docx.js"></script>
 <script src="app.js"></script>
+<script type="module" src="proof.js"></script>
 </body>
 </html>
