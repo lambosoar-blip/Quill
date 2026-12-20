@@ -182,3 +182,4 @@ svg .fill { fill: currentColor; stroke: none; }
 }
 .model .nm .badge { font-size: 11px; padding: 2px 7px; vertical-align: 2px; margin-left: 2px; }
 .msg.user .more { display: block; margin-top: 8px; font-size: 14px; font-weight: 600; color: rgba(255,255,255,.85); text-decoration: underline; text-underline-offset: 3px; }
+.center-btn { margin: 12px auto 0; text-align: center; }
