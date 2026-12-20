@@ -23,8 +23,14 @@ var IDEAS = ['Help me write a kind birthday message', 'Explain black holes simpl
 var state = {
   f16: false, webgpu: false, gpu: '', engine: null, loadedKey: null, loading: false,
   generating: false, chat: null, settings: Object.assign({}, DEFAULTS), lastModel: null,
-  stats: {}, cached: {}, errors: []
+  stats: {}, cached: {}, errors: JSON.parse(localStorage.getItem('hush.errors') || '[]')
 };
+/* Where brains are kept. The private file area (OPFS) is sturdier than the browser cache,
+   so use it when Safari supports writing files there; otherwise fall back to the cache. */
+var CAN_OPFS = !!(navigator.storage && navigator.storage.getDirectory && window.FileSystemFileHandle &&
+  'createWritable' in FileSystemFileHandle.prototype);
+var STORE = Object.assign({}, webllm.prebuiltAppConfig, CAN_OPFS ? { cacheBackend: 'opfs', opfsAccessMode: 'async' } : {});
+var OLD_STORE = webllm.prebuiltAppConfig; // where earlier versions of Hush kept brains
 function modelId(m) { return state.f16 ? m.f16 : m.f32; }
 function byKey(k) { return MODELS.find(function (m) { return m.key === k; }); }
 function memGB(m) {
@@ -35,6 +41,7 @@ function logError(where, err) {
   var msg = String(err && err.message || err);
   state.errors.unshift(new Date().toLocaleTimeString() + '  ' + where + ': ' + msg.slice(0, 400));
   state.errors = state.errors.slice(0, 8);
+  try { localStorage.setItem('hush.errors', JSON.stringify(state.errors)); } catch (e) {}
   renderDiag();
   return msg;
 }
@@ -97,14 +104,14 @@ async function loadModel(m, onProgress) {
   state.loading = true; renderModels();
   var id = modelId(m);
   var cached = false;
-  try { cached = await webllm.hasModelInCache(id); } catch (e) {}
+  try { cached = await webllm.hasModelInCache(id, STORE); } catch (e) {}
   localStorage.setItem('hush.pending', m.key);
   $('loadbar').hidden = false; $('loadFill').style.width = '0';
   setStatus('busy', cached ? 'Waking up ' + m.name + '…' : 'Downloading ' + m.name + '…');
   var t0 = performance.now();
   try {
     if (state.engine) { await state.engine.unload(); state.engine = null; state.loadedKey = null; }
-    if (navigator.storage && navigator.storage.persist) { try { await navigator.storage.persist(); } catch (e) {} }
+    await askToKeep();
     var progress = function (r) {
       var pct = Math.round(r.progress * 100), t = r.text || '';
       var mbm = t.match(/(\d+)\s*MB/);
@@ -115,7 +122,8 @@ async function loadModel(m, onProgress) {
       setStatus('busy', label);
       if (onProgress) onProgress(r.progress, label + (mbm && !cached ? ' · ' + mbm[1] + ' MB' : ''));
     };
-    state.engine = await webllm.CreateMLCEngine(id, { initProgressCallback: progress });
+    state.engine = await webllm.CreateMLCEngine(id, { initProgressCallback: progress, appConfig: STORE });
+    if (CAN_OPFS) webllm.deleteModelAllInfoInCache(id, OLD_STORE).catch(function () {});
     state.loadedKey = m.key; state.lastModel = m.key; state.cached[m.key] = true;
     state.stats.loadSecs = Math.round((performance.now() - t0) / 1000);
     state.stats.loadFrom = cached ? 'phone' : 'internet';
@@ -124,6 +132,7 @@ async function loadModel(m, onProgress) {
   } catch (err) {
     state.engine = null; state.loadedKey = null;
     var msg = logError('loading ' + m.name, err);
+    if (LOST.test(msg) && !onProgress && hardRestart(false)) return false;
     var plain = /memory|allocation|device (was )?lost|OOM/i.test(msg) ? m.name + ' is too big for this iPhone’s memory. Try a smaller brain.'
       : /network|fetch|Failed to load/i.test(msg) ? 'The download stopped. Check the internet and try again.'
       : /quota|storage/i.test(msg) ? 'Not enough storage space for ' + m.name + '.'
@@ -133,9 +142,20 @@ async function loadModel(m, onProgress) {
     return false;
   } finally {
     localStorage.removeItem('hush.pending');
+    if (state.engine) sessionStorage.removeItem('hush.restarted');
     state.loading = false; $('loadbar').hidden = true;
     refreshStatus(); renderModels(); renderDiag(); updateStorage();
   }
+}
+
+// Ask iOS not to clear Hush's storage when space runs low.
+async function askToKeep() {
+  if (!navigator.storage) return;
+  try {
+    state.persisted = navigator.storage.persisted ? await navigator.storage.persisted() : false;
+    if (!state.persisted && navigator.storage.persist) state.persisted = await navigator.storage.persist();
+  } catch (e) {}
+  renderDiag();
 }
 
 /* ---------- conversation ---------- */
@@ -174,7 +194,20 @@ function renderMarkdown(src) {
 }
 
 function msgNode(m) {
-  if (m.role === 'user') return el('div', 'msg user', m.content);
+  if (m.role === 'user') {
+    var u = el('div', 'msg user');
+    if (m.content.length <= 600) { u.textContent = m.content; return u; }
+    var body = el('span', null, m.content.slice(0, 360).replace(/\s+\S*$/, '') + '…');
+    var more = el('button', 'more', 'Show all ' + m.content.split(/\s+/).length.toLocaleString() + ' words'); more.type = 'button';
+    more.onclick = function () {
+      var open = more.dataset.open === '1';
+      body.textContent = open ? m.content.slice(0, 360).replace(/\s+\S*$/, '') + '…' : m.content;
+      more.textContent = open ? 'Show all ' + m.content.split(/\s+/).length.toLocaleString() + ' words' : 'Show less';
+      more.dataset.open = open ? '0' : '1';
+    };
+    u.appendChild(body); u.appendChild(more);
+    return u;
+  }
   var wrap = el('div', 'msg ai');
   wrap.innerHTML = renderMarkdown(m.content || '');
   if (m.stopped) wrap.appendChild(el('p', 'thinking', '(stopped)'));
@@ -207,17 +240,39 @@ function scrollDown(force) {
   if (force || c.scrollHeight - c.scrollTop - c.clientHeight < 160) c.scrollTop = c.scrollHeight;
 }
 
-function buildPrompt() {
-  var budget = 9000, used = 0, picked = [];
+// Brains read about 4,096 word-pieces at once, answer included. Roughly 3 characters per piece, to be safe.
+var CONTEXT = 4096;
+function charBudget(shrink) {
+  var persona = (state.settings.persona || DEFAULTS.persona).length / 3;
+  return Math.max(1500, Math.floor((CONTEXT - state.settings.maxTokens - persona - 150) * 3 * (shrink || 1)));
+}
+function buildPrompt(shrink) {
+  var budget = charBudget(shrink), used = 0, picked = [];
+  state.trimmed = false;
   var msgs = state.chat.messages;
   for (var i = msgs.length - 1; i >= 0; i--) {
     var m = msgs[i];
-    if (!m.content) continue;
-    used += m.content.length;
-    if (used > budget && picked.length) break;
-    picked.unshift({ role: m.role, content: m.content });
+    if (!m.content || (m.role !== 'user' && m.role !== 'assistant')) continue;
+    var text = m.content;
+    if (used + text.length > budget) {
+      if (picked.length) break;
+      text = '[The start of this message was too long to read and was cut.]\n…' + text.slice(text.length - (budget - 80));
+      state.trimmed = true;
+    }
+    used += text.length;
+    picked.unshift({ role: m.role, content: text });
   }
+  if (picked.length && picked[0].role === 'assistant') picked.shift();
   return [{ role: 'system', content: state.settings.persona || DEFAULTS.persona }].concat(picked);
+}
+var LOST = /device (was )?lost|lost device|disposed|DeviceLost|GPUDevice|compatible GPU|instance (is )?(destroyed|invalid)/i;
+// A lost graphics chip can only be fully reset by reloading the page. Do it once, then carry on.
+function hardRestart(retry) {
+  if (sessionStorage.getItem('hush.restarted')) return false;
+  sessionStorage.setItem('hush.restarted', '1');
+  if (retry) sessionStorage.setItem('hush.retry', state.chat ? state.chat.id : '1');
+  location.reload();
+  return true;
 }
 
 async function ensureEngine() {
@@ -255,11 +310,16 @@ async function answer() {
     state.chat.messages.push(reply);
     node.innerHTML = '';
     var t0 = performance.now(), first = 0, count = 0, usage = null, pending = false;
-    var stream = await state.engine.chat.completions.create({
-      messages: buildPrompt().concat([]).filter(function (m, i, a) { return !(i === a.length - 1 && m.role === 'assistant'); }),
-      stream: true, stream_options: { include_usage: true },
-      temperature: state.settings.temperature, max_tokens: state.settings.maxTokens
-    });
+    var make = function (shrink) {
+      return state.engine.chat.completions.create({
+        messages: buildPrompt(shrink), stream: true, stream_options: { include_usage: true },
+        temperature: state.settings.temperature, max_tokens: state.settings.maxTokens
+      });
+    };
+    var stream;
+    try { stream = await make(1); }
+    catch (e) { if (/exceed context window/i.test(String(e && e.message))) stream = await make(0.6); else throw e; }
+    if (state.trimmed) toast(byKey(state.loadedKey).name + ' can only read about ' + Math.round(charBudget() / 6 / 100) * 100 + ' words at once, so it read the last part.');
     for await (var chunk of stream) {
       var d = chunk.choices && chunk.choices[0] && chunk.choices[0].delta && chunk.choices[0].delta.content;
       if (d) {
@@ -279,9 +339,12 @@ async function answer() {
     state.stats.replyTokens = usage ? usage.completion_tokens : count;
   } catch (err) {
     var msg = logError('answering', err);
-    if (/device (was )?lost|disposed|GPU|memory/i.test(msg)) {
+    if (LOST.test(msg) || /memory|GPU/i.test(msg)) {
       state.engine = null; state.loadedKey = null;
-      state.chat.messages.push({ role: 'note', content: 'The brain fell asleep (iPhone reclaimed its memory). Tap “Try again” to wake it.' });
+      state.chat.messages = state.chat.messages.filter(function (m) { return m.role !== 'assistant' || m.content; });
+      await saveChat(state.chat);
+      if (hardRestart(true)) return;
+      state.chat.messages.push({ role: 'note', content: 'The brain fell asleep because the iPhone took its memory back. Tap “Try again” to wake it.' });
     } else {
       state.chat.messages.push({ role: 'note', content: 'Something went wrong. Details are in the Lab.' });
     }
@@ -394,7 +457,7 @@ function renderModels() {
         var del = el('button', 'del', 'Delete'); del.type = 'button';
         del.disabled = state.loading;
         del.onclick = async function () {
-          try { await webllm.deleteModelAllInfoInCache(modelId(m)); } catch (e) { logError('deleting', e); }
+          try { await webllm.deleteModelAllInfoInCache(modelId(m), STORE); } catch (e) { logError('deleting', e); }
           state.cached[m.key] = false; renderModels(); updateStorage(); toast(m.name + ' deleted');
         };
         act.appendChild(del);
@@ -431,6 +494,8 @@ function renderDiag() {
     ['Home Screen app', isStandalone() ? 'Yes' : 'No (in Safari)'],
     ['Graphics chip', state.webgpu ? 'WebGPU on' + (state.gpu ? ' (' + state.gpu + ')' : '') : 'Not available'],
     ['Fast maths (16-bit)', state.f16 ? 'Yes' : 'No'],
+    ['Brains kept in', CAN_OPFS ? 'Private files (sturdy)' : 'Browser cache'],
+    ['Protected from clean-up', state.persisted ? 'Yes' : 'Not yet'],
     ['Internet', navigator.onLine ? 'Connected (not used for chats)' : 'Offline'],
     ['Brain', m ? m.name + ' · ' + modelId(m) : 'None loaded'],
     ['Memory it needs', m ? memGB(m) : '–'],
@@ -443,6 +508,8 @@ function renderDiag() {
   var dl = $('diag'); dl.textContent = '';
   rows.forEach(function (r) { dl.appendChild(el('dt', null, r[0])); dl.appendChild(el('dd', null, r[1])); });
   $('errors').textContent = state.errors.length ? 'Recent problems:\n' + state.errors.join('\n') : '';
+  state.diagText = rows.map(function (r) { return r[0] + ': ' + r[1]; }).join('\n') + '\n' + navigator.userAgent +
+    (state.errors.length ? '\nRecent problems:\n' + state.errors.join('\n') : '\nNo recent problems.');
 }
 
 async function updateStorage() {
@@ -452,6 +519,10 @@ async function updateStorage() {
     $('storageInfo').textContent = 'Hush is using about ' + (e.usage / 1073741824).toFixed(2) + ' GB of ' + (e.quota / 1073741824).toFixed(0) + ' GB it may use.';
   } catch (err) {}
 }
+$('copyDiag').onclick = function () {
+  renderDiag();
+  navigator.clipboard.writeText('Hush details\n' + state.diagText).then(function () { toast('Copied. Paste it to Claude.'); });
+};
 $('wipeChats').onclick = async function () {
   if (state.generating) return;
   if (!confirm('Delete all chats? This can’t be undone.')) return;
@@ -461,7 +532,7 @@ $('wipeChats').onclick = async function () {
 $('wipeModels').onclick = async function () {
   if (state.generating || state.loading) return;
   if (state.engine) { try { await state.engine.unload(); } catch (e) {} state.engine = null; state.loadedKey = null; }
-  for (var m of MODELS) for (var id of [m.f16, m.f32]) { try { await webllm.deleteModelAllInfoInCache(id); } catch (e) {} }
+  for (var m of MODELS) for (var id of [m.f16, m.f32]) { for (var st of [STORE, OLD_STORE]) { try { await webllm.deleteModelAllInfoInCache(id, st); } catch (e) {} } }
   MODELS.forEach(function (m) { state.cached[m.key] = false; });
   state.lastModel = null; kvSet('lastModel', null);
   refreshStatus(); renderModels(); updateStorage(); toast('All brains deleted');
@@ -531,7 +602,8 @@ async function start() {
     showSetup('This browser can’t use the graphics chip, so Hush can’t think here. On iPhone you need iOS 26 or later.');
     $('setupGo').disabled = true; renderDiag(); return;
   }
-  for (var m of MODELS) { try { state.cached[m.key] = await webllm.hasModelInCache(modelId(m)); } catch (e) {} }
+  for (var m of MODELS) { try { state.cached[m.key] = await webllm.hasModelInCache(modelId(m), STORE); } catch (e) {} }
+  askToKeep();
 
   var crashed = localStorage.getItem('hush.pending');
   localStorage.removeItem('hush.pending');
@@ -540,7 +612,12 @@ async function start() {
   refreshStatus(); renderDiag();
   var last = byKey(state.lastModel);
   if (last && state.cached[last.key] && !crashNote) {
-    loadModel(last);
+    var retry = sessionStorage.getItem('hush.retry');
+    sessionStorage.removeItem('hush.retry');
+    loadModel(last).then(function (ok) {
+      var msgs = state.chat ? state.chat.messages : [];
+      if (ok && retry && msgs.length && msgs[msgs.length - 1].role === 'user') answer();
+    });
   } else if (!MODELS.some(function (m) { return state.cached[m.key]; })) {
     showSetup(crashNote);
   } else {
