@@ -1,5 +1,5 @@
 /* Keeps Quill working offline. Bump VERSION when files change. */
-var VERSION = 'quill-v5';
+var VERSION = 'quill-v6';
 // The proofreader's engine is big and rarely changes, so it lives in its own cache.
 var HARPER = 'harper-3.2.0';
 // The AI runtime is only fetched by people who switch the AI on, then kept.

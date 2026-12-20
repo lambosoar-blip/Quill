@@ -314,6 +314,8 @@ function wordEdits(a, b) {
   return edits.length > 3 ? null : edits;
 }
 
+function quoteless(t) { return t.replace(/["“”„'‘’`«»]/g, '').replace(/\s+/g, ''); }
+
 function aiIssuesFor(info, others) {
   if (!settings.ai || /^H\d$/.test(info.block.tagName)) return [];
   const out = [];
@@ -329,6 +331,8 @@ function aiIssuesFor(info, others) {
     const edits = wordEdits(s.text, fixed.trim());
     if (!edits) continue;
     for (const ed of edits) {
+      // the AI often fumbles quotation marks around dialogue; only real word changes count
+      if (quoteless(ed.from) === quoteless(ed.to)) continue;
       const start = s.start + ed.s, end = s.start + ed.e;
       if (others.some((o) => o.start < end && o.end > start)) continue; // the proofreader already has it
       const issue = {
