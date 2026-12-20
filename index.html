@@ -113,6 +113,12 @@
     <div class="pp-card pp-rows">
       <label class="pp-row"><span>Check as I write</span><input id="proofOn" type="checkbox" class="switch"></label>
       <label class="pp-row" id="proofStyleRow"><span>Style suggestions<small>Long sentences, wordiness and the like</small></span><input id="proofStyle" type="checkbox" class="switch"></label>
+      <div class="pp-row pp-ai" id="proofAIRow">
+        <label class="pp-ai-top"><span>AI second look</span><input id="proofAI" type="checkbox" class="switch"></label>
+        <small id="proofAINote"></small>
+        <div id="proofAIBar" class="pp-bar" hidden><i></i></div>
+        <button id="proofAIAll" class="pp-ai-all" type="button" hidden>Check the whole story with AI</button>
+      </div>
       <label class="pp-row" id="proofDialectRow"><span>English</span>
         <select id="proofDialect">
           <option value="American">American</option>
@@ -126,6 +132,7 @@
     <div class="pp-legend">
       <span><i class="lg-mistake">word</i> possible mistake</span>
       <span><i class="lg-style">word</i> suggestion</span>
+      <span><i class="lg-ai">word</i> AI</span>
     </div>
     <button id="proofForget" class="pp-forget" type="button" hidden>Bring back ignored suggestions in this story</button>
     <button class="sheet-btn cancel" type="button" data-proof-close>Done</button>
