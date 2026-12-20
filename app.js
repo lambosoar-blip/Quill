@@ -202,6 +202,8 @@
     if (window.quillUpdateReady) { location.reload(); return; }
     document.body.className = 'show-library';
     current = null;
+    window.quillCurrentDoc = null;
+    document.dispatchEvent(new CustomEvent('quill:close'));
     store.all().then(function (docs) {
       docs.sort(function (a, b) { return b.updated - a.updated; });
       var list = $('#docList');
@@ -251,6 +253,8 @@
     $('#saveState').textContent = '';
     refreshMeta();
     updateToolbar();
+    window.quillCurrentDoc = doc;
+    document.dispatchEvent(new CustomEvent('quill:open', { detail: doc }));
     if (focus) {
       editor.focus();
       var r = document.createRange();
