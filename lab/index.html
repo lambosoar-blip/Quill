@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Can my iPhone do this?</title>
+<meta name="description" content="A quick test to see if this phone can run a small AI by itself.">
+<meta name="theme-color" content="#f4efe4">
+<link rel="stylesheet" href="lab.css">
+</head>
+<body>
+<main>
+  <header class="hero">
+    <p class="kicker">Local AI test</p>
+    <h1>Can my iPhone do this?</h1>
+    <p class="lede">A quick test to see whether this phone can run a small AI all by itself, with nothing sent to the internet.</p>
+  </header>
+
+  <div id="crashNote" class="note warn" hidden></div>
+
+  <section class="card">
+    <h2><span class="step">1</span> Quick check</h2>
+    <ul id="checks" class="checks"></ul>
+    <p id="checkVerdict" class="verdict"></p>
+  </section>
+
+  <section class="card" id="modelsCard">
+    <h2><span class="step">2</span> Try a model</h2>
+    <p class="hint">Start with Tiny. If it runs well, try the next one up. Each one downloads once, then stays on the phone.</p>
+    <div id="models" class="models"></div>
+
+    <div id="run" class="run" hidden>
+      <div class="run-head">
+        <strong id="runName"></strong>
+        <span id="runStage" class="stage"></span>
+      </div>
+      <div class="bar"><div id="barFill"></div></div>
+      <p id="runDetail" class="detail"></p>
+      <div id="answer" class="bubble" hidden></div>
+      <p id="speed" class="speed" hidden></p>
+    </div>
+
+    <form id="ask" class="ask" hidden>
+      <textarea id="askText" rows="2" placeholder="Ask it anything…"></textarea>
+      <div class="ask-actions">
+        <button type="button" id="stopBtn" class="text-btn" hidden>Stop</button>
+        <button type="submit" id="sendBtn" class="pill">Send</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2><span class="step">3</span> Results</h2>
+    <ul id="results" class="results"><li class="empty">Nothing tested yet.</li></ul>
+    <button id="copyBtn" class="pill wide" type="button" disabled>Copy results to send to Claude</button>
+    <p id="copied" class="hint center" hidden>Copied. Paste it into the chat.</p>
+  </section>
+
+  <section class="card quiet">
+    <h2>Bonus: the airplane test</h2>
+    <p class="hint">Once a model has worked, switch on Airplane Mode, reload this page and press its button again. If it still answers, it is truly running on your phone.</p>
+  </section>
+
+  <footer>
+    <p id="storage" class="hint"></p>
+    <button id="deleteBtn" class="text-btn danger" type="button">Delete downloaded models</button>
+    <p class="hint small">Your questions and answers never leave this phone. The internet is only used to download the page and the models.</p>
+  </footer>
+</main>
+<script type="module" src="lab.js"></script>
