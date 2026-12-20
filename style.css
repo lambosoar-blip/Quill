@@ -266,3 +266,29 @@ body.editing .doc-card { margin-right: 100px; border-radius: 14px 0 0 14px; tran
 .lg-style { text-decoration-style: dotted !important; text-decoration-color: var(--note) !important; }
 .pp-forget { font-size: 14px; color: var(--accent); padding: 4px; }
 .pp-forget[hidden] { display: none; }
+
+/* AI second look */
+:root { --ai: #7357b8; }
+::highlight(quill-ai) {
+  background-color: rgba(115, 87, 184, 0.08);
+  text-decoration-line: underline; text-decoration-style: solid;
+  text-decoration-color: rgba(115, 87, 184, 0.85); text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.is-ai .pb-kind { color: var(--ai); }
+.is-ai .pb-kind::before { content: "✦"; width: auto; border: 0; font-size: 13px; }
+.pb-whole { margin: -4px 0 10px; padding: 8px 10px; border-radius: 8px; background: #f4f0fa;
+            font: italic 15px/1.4 var(--serif); color: #4a3d6e; }
+.proof-btn.ai-busy .proof-dot { opacity: 1; transform: scale(1); background: var(--ai);
+                                animation: proofPulse 1.1s ease-in-out infinite; }
+.pp-ai { display: block; }
+.pp-ai-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pp-ai small { display: block; font-size: 13px; color: var(--muted); margin-top: 4px; line-height: 1.35; padding-right: 60px; }
+.pp-bar { height: 5px; margin-top: 8px; border-radius: 3px; background: #ebe5d8; overflow: hidden; }
+.pp-bar[hidden] { display: none; }
+.pp-bar i { display: block; height: 100%; width: 0; background: var(--ai); transition: width 0.3s; }
+.pp-ai-all { margin-top: 8px; padding: 6px 14px; border-radius: 999px; background: #efe9f8; color: var(--ai);
+             font-size: 14px; font-weight: 600; }
+.pp-ai-all[hidden] { display: none; }
+.lg-ai { text-decoration-color: var(--ai) !important; }
+.is-ai .pb-fix { background: var(--ai); }
