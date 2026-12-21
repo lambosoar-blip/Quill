@@ -17,6 +17,12 @@ from AppKit import (NSApplication, NSApp, NSObject, NSWindow, NSScrollView,
                     NSPopUpButton, NSImage, NSColor, NSView)
 from Foundation import NSURL, NSData, NSBundle, NSMakeRange
 
+try:
+    import proofui  # the AI proofreader (needs the internet)
+except Exception as e:  # never let it stop Quill from opening
+    print("AI proofreader unavailable:", e)
+    proofui = None
+
 APP_NAME = "Quill"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -163,6 +169,8 @@ class DocController(NSObject):
         self.layoutManager = None
         self.desk = None
         self.pagesPending = False
+        self.proof = None
+        self.aiButton = None
 
         style = 1 | 2 | 4 | 8  # titled, closable, miniaturizable, resizable
         win = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
@@ -197,8 +205,12 @@ class DocController(NSObject):
             pass
 
         self.storage = AppKit.NSTextStorage.alloc().init()
+        if proofui is not None:
+            self.proof = proofui.ProofReader.alloc().initWithController_(self)
         self.buildToolbar()
         self.buildTextViews()
+        if self.proof is not None:
+            self.proof.updateButton()
 
         area = AppKit.NSTrackingArea.alloc().initWithRect_options_owner_userInfo_(
             ((0, 0), (0, 0)), 0x02 | 0x20 | 0x200, self, None)
@@ -269,6 +281,9 @@ class DocController(NSObject):
         button("", "alignCenter:", None, image=line_icon("center"))
         button("", "alignRight:", None, image=line_icon("right"))
         button("", "alignJustified:", None, image=line_icon("justify"))
+        if self.proof is not None:
+            gap()
+            self.aiButton = button("AI Proofread", "showAIMenu:", self, width=170)
         content.addSubview_positioned_relativeTo_(bar, 1, None)  # above the text
         self.toolbar = bar
 
@@ -371,6 +386,9 @@ class DocController(NSObject):
         if hadFocus or selection is None:
             self.window.makeFirstResponder_(self.textViews[0])
         self.textViews[0].scrollRangeToVisible_(self.textViews[0].selectedRange())
+        if self.proof is not None:
+            self.proof.closeBubble()
+            self.proof.refreshMarks()
 
     def addPage(self):
         desk = self.desk
@@ -520,7 +538,57 @@ class DocController(NSObject):
             except Exception:
                 cur = 100
             mi.setState_(1 if mi.tag() == cur else 0)
+        if mi.action() == "toggleAIProof:":
+            mi.setState_(1 if proofui is not None and proofui.auto_on() else 0)
+            return self.proof is not None
+        if mi.action() in ("proofreadDocument:", "setUpAIKey:"):
+            return self.proof is not None
+        if mi.action() == "nextAISuggestion:":
+            return self.proof is not None and bool(self.proof.marks)
         return True
+
+    # ---- AI proofreader
+    def showAIMenu_(self, sender):
+        if self.proof is None:
+            return
+        m = NSMenu.alloc().initWithTitle_("AI")
+        m.setAutoenablesItems_(False)
+        on = proofui.auto_on()
+        for title, action, state in (
+                ("Check Sentences as I Type", "toggleAIProof:", 1 if on else 0),
+                ("Proofread Whole Document", "proofreadDocument:", 0),
+                ("Next Suggestion", "nextAISuggestion:", 0),
+                (None, None, 0),
+                ("Set Up Free AI Key\u2026", "setUpAIKey:", 0)):
+            if title is None:
+                m.addItem_(NSMenuItem.separatorItem())
+                continue
+            mi = m.addItemWithTitle_action_keyEquivalent_(title, action, "")
+            mi.setTarget_(self)
+            mi.setState_(state)
+            if action == "nextAISuggestion:":
+                mi.setEnabled_(bool(self.proof.marks))
+        b = sender.bounds()
+        m.popUpMenuPositioningItem_atLocation_inView_(None, (0, b.size.height + 4), sender)
+
+    def toggleAIProof_(self, sender):
+        if self.proof is not None:
+            self.proof.toggleAuto()
+            for c in controllers:
+                if c.proof is not None:
+                    c.proof.updateButton()
+
+    def proofreadDocument_(self, sender):
+        if self.proof is not None:
+            self.proof.proofreadAll()
+
+    def nextAISuggestion_(self, sender):
+        if self.proof is not None:
+            self.proof.showNext()
+
+    def setUpAIKey_(self, sender):
+        if self.proof is not None:
+            self.proof.setUpKey()
 
     # ---- printing at the chosen paper size
     def printDocument_(self, sender):
@@ -574,6 +642,8 @@ class DocController(NSObject):
         self.storage.setAttributedString_(attributed)
         if self.desk is not None:
             self.adjustPages_(None)
+        if self.proof is not None:
+            self.proof.documentLoaded()
         tv = self.textViews[0]
         tv.setSelectedRange_(NSMakeRange(0, 0))
         tv.scrollRangeToVisible_(NSMakeRange(0, 0))
@@ -589,6 +659,12 @@ class DocController(NSObject):
     # text view delegate
     def textDidChange_(self, note):
         self.markEdited_(True)
+        if self.proof is not None:
+            self.proof.textChanged()
+
+    def textViewDidChangeSelection_(self, note):
+        if self.proof is not None:
+            self.proof.clickedIn_(note.object())
 
     # ---- saving
     def saveDocument_(self, sender):
@@ -668,6 +744,9 @@ class DocController(NSObject):
         return self.confirmClose()
 
     def windowWillClose_(self, note):
+        if self.proof is not None:
+            self.proof.closeBubble()
+            NSObject.cancelPreviousPerformRequestsWithTarget_(self.proof)
         if self in controllers:
             controllers.remove(self)
 
@@ -903,6 +982,13 @@ def build_menus(app, delegate):
     item(m, "Find Previous", "performTextFinderAction:", "g", CMD | SHIFT, tag=3)
     m.addItem_(NSMenuItem.separatorItem())
     item(m, "Check Spelling", "showGuessPanel:", ":")
+    ai = NSMenu.alloc().initWithTitle_("AI Proofreader")
+    item(m, "AI Proofreader", None).setSubmenu_(ai)
+    item(ai, "Check Sentences as I Type", "toggleAIProof:")
+    item(ai, "Proofread Whole Document", "proofreadDocument:", "p", CMD | OPT)
+    item(ai, "Next Suggestion", "nextAISuggestion:", "'", CMD | OPT)
+    ai.addItem_(NSMenuItem.separatorItem())
+    item(ai, "Set Up Free AI Key\u2026", "setUpAIKey:")
 
     m = submenu(bar, "Format")
     item(m, "Normal Text", "applyStyle:", "0", CMD | OPT, tag=0)
