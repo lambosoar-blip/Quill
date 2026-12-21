@@ -113,3 +113,27 @@ export function rewriteAllowed(sentence, rewrite) {
   if (!rewrite || rewrite.trim() === sentence.trim()) return false;
   return quoteCount(rewrite) === quoteCount(sentence);
 }
+
+// Tidy an AI rewrite so it keeps the writer's choices: their British or American
+// spellings, and the small letter after a line of dialogue.
+export function fixRewrite(sentence, rewrite) {
+  if (!rewrite) return rewrite;
+  const original = sentence.match(/[\p{L}\p{M}'\u2019-]+/gu) || [];
+  let out = rewrite.replace(/[\p{L}\p{M}'\u2019-]+/gu, (w) => {
+    if (original.includes(w)) return w;
+    const twin = original.find((o) => isSpellingVariant(o, w));
+    if (!twin) return w;
+    // keep the rewrite's capital if it moved the word to the start
+    return /^\p{Lu}/u.test(w) && !/^\p{Lu}/u.test(twin) ? twin[0].toUpperCase() + twin.slice(1) : twin;
+  });
+  // "Hello," she said  ->  never "Hello," She said
+  const lowerAfter = new Set();
+  const re = /["\u201d\u2019']\s+(\p{Ll}[\p{L}'\u2019]*)/gu;
+  let m;
+  while ((m = re.exec(sentence))) lowerAfter.add(m[1]);
+  out = out.replace(/(["\u201d\u2019']\s+)(\p{Lu})([\p{L}'\u2019]*)/gu, (all, pre, first, rest) => {
+    const w = first.toLowerCase() + rest;
+    return lowerAfter.has(w) ? pre + w : all;
+  });
+  return out;
+}

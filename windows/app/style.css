@@ -88,6 +88,7 @@ body.nopages #editor { width: auto; min-height: 100%; padding: 36px 48px 120px; 
 #editor > :first-child { margin-top: 0; }
 
 ::highlight(ai) { background-color: var(--violet-wash); text-decoration: underline 2px var(--violet); text-underline-offset: 3px; }
+::highlight(ai-style) { text-decoration: underline dotted 2px var(--violet); text-underline-offset: 4px; }
 ::highlight(find-all) { background-color: #fff2a8; }
 ::highlight(find-current) { background-color: #ffb84d; }
 
@@ -110,7 +111,7 @@ body.nopages #editor { width: auto; min-height: 100%; padding: 36px 48px 120px; 
 #menuPop hr { border: none; border-top: 1px solid #e2e2e2; margin: 4px 0; }
 
 #bubble {
-  position: fixed; z-index: 30; width: 300px; padding: 14px 16px 6px; background: #fff;
+  position: fixed; z-index: 30; width: 340px; padding: 14px 16px 6px; background: #fff;
   border: 1px solid #ddd; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
 }
 #bubble .head { color: var(--violet); font-weight: bold; font-size: 11px; letter-spacing: 0.04em; }
@@ -118,6 +119,9 @@ body.nopages #editor { width: auto; min-height: 100%; padding: 36px 48px 120px; 
 #bubble .whole { background: var(--violet-wash); border-radius: 8px; padding: 8px 10px; font-family: Georgia, serif; font-style: italic; color: #4a3d6b; font-size: 13px; line-height: 1.35; }
 #bubble .pill { display: inline-block; margin: 12px 0; max-width: 100%; border: none; border-radius: 14px; height: 28px; padding: 0 16px; background: var(--violet); color: #fff; font: inherit; font-weight: bold; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #bubble .pill:hover { filter: brightness(1.08); }
+#bubble .alt { display: block; width: 100%; text-align: left; margin: 0 0 8px; border: 1px solid #d9cff0; background: var(--violet-wash); border-radius: 8px; padding: 8px 10px; font-family: Georgia, serif; font-size: 13px; line-height: 1.35; color: #3f3366; cursor: pointer; }
+#bubble .alt:hover { border-color: var(--violet); background: #e6ddf6; }
+#bubble .alt + hr { margin-top: 4px; }
 #bubble hr { border: none; border-top: 1px solid #e2e2e2; margin: 0 0 4px; }
 #bubble .plain { border: none; background: transparent; color: #737373; font: inherit; font-size: 13px; padding: 4px 4px 6px; }
 #bubble .plain:hover { color: #333; }
@@ -151,5 +155,5 @@ body.nopages #editor { width: auto; min-height: 100%; padding: 36px 48px 120px; 
   #desk { margin: 0 !important; width: auto !important; zoom: 1 !important; }
   #editor { width: auto !important; min-height: 0 !important; padding: 0 !important; }
   #editor > *, #editor li { padding-top: 0 !important; }
-  ::highlight(ai), ::highlight(find-all), ::highlight(find-current) { background-color: transparent; text-decoration: none; }
+  ::highlight(ai), ::highlight(ai-style), ::highlight(find-all), ::highlight(find-current) { background-color: transparent; text-decoration: none; }
 }

@@ -15,15 +15,37 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    runs-on: windows-latest
+  # Turns Grammarly's GECToR (Apache-2.0) into an 8-bit ONNX model, checks that Quill's
+  # JavaScript version gives the same answers as the Python original, and runs the
+  # page's checks with the real model in the test shell.
+  model:
+    runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: windows
     env:
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      OUT: ${{ github.workspace }}/gector-out
     steps:
       - uses: actions/checkout@v4
+
+      - name: Reuse the converted model when the converter hasn't changed
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: gector-out
+          key: gector-${{ hashFiles('windows/tools/gector/convert.py') }}
+
+      - uses: actions/setup-python@v5
+        if: steps.cache.outputs.cache-hit != 'true'
+        with: { python-version: '3.11' }
+
+      - name: Convert GECToR to ONNX
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet transformers onnx onnxruntime onnxscript huggingface_hub git+https://github.com/gotutiyan/gector
+          python tools/gector/convert.py "$OUT"
+          ls -la "$OUT"
 
       - uses: actions/setup-node@v4
         with:
@@ -31,30 +53,101 @@ jobs:
           cache: npm
           cache-dependency-path: windows/package-lock.json
 
-      - name: Install
-        run: npm ci
+      - run: npm ci
 
-      - name: Build the installer and the portable app
-        run: npm run dist
+      - name: Quill's GECToR matches the Python original
+        run: node tools/gector/check.mjs "$OUT"
+
+      - name: Page checks with the real model (test shell)
+        run: |
+          npm run bundle
+          QUILL_GECTOR_DIR="$OUT" QUILL_REAL_MODEL=1 xvfb-run -a npx playwright test --reporter=line
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gector-model
+          path: gector-out/
+          retention-days: 3
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-shell-results
+          path: windows/test-results/
+          if-no-files-found: ignore
+
+  # Builds the real Windows app with Tauri, installs it, and runs the same checks on it.
+  windows:
+    needs: model
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gector-model
+          path: windows/src-tauri/resources/gector
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+
+      - run: npm ci
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows/src-tauri
+
+      - name: Build the installer
+        run: |
+          npm run bundle
+          npx tauri build
 
       - name: Install Quill the way a person would (silent install)
         shell: pwsh
         run: |
-          $setup = Get-ChildItem dist -Filter 'Quill-Setup-*.exe' | Select-Object -First 1
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis -Filter '*-setup.exe' | Select-Object -First 1
+          "Installer: $($setup.Name), $([math]::Round($setup.Length / 1MB, 1)) MB"
           Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
-          $exe = Join-Path $env:LOCALAPPDATA 'Programs\Quill\Quill.exe'
-          if (-not (Test-Path $exe)) { Get-ChildItem -Recurse "$env:LOCALAPPDATA\Programs" | Select-Object -First 40; throw "Quill.exe was not installed" }
-          "QUILL_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $exe = Get-ChildItem -Path "$env:LOCALAPPDATA\Quill", "$env:LOCALAPPDATA\Programs\Quill" -Filter '*.exe' -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -notmatch 'uninstall' } | Select-Object -First 1
+          if (-not $exe) { Get-ChildItem -Recurse -Depth 2 $env:LOCALAPPDATA | Where-Object Name -match 'quill' ; throw "Quill was not installed" }
+          "Installed: $($exe.FullName)"
+          Get-ChildItem (Join-Path $exe.DirectoryName 'gector')
+          "QUILL_EXE=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Test the installed app
-        run: npx playwright test
+        env:
+          QUILL_SHELL: tauri
+          QUILL_REAL_MODEL: '1'
+        run: npx playwright test --reporter=line
+
+      - name: Make the portable folder
+        if: success()
+        shell: pwsh
+        run: |
+          $dir = 'portable/Quill'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $exe = Get-ChildItem src-tauri/target/release -Filter '*.exe' | Where-Object Name -match '^quill' | Select-Object -First 1
+          Copy-Item $exe.FullName "$dir/Quill.exe"
+          Copy-Item -Recurse src-tauri/resources/gector "$dir/gector"
 
       - name: Upload the installer
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: Quill-Setup
-          path: windows/dist/Quill-Setup-*.exe
+          path: windows/src-tauri/target/release/bundle/nsis/*-setup.exe
           compression-level: 0
           if-no-files-found: error
 
@@ -63,8 +156,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Quill-Portable
-          path: windows/dist/Quill-Portable-*.exe
-          compression-level: 0
+          path: windows/portable/
           if-no-files-found: error
 
       - name: Upload test screenshots

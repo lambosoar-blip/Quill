@@ -179,9 +179,9 @@ for s, a, b in zip(SENTS, torch_out, ort_int8):
 labels = [cfg.id2label[i] for i in range(len(cfg.id2label) - 1)]  # the model has no <PAD> output
 json.dump(labels, open(f'{OUT}/labels.json', 'w'), ensure_ascii=False)
 json.dump(decode, open(f'{OUT}/verbs.json', 'w'), ensure_ascii=False)
-tokenizer.save_pretrained(f'{WORK}/tok')
+from huggingface_hub import hf_hub_download
 for name in ['vocab.json', 'merges.txt']:
-    shutil.copy(f'{WORK}/tok/{name}', f'{OUT}/{name}')
+    shutil.copy(hf_hub_download('FacebookAI/roberta-base', name), f'{OUT}/{name}')
 json.dump({
     'startId': tokenizer.convert_tokens_to_ids('$START'), 'padId': tokenizer.pad_token_id,
     'maxLength': MAX_LENGTH, 'keepIndex': cfg.label2id['$KEEP'], 'incorrectIndex': cfg.d_label2id['$INCORRECT'],

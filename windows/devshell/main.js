@@ -1,11 +1,12 @@
-// Quill for Windows: the main process. Windows, menus, files, and the AI requests.
+// Developer shell (Electron) for Quill's page, used for the automatic checks on Linux.
+// The real Windows app is the Tauri one in ../src-tauri; this mirrors its commands.
 'use strict';
 
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell, net, safeStorage, session, clipboard, screen } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
-const gemini = require('./gemini');
+const KEY_PAGE = 'https://aistudio.google.com/apikey';
 
 const APP_NAME = 'Quill';
 const OPEN_EXTS = ['docx', 'doc', 'rtf', 'odt', 'txt', 'md', 'markdown', 'html', 'htm'];
@@ -26,7 +27,7 @@ if (process.env.QUILL_USER_DATA) app.setPath('userData', process.env.QUILL_USER_
 
 // ---------------------------------------------------------------- settings
 
-const DEFAULTS = { pageFormat: 'A4', zoom: 1, aiAuto: false, geminiModel: null, spell: true, toolbarAlways: false, key: '' };
+const DEFAULTS = { pageFormat: 'A4', zoom: 1, aiAuto: true, styleOn: false, geminiModel: null, spell: true, toolbarAlways: false, key: '' };
 let settings = Object.assign({}, DEFAULTS);
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 
@@ -39,29 +40,12 @@ function saveSettings() {
     fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
   } catch (e) { console.error('settings', e); }
 }
-function getKey() {
-  const k = settings.key || '';
-  if (!k) return '';
-  if (k.startsWith('enc:')) {
-    try { return safeStorage.decryptString(Buffer.from(k.slice(4), 'base64')); } catch (e) { return ''; }
-  }
-  return k.replace(/^plain:/, '');
-}
-function setKey(key) {
-  key = String(key || '').replace(/\s+/g, '');
-  if (!key) settings.key = '';
-  else if (safeStorage.isEncryptionAvailable()) settings.key = 'enc:' + safeStorage.encryptString(key).toString('base64');
-  else settings.key = 'plain:' + key;
-  saveSettings();
-}
+function getKey() { return String(settings.key || ''); }
+function setKey(key) { settings.key = String(key || '').replace(/\s+/g, ''); saveSettings(); }
 function publicSettings() {
   const s = Object.assign({}, settings);
   delete s.key;
   s.hasKey = !!getKey();
-  s.gap = gemini.GAP;
-  s.busyWait = gemini.BUSY_WAIT;
-  s.autoBatch = gemini.AUTO_BATCH;
-  s.fullBatch = gemini.FULL_BATCH;
   return s;
 }
 function broadcastSettings() {
@@ -89,7 +73,7 @@ function createWindow(payload) {
   const opts = {
     width: Math.min(1060, area.width - 40), height: Math.min(1000, area.height - 40), minWidth: 480, minHeight: 360, show: false,
     title: `${name} - ${APP_NAME}`, backgroundColor: '#dbdbdb',
-    icon: path.join(__dirname, 'app', 'icon.png'),
+    icon: path.join(__dirname, '..', 'app', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true,
@@ -101,21 +85,14 @@ function createWindow(payload) {
   const e = { win, path: null, name, dirty: false, blank: true, pageFormat: settings.pageFormat, zoom: settings.zoom, closing: false, pending: payload || null };
   const id = win.webContents.id;
   docs.set(id, e);
-  win.loadFile(path.join(__dirname, 'app', 'index.html'));
+  win.loadFile(path.join(__dirname, '..', 'app', 'index.html'));
   win.once('ready-to-show', () => win.show());
   win.on('focus', buildMenu);
   win.on('page-title-updated', (ev) => { ev.preventDefault(); updateTitle(e); });
   win.on('close', (ev) => {
     if (e.closing || !e.dirty) return;
     ev.preventDefault();
-    const choice = dialog.showMessageBoxSync(win, {
-      type: 'warning', title: APP_NAME, message: `Do you want to save the changes to "${e.name}"?`,
-      detail: "Your changes will be lost if you don't save them.",
-      buttons: ['Save', "Don't Save", 'Cancel'], defaultId: 0, cancelId: 2, noLink: true,
-    });
-    if (choice === 0) win.webContents.send('command', 'save-then-close');
-    else if (choice === 1) { e.closing = true; win.close(); }
-    else quitting = false;
+    win.webContents.send('command', 'close-request');
   });
   win.on('closed', () => { docs.delete(id); buildMenu(); });
   // links inside documents open in the web browser, never inside Quill
@@ -144,7 +121,6 @@ function contextMenu(win, params) {
     items.push({ role: 'cut', label: 'Cut', enabled: params.editFlags.canCut });
     items.push({ role: 'copy', label: 'Copy', enabled: params.editFlags.canCopy });
     items.push({ role: 'paste', label: 'Paste', enabled: params.editFlags.canPaste });
-    items.push({ label: 'Paste as Plain Text', enabled: params.editFlags.canPaste, click: () => wc.send('command', 'paste-plain') });
     items.push({ type: 'separator' });
     items.push({ role: 'selectAll', label: 'Select All' });
   } else if (params.selectionText) {
@@ -173,26 +149,9 @@ async function openPath(p) {
   for (const e of docs.values()) {
     if (e.path && e.path.toLowerCase() === p.toLowerCase()) { e.win.focus(); return true; }
   }
+  if (!fs.existsSync(p)) return false;
   const ext = path.extname(p).slice(1).toLowerCase();
-  let bytes;
-  try { bytes = fs.readFileSync(p); } catch (err) {
-    dialog.showMessageBox({ type: 'error', title: APP_NAME, message: "Couldn't open this file", detail: `${p}\n\n${err.message}` });
-    return false;
-  }
-  let payload = { path: p, name: path.basename(p), ext, bytes: new Uint8Array(bytes), dirty: false };
-  if (ext === 'doc' && !(bytes[0] === 0x50 && bytes[1] === 0x4b) && !/^\s*\{\\rtf/.test(bytes.slice(0, 20).toString('latin1'))) {
-    try {
-      const WordExtractor = require('word-extractor');
-      const doc = await new WordExtractor().extract(bytes);
-      payload = Object.assign(payload, { ext: 'txt', bytes: new Uint8Array(Buffer.from(doc.getBody(), 'utf8')), note: 'doc' });
-    } catch (err) {
-      dialog.showMessageBox({ type: 'error', title: APP_NAME, message: "Couldn't open this Word file",
-        detail: `${path.basename(p)} is an old-style Word document Quill couldn't read. In Word, save it as .docx and open that instead.` });
-      return false;
-    }
-  }
-  deliver(targetWindow(), payload);
-  app.addRecentDocument(p);
+  deliver(targetWindow(), { path: p, name: path.basename(p), ext, dirty: false, google: false });
   return true;
 }
 
@@ -219,17 +178,17 @@ function googleDocId(text) {
 
 async function openGoogleDoc(link) {
   const id = googleDocId(link);
-  if (!id) return { error: 'link' };
+  if (!id) return 'link';
   let bytes;
   try {
     const res = await net.fetch(`https://docs.google.com/document/d/${id}/export?format=docx`, { redirect: 'follow' });
     bytes = Buffer.from(await res.arrayBuffer());
   } catch (err) {
-    return { error: 'offline' };
+    return 'offline';
   }
-  if (bytes.length < 2 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) return { error: 'private' };
-  deliver(targetWindow(), { path: null, name: 'Google Doc', ext: 'docx', bytes: new Uint8Array(bytes), dirty: true });
-  return { ok: true };
+  if (bytes.length < 2 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) return 'private';
+  deliver(targetWindow(), { path: null, name: 'Google Doc', ext: 'docx', bytes: new Uint8Array(bytes), dirty: true, google: true });
+  return 'ok';
 }
 
 // ---------------------------------------------------------------- menus
@@ -249,12 +208,11 @@ function buildMenu() {
   const pageKeys = new Set(['CmdOrCtrl+B', 'CmdOrCtrl+I', 'CmdOrCtrl+U', 'CmdOrCtrl+L', 'CmdOrCtrl+E', 'CmdOrCtrl+R', 'CmdOrCtrl+J',
     'CmdOrCtrl+]', 'CmdOrCtrl+[', 'CmdOrCtrl+Space', 'CmdOrCtrl+Shift+N', 'CmdOrCtrl+Shift+T', 'CmdOrCtrl+Shift+H',
     'CmdOrCtrl+Shift+V', 'CmdOrCtrl+F', 'CmdOrCtrl+H', 'F3', 'Shift+F3', 'F7', 'F8']);
-  const c = (label, cmd, accelerator, extra) => Object.assign({ label, accelerator, click: () => send(cmd) },
-    pageKeys.has(accelerator) ? { registerAccelerator: false } : {}, extra || {});
+  const c = (label, cmd, accelerator, extra) => Object.assign({ label, accelerator, click: () => send(cmd), registerAccelerator: false }, extra || {});
   const template = [
     { label: '&File', submenu: [
-      { label: '&New', accelerator: 'CmdOrCtrl+N', click: () => createWindow() },
-      { label: '&Open…', accelerator: 'CmdOrCtrl+O', click: () => openDialog() },
+      c('&New', 'new', 'CmdOrCtrl+N'),
+      c('&Open…', 'open', 'CmdOrCtrl+O'),
       c('Open &Google Doc…', 'google-doc', 'CmdOrCtrl+Shift+O'),
       { type: 'separator' },
       c('&Save', 'save', 'CmdOrCtrl+S'),
@@ -262,12 +220,12 @@ function buildMenu() {
       { type: 'separator' },
       c('&Print…', 'print', 'CmdOrCtrl+P'),
       { type: 'separator' },
-      { label: '&Close', accelerator: 'CmdOrCtrl+W', click: () => { const f = BrowserWindow.getFocusedWindow(); if (f) f.close(); } },
+      c('&Close', 'close', 'CmdOrCtrl+W'),
       { label: 'E&xit', click: () => app.quit() },
     ] },
     { label: '&Edit', submenu: [
-      { role: 'undo', label: '&Undo', accelerator: 'CmdOrCtrl+Z' },
-      { role: 'redo', label: '&Redo', accelerator: 'CmdOrCtrl+Y' },
+      { role: 'undo', label: '&Undo', accelerator: 'CmdOrCtrl+Z', registerAccelerator: false },
+      { role: 'redo', label: '&Redo', accelerator: 'CmdOrCtrl+Y', registerAccelerator: false },
       { type: 'separator' },
       { role: 'cut', label: 'Cu&t' },
       { role: 'copy', label: '&Copy' },
@@ -283,6 +241,7 @@ function buildMenu() {
       { label: 'Check &Spelling as You Type', type: 'checkbox', checked: !!settings.spell, click: (mi) => { settings.spell = mi.checked; saveSettings(); broadcastSettings(); } },
       { label: 'AI Pr&oofreader', submenu: [
         { label: 'Check Sentences as I Type', type: 'checkbox', checked: !!settings.aiAuto, click: () => send('ai-toggle') },
+        { label: 'Suggest Smoother Sentences (free Gemini key)', type: 'checkbox', checked: !!settings.styleOn, click: () => send('ai-style') },
         c('Proofread Whole Document', 'ai-all', 'F7'),
         c('Next Suggestion', 'ai-next', 'F8'),
         { type: 'separator' },
@@ -331,12 +290,9 @@ function buildMenu() {
       ...(process.env.QUILL_DEV ? [{ role: 'toggleDevTools' }] : []),
     ] },
     { label: '&Help', submenu: [
-      { label: 'Get a Free AI Key (opens Google AI Studio)', click: () => shell.openExternal(gemini.KEY_PAGE) },
+      { label: 'Get a Free AI Key (opens Google AI Studio)', click: () => shell.openExternal(KEY_PAGE) },
       { type: 'separator' },
-      { label: 'About Quill', click: () => dialog.showMessageBox(BrowserWindow.getFocusedWindow(), {
-        type: 'info', title: 'About Quill', message: `Quill ${app.getVersion()}`,
-        detail: 'A simple word processor with an AI proofreader.\nThe proofreader uses Google\'s free Gemini AI with your own key.',
-      }) },
+      c('About Quill', 'about'),
     ] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -381,29 +337,30 @@ ipcMain.handle('ready', (ev) => {
   e.ready = true;
   const pending = e.pending;
   e.pending = null;
-  return { settings: publicSettings(), name: e.name, pageFormat: e.pageFormat, zoom: e.zoom, doc: pending, testing: TESTING };
+  return { settings: publicSettings(), name: e.name, pageFormat: e.pageFormat, zoom: e.zoom, doc: pending, testing: TESTING,
+    geminiUrl: process.env.QUILL_GEMINI_URL || null };
 });
 ipcMain.handle('fonts', () => listFonts());
 ipcMain.handle('set-setting', (ev, k, v) => {
-  if (!['aiAuto', 'geminiModel', 'pageFormat', 'zoom', 'spell', 'toolbarAlways'].includes(k)) return;
+  if (!['aiAuto', 'styleOn', 'geminiModel', 'pageFormat', 'zoom', 'spell', 'toolbarAlways'].includes(k)) return;
   settings[k] = v;
   saveSettings();
   broadcastSettings();
 });
-ipcMain.on('view-state', (ev, st) => {
+ipcMain.handle('view-state', (ev, st) => {
   const e = entryFor(ev.sender);
   if (!e) return;
   if (st.pageFormat) e.pageFormat = st.pageFormat;
   if (st.zoom) e.zoom = st.zoom;
   buildMenu();
 });
-ipcMain.on('doc-state', (ev, st) => {
+ipcMain.handle('doc-state', (ev, st) => {
   const e = entryFor(ev.sender);
   if (!e) return;
-  if ('dirty' in st) e.dirty = !!st.dirty;
-  if ('blank' in st) e.blank = !!st.blank;
-  if ('name' in st && st.name) e.name = st.name;
-  if ('path' in st) e.path = st.path || null;
+  e.dirty = !!st.dirty;
+  e.blank = !!st.blank;
+  if (st.name) e.name = st.name;
+  e.path = st.path || null;
   updateTitle(e);
 });
 ipcMain.handle('choose-save-path', async (ev, { name, ext, dir }) => {
@@ -411,9 +368,7 @@ ipcMain.handle('choose-save-path', async (ev, { name, ext, dir }) => {
   ext = SAVE_EXTS.includes(ext) ? ext : 'docx';
   const filters = SAVE_FILTERS.slice().sort((a, b) => (a.extensions[0] === ext ? -1 : b.extensions[0] === ext ? 1 : 0));
   const base = String(name || 'Untitled').replace(/\.[^.]+$/, '').replace(/[<>:"/\\|?*]+/g, ' ').trim() || 'Untitled';
-  const res = await dialog.showSaveDialog(e && e.win, {
-    title: 'Save As', defaultPath: path.join(dir || app.getPath('documents'), `${base}.${ext}`), filters,
-  });
+  const res = await dialog.showSaveDialog(e && e.win, { title: 'Save As', defaultPath: path.join(dir || app.getPath('documents'), `${base}.${ext}`), filters });
   if (res.canceled || !res.filePath) return null;
   let p = res.filePath;
   if (!SAVE_EXTS.includes(path.extname(p).slice(1).toLowerCase())) p += '.' + ext;
@@ -424,54 +379,38 @@ ipcMain.handle('write-file', async (ev, p, bytes) => {
     const tmp = p + '.quill-saving';
     fs.writeFileSync(tmp, Buffer.from(bytes));
     fs.renameSync(tmp, p);
-    app.addRecentDocument(p);
     return { ok: true, name: path.basename(p), path: p, dir: path.dirname(p) };
   } catch (err) {
     try { fs.unlinkSync(p + '.quill-saving'); } catch (e2) { /* nothing to tidy */ }
     return { ok: false, error: err.message };
   }
 });
-ipcMain.handle('message', (ev, o) => {
-  const e = entryFor(ev.sender);
-  return dialog.showMessageBox(e && e.win, Object.assign({ title: APP_NAME, noLink: true }, o)).then((r) => r.response);
-});
-ipcMain.handle('open-key-page', () => shell.openExternal(gemini.KEY_PAGE));
+ipcMain.handle('read-file', (ev, p) => new Uint8Array(fs.readFileSync(p)));
+ipcMain.handle('take-bytes', () => new Uint8Array());
 ipcMain.handle('open-link', (ev, url) => { if (/^(https?:|mailto:)/i.test(url)) shell.openExternal(url); });
-ipcMain.handle('ai-ask', (ev, batch, model) => {
-  const key = getKey();
-  if (!key) return { status: 'badkey', result: 'No key is set up yet.' };
-  if (!Array.isArray(batch) || !batch.length) return { status: 'ok', result: {} };
-  return gemini.ask((url, o) => net.fetch(url, o), key, batch.map(String).slice(0, 40), model || null);
-});
-ipcMain.handle('ai-set-key', (ev, key) => { setKey(key); broadcastSettings(); return !!getKey(); });
-ipcMain.handle('ai-get-key', () => getKey());
+ipcMain.handle('get-key', () => getKey());
+ipcMain.handle('set-key', (ev, key) => { setKey(key); broadcastSettings(); return !!getKey(); });
 ipcMain.handle('google-doc', (ev, link) => openGoogleDoc(link));
-ipcMain.handle('close-me', (ev) => {
-  const e = entryFor(ev.sender);
-  if (e) { e.closing = true; e.win.close(); }
-});
-ipcMain.handle('print', (ev, pageFormat) => new Promise((resolve) => {
-  const e = entryFor(ev.sender);
-  const size = { A4: 'A4', A5: 'A5', 'US Letter': 'Letter', 'US Legal': 'Legal' }[pageFormat] || 'A4';
-  e.win.webContents.print({ silent: false, printBackground: false, pageSize: size }, (ok, why) => resolve({ ok, why }));
-}));
+ipcMain.handle('request-close', (ev) => { const e = entryFor(ev.sender); if (e) e.win.close(); });
+ipcMain.handle('close-now', (ev) => { const e = entryFor(ev.sender); if (e) { e.closing = true; e.win.close(); } });
+ipcMain.handle('new-window', () => { createWindow(); });
 ipcMain.handle('open-dialog', () => openDialog());
 ipcMain.handle('clipboard-text', () => clipboard.readText());
-ipcMain.handle('open-path', (ev, p) => {
-  if (typeof p === 'string' && OPEN_EXTS.includes(path.extname(p).slice(1).toLowerCase()) && fs.existsSync(p)) return openPath(p);
-  return false;
+ipcMain.handle('open-path', (ev, p) => (typeof p === 'string' && OPEN_EXTS.includes(path.extname(p).slice(1).toLowerCase()) ? openPath(p) : false));
+ipcMain.handle('http-post', async (ev, url, headers, body) => {
+  const test = process.env.QUILL_GEMINI_URL ? process.env.QUILL_GEMINI_URL.split('%s')[0] : null;
+  if (!url.startsWith('https://generativelanguage.googleapis.com/') && !(test && url.startsWith(test))) return { status: 0, text: "This address isn't allowed." };
+  try {
+    const res = await net.fetch(url, { method: 'POST', headers, body });
+    return { status: res.status, text: await res.text() };
+  } catch (err) { return { status: 0, text: String(err.message || err) }; }
 });
-if (TESTING) {
-  // used only by the automatic tests
-  ipcMain.handle('test-pdf', async (ev, pageFormat) => {
-    const e = entryFor(ev.sender);
-    const size = { A4: 'A4', A5: 'A5', 'US Letter': 'Letter', 'US Legal': 'Legal' }[pageFormat] || 'A4';
-    const buf = await e.win.webContents.printToPDF({ pageSize: size, printBackground: false, preferCSSPageSize: true });
-    return new Uint8Array(buf);
-  });
-  ipcMain.handle('test-open', (ev, p) => openPath(p));
-  ipcMain.handle('test-set-key', (ev, k) => { setKey(k); broadcastSettings(); });
-}
+ipcMain.handle('gector-urls', () => {
+  const dir = process.env.QUILL_GECTOR_DIR;
+  if (!dir || !fs.existsSync(path.join(dir, 'gector.onnx'))) return null;
+  const u = (n) => require('url').pathToFileURL(path.join(dir, n)).href;
+  return { meta: u('meta.json'), labels: u('labels.json'), verbs: u('verbs.json'), vocab: u('vocab.json'), merges: u('merges.txt'), model: u('gector.onnx') };
+});
 
 // ---------------------------------------------------------------- the app
 

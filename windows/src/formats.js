@@ -4,6 +4,7 @@ import { blocksFromElement, blocksFromText, plainText, newBlock } from './model.
 import { readDocx, writeDocx } from './docx.js';
 import { readOdt, writeOdt } from './odt.js';
 import { readRtf, writeRtf } from './rtf.js';
+import { docText } from './doc.js';
 
 export const OPEN_EXTS = ['docx', 'doc', 'rtf', 'odt', 'txt', 'md', 'markdown', 'html', 'htm'];
 export const SAVE_FORMATS = [
@@ -34,6 +35,7 @@ export async function readFile(ext, bytes) {
   if (ext === 'rtf') return readRtf(bytes);
   if (ext === 'html' || ext === 'htm') return blocksFromHtml(decodeText(bytes));
   if (ext === 'md' || ext === 'markdown') return blocksFromHtml(marked.parse(decodeText(bytes), { gfm: true, breaks: false }));
+  if (bytes && bytes[0] === 0xd0 && bytes[1] === 0xcf) return blocksFromText(docText(bytes));
   // a .docx that was renamed, or a file that says it's .doc but is really rtf
   if (bytes && bytes[0] === 0x50 && bytes[1] === 0x4b) {
     try { return await readDocx(bytes); } catch (e) { /* fall through */ }

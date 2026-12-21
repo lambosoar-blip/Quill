@@ -25,7 +25,12 @@ let proof = null;
 
 // ---------------------------------------------------------------- little helpers
 
-function message(o) { return api.message(Object.assign({ buttons: ['OK'] }, o)); }
+// a message box inside the window; resolves with the number of the button clicked
+function message({ message: title, detail, buttons = ['OK'], defaultId = 0, cancelId }) {
+  const html = detail ? '<p>' + escapeHtml(detail).replace(/\n/g, '<br>') + '</p>' : '';
+  return modal({ title, html, buttons: buttons.map((label, i) => ({ label, value: i, primary: i === defaultId })) })
+    .then((v) => (v === null || v === undefined ? (cancelId !== undefined ? cancelId : buttons.length - 1) : v));
+}
 
 function toast(text) {
   const t = $('toast');
@@ -141,7 +146,8 @@ function ensureParagraph() {
 
 async function loadDoc(payload) {
   try {
-    const blocks = await readFile(payload.ext, payload.bytes);
+    const bytes = payload.bytes || (payload.google ? await api.takeBytes() : await api.readFile(payload.path));
+    const blocks = await readFile(payload.ext, bytes);
     setContent(blocks);
   } catch (e) {
     await message({ type: 'error', message: "Couldn't open this file", detail: `${payload.name} isn't a document Quill can read.\n\n${e.message || e}` });
@@ -153,7 +159,7 @@ async function loadDoc(payload) {
   doc.dirty = !!payload.dirty;
   doc.warnedPlain = false;
   reportState();
-  if (payload.note === 'doc') toast('Opened the text of this old Word file. Save keeps it as .docx.');
+  if (payload.ext === 'doc') toast('Opened the text of this old Word file. Saving keeps it as .docx.');
   editor.focus();
 }
 
@@ -461,26 +467,21 @@ editor.addEventListener('paste', (e) => {
   insertPlain(cd.getData('text/plain'));
 });
 
-editor.addEventListener('drop', (e) => {
-  const files = [...(e.dataTransfer && e.dataTransfer.files || [])];
-  if (!files.length) return;
-  e.preventDefault();
-  const images = files.filter((f) => /^image\//.test(f.type));
-  const others = files.filter((f) => !/^image\//.test(f.type));
-  if (images.length) {
-    if (document.caretRangeFromPoint) {
-      const r = document.caretRangeFromPoint(e.clientX, e.clientY);
-      if (r) { const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); }
-    }
-    images.forEach(insertImageFile);
-  }
-  for (const f of others) { const p = api.pathForFile(f); if (p) api.openPath(p); }
-});
+const IMAGE_EXT = /\.(png|jpe?g|gif|bmp|webp)$/i;
+const DOC_EXT = /\.(docx|doc|rtf|odt|txt|md|markdown|html?)$/i;
 document.addEventListener('dragover', (e) => e.preventDefault());
-document.addEventListener('drop', (e) => {
-  if (editor.contains(e.target)) return;
-  e.preventDefault();
-  for (const f of [...(e.dataTransfer && e.dataTransfer.files || [])]) { const p = api.pathForFile(f); if (p) api.openPath(p); }
+api.onDrop(async (paths, pos) => {
+  for (const p of paths) {
+    if (IMAGE_EXT.test(p)) {
+      if (pos && document.caretRangeFromPoint) {
+        const r = document.caretRangeFromPoint(pos.x, pos.y);
+        if (r && editor.contains(r.startContainer)) { const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); }
+      }
+      const bytes = await api.readFile(p);
+      const type = /png$/i.test(p) ? 'image/png' : /gif$/i.test(p) ? 'image/gif' : /bmp$/i.test(p) ? 'image/bmp' : /webp$/i.test(p) ? 'image/webp' : 'image/jpeg';
+      insertImageFile(new Blob([bytes], { type }));
+    } else if (DOC_EXT.test(p)) api.openPath(p);
+  }
 });
 
 // links open in the web browser with Ctrl+click
@@ -708,14 +709,31 @@ async function openGoogleDoc() {
 
 // ---------------------------------------------------------------- commands (menus, keys, buttons)
 
+async function closeRequest() {
+  const r = await message({ message: `Do you want to save the changes to \u201c${doc.name}\u201d?`, detail: "Your changes will be lost if you don't save them.",
+    buttons: ['Save', "Don't Save", 'Cancel'], defaultId: 0, cancelId: 2 });
+  if (r === 0) { if (await save(false)) api.closeNow(); }
+  else if (r === 1) api.closeNow();
+}
+
 async function command(cmd, arg) {
   switch (cmd) {
     case 'save': return save(false);
     case 'save-as': return save(true);
-    case 'save-then-close': if (await save(false)) api.closeMe(); return;
-    case 'print': return api.print(view.pageFormat === 'none' ? 'A4' : view.pageFormat);
+    case 'print': return window.print();
+    case 'new': return api.newWindow();
+    case 'open': return api.openDialog();
+    case 'close': return api.requestClose();
+    case 'close-request': return closeRequest();
+    case 'about': return message({ message: 'About Quill', detail: 'Quill 1.0 for Windows: a simple word processor.\n\nIts proofreader is GECToR by Grammarly (Apache License 2.0), running on this computer. Ideas for clunky sentences come from Google\u2019s Gemini, only if you add your own free key.' });
+    case 'undo': editor.focus(); return document.execCommand('undo');
+    case 'redo': editor.focus(); return document.execCommand('redo');
+    case 'cut': editor.focus(); return document.execCommand('cut');
+    case 'copy': editor.focus(); return document.execCommand('copy');
+    case 'paste': editor.focus(); return insertPlain(await api.clipboardText());
+    case 'select-all': editor.focus(); return document.execCommand('selectAll');
+    case 'ai-style': return proof && proof.toggleStyle();
     case 'google-doc': return openGoogleDoc();
-    case 'insert-plain': editor.focus(); return insertPlain(arg);
     case 'paste-plain': editor.focus(); return insertPlain(await api.clipboardText());
     case 'find': return openFind(false);
     case 'replace': return openFind(true);
@@ -761,7 +779,12 @@ const KEYS = {
   'ctrl+shift+n': 'style-normal', 'ctrl+shift+t': 'style-title', 'ctrl+shift+h': 'style-heading',
   'ctrl+shift+v': 'paste-plain', 'ctrl+f': 'find', 'ctrl+h': 'replace',
   f3: 'find-next', 'shift+f3': 'find-prev', f7: 'ai-all', f8: 'ai-next',
+  'ctrl+n': 'new', 'ctrl+o': 'open', 'ctrl+shift+o': 'google-doc', 'ctrl+s': 'save', 'ctrl+shift+s': 'save-as',
+  'ctrl+p': 'print', 'ctrl+w': 'close', 'ctrl+=': 'zoom-in', 'ctrl++': 'zoom-in', 'ctrl+shift+=': 'zoom-in', 'ctrl+-': 'zoom-out', 'ctrl+0': 'zoom-reset',
+  // keys a browser would use to reload or leave the page: never in a word processor
+  f5: 'noop', 'ctrl+f5': 'noop', 'ctrl+shift+r': 'noop', 'alt+arrowleft': 'noop', 'alt+arrowright': 'noop', 'browserback': 'noop',
 };
+const ANYWHERE = /^(new|open|google-doc|save|save-as|print|close|zoom-|noop|find|replace|ai-)/;
 document.addEventListener('keydown', (e) => {
   if (!$('modalBack').hidden) return;
   if (e.key === 'Escape') {
@@ -773,15 +796,19 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'BracketRight') k = ']';
   if (e.code === 'BracketLeft') k = '[';
   if (e.code === 'Space') k = ' ';
+  if (e.code === 'Equal') k = '=';
+  if (e.code === 'Minus' || e.code === 'NumpadSubtract') k = '-';
+  if (e.code === 'NumpadAdd') k = '+';
+  if (/^Digit\d$/.test(e.code)) k = e.code.slice(5);
   if (/^Key[A-Z]$/.test(e.code)) k = e.code.slice(3).toLowerCase(); // works on any keyboard layout
   const combo = (e.ctrlKey ? 'ctrl+' : '') + (e.altKey ? 'alt+' : '') + (e.shiftKey ? 'shift+' : '') + k;
   const cmd = KEYS[combo];
   if (!cmd) return;
   const inEditor = editor.contains(document.activeElement) || document.activeElement === editor || document.activeElement === document.body;
   const inFind = $('findbar').contains(document.activeElement);
-  if (!inEditor && !(inFind && /^find|^replace/.test(cmd)) && !/^(find|replace|ai-)/.test(cmd)) return;
+  if (!inEditor && !(inFind && /^find|^replace/.test(cmd)) && !ANYWHERE.test(cmd)) return;
   e.preventDefault();
-  command(cmd);
+  if (cmd !== 'noop') command(cmd);
 }, true);
 
 // ---------------------------------------------------------------- start
@@ -805,7 +832,7 @@ api.on('settings', (s) => {
   showToolbar(false);
   applyView();
   proof = new ProofReader({
-    editor, settings: () => settings, message, modal, toast,
+    editor, settings: () => settings, message, modal, toast, geminiUrl: init.geminiUrl || null, fast: !!init.testing,
   });
   if (init.doc) await loadDoc(init.doc);
   else { setContent([{ kind: 'p', runs: [] }]); reportState(); }
@@ -818,4 +845,5 @@ api.on('settings', (s) => {
 import { readFile as _rf, writeFile as _wf } from './formats.js';
 window.quillTestWrite = (ext, blocks) => _wf(ext, blocks, pagePt());
 window.quillTestRead = (ext, bytes) => _rf(ext, bytes);
-window.quillTest = { currentBlocks, setContent, blocksFromText, pushes: () => pushes, pageCount: () => pageCount, view, doc, proof: () => proof, command };
+import * as guards from './guards.js';
+window.quillTest = { guards, currentBlocks, setContent, blocksFromText, pushes: () => pushes, pageCount: () => pageCount, view, doc, proof: () => proof, command };

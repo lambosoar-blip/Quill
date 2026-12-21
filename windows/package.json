@@ -2,58 +2,30 @@
   "name": "quill-windows",
   "productName": "Quill",
   "version": "1.0.0",
-  "description": "Quill, a simple word processor with an AI proofreader, for Windows 10 and 11",
-  "main": "main.js",
+  "description": "Quill, a simple word processor with a proofreader built in, for Windows 10 and 11",
+  "main": "devshell/main.js",
   "author": "Quill",
   "license": "UNLICENSED",
   "private": true,
   "scripts": {
-    "bundle": "esbuild src/index.js --bundle --format=iife --target=chrome120 --outfile=app/renderer.js",
+    "bundle": "node scripts/bundle.mjs",
     "start": "npm run bundle && electron .",
     "test": "npm run bundle && playwright test",
-    "dist": "npm run bundle && electron-builder --win nsis portable --x64 --publish never"
+    "tauri": "tauri",
+    "build": "npm run bundle && tauri build"
   },
   "dependencies": {
-    "word-extractor": "^1.0.4"
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "onnxruntime-web": "1.31.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
+    "@tauri-apps/cli": "^2.13.1",
     "electron": "^45.8.2",
-    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "jszip": "^3.10.2",
-    "marked": "^18.4.2"
-  },
-  "build": {
-    "appId": "app.quill.windows",
-    "productName": "Quill",
-    "copyright": "Quill",
-    "directories": {
-      "output": "dist",
-      "buildResources": "build"
-    },
-    "files": [
-      "main.js",
-      "preload.js",
-      "gemini.js",
-      "app/**",
-      "!app/**/*.map",
-      "package.json"
-    ],
-    "win": {
-      "icon": "build/icon.ico",
-      "artifactName": "Quill-Setup-${version}.${ext}"
-    },
-    "portable": {
-      "artifactName": "Quill-Portable-${version}.${ext}"
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "Quill"
-    }
+    "marked": "^18.4.2",
+    "onnxruntime-node": "^1.31.1"
   }
 }
