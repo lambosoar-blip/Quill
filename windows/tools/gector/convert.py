@@ -144,6 +144,10 @@ def make_predict(path):
             out_labels.append(labels); out_nc.append(nc)
         return out_labels, out_nc
     def run(sents):
+        # One sentence at a time, as Quill does: the 8-bit model scales its numbers over
+        # the whole batch, so a sentence checked beside others can get a different answer.
+        return [run_batch([s])[0] for s in sents]
+    def run_batch(sents):
         srcs = [['$START'] + s.split(' ') for s in sents]
         final = [None] * len(srcs)
         todo, idx = srcs, list(range(len(srcs)))
@@ -194,6 +198,6 @@ shutil.copy(f'{WORK}/official/LICENSE', f'{OUT}/LICENSE-GECToR.txt')
 with open(f'{OUT}/NOTICE.txt', 'w') as f:
     f.write('Quill\'s proofreader uses GECToR (Grammarly, Apache License 2.0), '
             'https://github.com/grammarly/gector, model roberta_1_gectorv2, converted to ONNX and 8-bit.\n'
-            'RoBERTa tokenizer files from roberta-base (MIT). GECToR loading code by gotutiyan (MIT).\n')
+            'RoBERTa tokenizer files from roberta-base (MIT). GECToR loading code and edit logic adapted from gotutiyan/gector.\n')
 for n in sorted(os.listdir(OUT)):
     print(n, os.path.getsize(f'{OUT}/{n}'))

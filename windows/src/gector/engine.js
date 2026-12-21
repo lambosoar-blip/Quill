@@ -127,7 +127,9 @@ export class GectorEngine {
   }
 
   // GECToR's iterative correction. sentences: arrays of words. Returns arrays of words.
-  async correct(sentences, batchSize = 8) {
+  // One sentence per run by default: the 8-bit model scales its numbers over the whole
+  // batch, so checking sentences together would let one sentence change another's answer.
+  async correct(sentences, batchSize = 1) {
     const iterations = this.meta.iterations || 5;
     const final = new Array(sentences.length).fill(null);
     let todo = sentences.map((w) => ['$START'].concat(w));
