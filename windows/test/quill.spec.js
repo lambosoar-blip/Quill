@@ -74,7 +74,7 @@ async function startElectron(env) {
 
 async function startTauri(env) {
   const port = 9300 + Math.floor(Math.random() * 500);
-  env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port}`;
+  env.QUILL_DEBUG_PORT = String(port);
   try { require('child_process').execSync('taskkill /IM quill.exe /F', { stdio: 'ignore' }); } catch (e) { /* none running */ }
   const proc = spawn(process.env.QUILL_EXE, [], { env, stdio: 'ignore' });
   let exited = null;

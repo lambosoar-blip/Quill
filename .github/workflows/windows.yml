@@ -132,7 +132,7 @@ jobs:
         run: |
           Get-Process | Where-Object Name -match 'quill' | Format-Table Name, Id, MainWindowTitle
           Get-Process | Where-Object Name -match 'quill' | Stop-Process -Force
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
+          $env:QUILL_DEBUG_PORT = '9333'
           $env:QUILL_TEST = '1'
           $p = Start-Process -FilePath $env:QUILL_EXE -PassThru
           Start-Sleep -Seconds 20

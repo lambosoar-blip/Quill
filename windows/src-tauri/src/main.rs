@@ -144,6 +144,17 @@ fn new_window(app: &AppHandle, pending: Option<Pending>, bytes: Option<Vec<u8>>)
     if n == 1 {
         builder = builder.center();
     }
+    // Only for the automatic checks: lets them reach the page through WebView2's debugging port.
+    if std::env::var("QUILL_TEST").is_ok() {
+        if let Ok(port) = std::env::var("QUILL_DEBUG_PORT") {
+            if port.chars().all(|c| c.is_ascii_digit()) && !port.is_empty() {
+                builder = builder.additional_browser_args(&format!(
+                    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={}",
+                    port
+                ));
+            }
+        }
+    }
     builder.build().map_err(|e| e.to_string())?;
     Ok(label)
 }
