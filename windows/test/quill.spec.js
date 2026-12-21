@@ -364,7 +364,10 @@ test('asks before closing unsaved work', async () => {
   expect(await other.evaluate(() => document.getElementById('editor').innerText)).toContain('Unsaved words');
   other.evaluate(() => window.quill.requestClose()).catch(() => {});
   await expect(other.locator('#modal')).toBeVisible();
-  await Promise.all([other.waitForEvent('close'), other.locator('#modal button', { hasText: "Don't Save" }).click()]);
+  const closed = other.waitForEvent('close');
+  // the window can close before the click finishes, which is what we want
+  await other.locator('#modal button', { hasText: "Don't Save" }).click().catch(() => {});
+  await closed;
 });
 
 test('fonts on this computer', async () => {
