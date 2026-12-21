@@ -13,29 +13,5 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install --quiet transformers onnx onnxruntime git+https://github.com/gotutiyan/gector
-      - run: python windows/tools/gector/probe.py
-      - run: |
-          git clone --depth 1 https://github.com/gotutiyan/gector /tmp/gector-src
-          ls -R /tmp/gector-src | head -80
-          head -5 /tmp/gector-src/data/verb-form-vocab.txt || true
-          cat /tmp/gector-src/README.md | head -150
-          cat /tmp/gector-src/LICENSE | head -5 || true
-      - run: |
-          python - <<'PY'
-          from huggingface_hub import hf_hub_download, list_repo_files
-          for rid in ['gotutiyan/gector-roberta-base-5k', 'gotutiyan/gector-deberta-v3-base-5k', 'gotutiyan/gector-bert-base-cased-5k']:
-              try:
-                  print(rid, list_repo_files(rid))
-              except Exception as e:
-                  print(rid, 'ERR', e)
-          p = hf_hub_download('gotutiyan/gector-roberta-base-5k', 'config.json')
-          import json; c = json.load(open(p))
-          print({k: (v if not isinstance(v, dict) else f'dict[{len(v)}]') for k, v in c.items()})
-          lab = c.get('label2id') or c.get('id2label')
-          print(list(lab.items())[:40] if lab else None)
-          try:
-              print(open(hf_hub_download('gotutiyan/gector-roberta-base-5k', 'README.md')).read()[:3000])
-          except Exception as e:
-              print('no readme', e)
-          PY
+      - run: pip install --quiet transformers onnx onnxruntime onnxscript git+https://github.com/gotutiyan/gector
+      - run: python windows/tools/gector/convert.py /tmp/gector-out
