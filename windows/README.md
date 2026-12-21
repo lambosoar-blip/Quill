@@ -7,8 +7,8 @@ Quill for Windows 10 and 11: the same simple word processor as the Mac version, 
 Each change to this folder is built and tested on a Windows computer at GitHub. To download it:
 
 1. Open the repository's **Actions** tab and choose the latest green run of **Quill for Windows**.
-2. Under **Artifacts**, download **Quill-for-Windows** (a zip) and unzip it.
-3. Run **Quill-Setup-1.0.0.exe** to install Quill (Start menu and desktop shortcuts), or run **Quill-Portable-1.0.0.exe** to use it without installing.
+2. Under **Artifacts**, download **Quill-Setup** (about 115 MB) and unzip it. You need to be signed in to GitHub to see the download.
+3. Run **Quill-Setup-1.0.0.exe** to install Quill, with Start menu and desktop shortcuts. Or download **Quill-Portable** instead to run Quill without installing it.
 
 The app isn't signed, so Windows may show "Windows protected your PC" the first time. Click **More info**, then **Run anyway**.
 

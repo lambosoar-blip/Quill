@@ -49,14 +49,22 @@ jobs:
       - name: Test the installed app
         run: npx playwright test
 
-      - name: Upload Quill for Windows
+      - name: Upload the installer
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: Quill-for-Windows
-          path: |
-            windows/dist/Quill-Setup-*.exe
-            windows/dist/Quill-Portable-*.exe
+          name: Quill-Setup
+          path: windows/dist/Quill-Setup-*.exe
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Upload the portable app
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Quill-Portable
+          path: windows/dist/Quill-Portable-*.exe
+          compression-level: 0
           if-no-files-found: error
 
       - name: Upload test screenshots
