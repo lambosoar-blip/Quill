@@ -19,3 +19,7 @@ A separate Mac version of Quill lives in [`mac/Quill.app`](mac/Quill.app). It is
 To use it, download this repository, copy `mac/Quill.app` into your Applications folder, then Control-click it and choose **Open** the first time, because the app isn't signed. It opens Word, RTF, ODT, Markdown and text files.
 
 Note: the launcher (`mac/Quill.app/Contents/MacOS/Quill`) runs `/usr/bin/python`, which Apple removed in macOS 12.3. As it stands, the app only starts on Macs that still have it.
+
+## Windows version
+
+Quill for Windows 10 and 11 lives in [`windows/`](windows/). It has the same features as the Mac version, including the AI proofreader. GitHub builds and tests it on Windows; see [`windows/README.md`](windows/README.md) for where to download the installer.

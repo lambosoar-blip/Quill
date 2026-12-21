@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; connect-src 'none'">
+<title>Quill</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="pages">
+<div id="toolbar" role="toolbar" aria-label="Formatting">
+  <button class="tb style-normal" data-cmd="style-normal" title="Normal text (Ctrl+Shift+N)">Normal</button>
+  <button class="tb style-title" data-cmd="style-title" title="Title (Ctrl+Shift+T)">Title</button>
+  <button class="tb style-heading" data-cmd="style-heading" title="Heading (Ctrl+Shift+H)">Heading</button>
+  <span class="gap"></span>
+  <select id="fontSel" title="Font"></select>
+  <select id="sizeSel" title="Font size"></select>
+  <label class="tb color" title="Text color">
+    <span class="glyph">A</span><span class="bar" id="colorBar"></span>
+    <input type="color" id="colorIn" value="#c0392b">
+  </label>
+  <label class="tb color" title="Highlight color">
+    <span class="glyph hl">ab</span><span class="bar" id="hlBar"></span>
+    <input type="color" id="hlIn" value="#fff59d">
+  </label>
+  <span class="gap"></span>
+  <button class="tb sq" data-cmd="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+  <button class="tb sq" data-cmd="italic" title="Italic (Ctrl+I)"><i class="serif">I</i></button>
+  <button class="tb sq" data-cmd="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+  <span class="gap"></span>
+  <button class="tb sq" data-cmd="align-left" title="Align left (Ctrl+L)"><span class="lines left"><i></i><i></i><i></i><i></i></span></button>
+  <button class="tb sq" data-cmd="align-center" title="Center (Ctrl+E)"><span class="lines center"><i></i><i></i><i></i><i></i></span></button>
+  <button class="tb sq" data-cmd="align-right" title="Align right (Ctrl+R)"><span class="lines right"><i></i><i></i><i></i><i></i></span></button>
+  <button class="tb sq" data-cmd="align-justify" title="Justify (Ctrl+J)"><span class="lines justify"><i></i><i></i><i></i><i></i></span></button>
+  <span class="gap"></span>
+  <button class="tb sq" data-cmd="list-ul" title="Bulleted list">&#8226;&#8202;&#8801;</button>
+  <button class="tb sq" data-cmd="list-ol" title="Numbered list">1&#8202;&#8801;</button>
+  <span class="gap"></span>
+  <button class="tb ai" id="aiBtn" title="AI proofreader">&#10022; AI Proofread: Off</button>
+</div>
+<div id="findbar" hidden>
+  <input id="findIn" type="search" placeholder="Find" spellcheck="false">
+  <span id="findCount"></span>
+  <button id="findPrev" title="Previous (Shift+F3)">&#8593;</button>
+  <button id="findNext" title="Next (F3)">&#8595;</button>
+  <label class="check"><input type="checkbox" id="findCase"> Match case</label>
+  <span id="replacePart">
+    <input id="replIn" type="text" placeholder="Replace with" spellcheck="false">
+    <button id="replOne">Replace</button>
+    <button id="replAll">Replace All</button>
+  </span>
+  <button id="findClose" title="Close (Esc)">&#10005;</button>
+</div>
+<div id="scroller">
+  <div id="desk">
+    <div id="sheets"></div>
+    <div id="editor" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="Document"></div>
+  </div>
+</div>
+<button id="aiPill" hidden></button>
+<div id="menuPop" hidden></div>
+<div id="bubble" hidden></div>
+<div id="modalBack" hidden><div id="modal" role="dialog" aria-modal="true"></div></div>
+<div id="toast" hidden></div>
+<script src="renderer.js"></script>
+</body>
+</html>
