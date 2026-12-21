@@ -22,4 +22,4 @@ Note: the launcher (`mac/Quill.app/Contents/MacOS/Quill`) runs `/usr/bin/python`
 
 ## Windows version
 
-Quill for Windows 10 and 11 lives in [`windows/`](windows/). It has the same features as the Mac version, including the AI proofreader. GitHub builds and tests it on Windows; see [`windows/README.md`](windows/README.md) for where to download the installer.
+Quill for Windows 10 and 11 lives in [`windows/`](windows/). It has the same features as the Mac version, with a proofreader (Grammarly's GECToR) that runs on the computer, and optional smoother-sentence ideas from Gemini. GitHub builds and tests it on Windows; see [`windows/README.md`](windows/README.md) for where to download the installer.

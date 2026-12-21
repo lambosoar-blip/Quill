@@ -75,13 +75,16 @@ async function startElectron(env) {
 async function startTauri(env) {
   const port = 9300 + Math.floor(Math.random() * 500);
   env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port}`;
+  try { require('child_process').execSync('taskkill /IM quill.exe /F', { stdio: 'ignore' }); } catch (e) { /* none running */ }
   const proc = spawn(process.env.QUILL_EXE, [], { env, stdio: 'ignore' });
+  let exited = null;
+  proc.on('exit', (code) => { exited = code; });
   let browser;
   for (let i = 0; i < 120 && !browser; i++) {
     await new Promise((r) => setTimeout(r, 500));
     try { browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`); } catch (e) { /* not up yet */ }
   }
-  if (!browser) throw new Error('Quill did not open its debugging port');
+  if (!browser) throw new Error(`Quill did not open its debugging port (${exited === null ? 'still running' : 'exited with ' + exited})`);
   const context = browser.contexts()[0];
   let page = context.pages()[0];
   for (let i = 0; i < 40 && !page; i++) { await new Promise((r) => setTimeout(r, 250)); page = context.pages()[0]; }

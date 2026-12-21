@@ -44,6 +44,7 @@ jobs:
         run: |
           pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
           pip install --quiet transformers onnx onnxruntime onnxscript huggingface_hub git+https://github.com/gotutiyan/gector
+          pip show gector | grep -i '^license' || true
           python tools/gector/convert.py "$OUT"
           ls -la "$OUT"
 
@@ -125,6 +126,21 @@ jobs:
           "Installed: $($exe.FullName)"
           Get-ChildItem (Join-Path $exe.DirectoryName 'gector')
           "QUILL_EXE=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Quill starts and opens its window
+        shell: pwsh
+        run: |
+          Get-Process | Where-Object Name -match 'quill' | Format-Table Name, Id, MainWindowTitle
+          Get-Process | Where-Object Name -match 'quill' | Stop-Process -Force
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
+          $env:QUILL_TEST = '1'
+          $p = Start-Process -FilePath $env:QUILL_EXE -PassThru
+          Start-Sleep -Seconds 20
+          "Quill exited: $($p.HasExited) $(if ($p.HasExited) { $p.ExitCode })"
+          Get-Process | Where-Object Name -match 'quill|msedgewebview2' | Format-Table Name, Id, MainWindowTitle
+          try { (Invoke-WebRequest http://127.0.0.1:9333/json/list -UseBasicParsing).Content } catch { "No debugging port: $_" }
+          Get-WinEvent -LogName Application -MaxEvents 15 -ErrorAction SilentlyContinue | Where-Object { $_.ProviderName -match 'Application Error|Windows Error Reporting|\.NET' } | Format-List TimeCreated, ProviderName, Message
+          Get-Process | Where-Object Name -match 'quill' | Stop-Process -Force
 
       - name: Test the installed app
         env:
