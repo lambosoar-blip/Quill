@@ -44,6 +44,7 @@ tokenizer = AutoTokenizer.from_pretrained('roberta-base', add_prefix_space=True)
 tokenizer.add_special_tokens({'additional_special_tokens': ['$START']})
 encode, decode = load_verb_dict(f'{WORK}/official/data/verb-form-vocab.txt')
 cfg = model.config
+cfg.max_length = MAX_LENGTH  # newer transformers drop it from the config
 print('labels', len(cfg.id2label), 'START id', tokenizer.convert_tokens_to_ids('$START'))
 
 # ---- test sentences (already split into words, the way Quill splits them)
