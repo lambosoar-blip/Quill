@@ -1,0 +1,966 @@
+# -*- coding: utf-8 -*-
+# Quill: a very simple word processor for macOS (10.9 and later).
+# Runs on the Python + Cocoa bridge that ships with the Mac, so nothing
+# needs installing.
+from __future__ import print_function, unicode_literals
+
+import os
+import re
+import sys
+
+import objc
+import AppKit
+import Foundation
+from AppKit import (NSApplication, NSApp, NSObject, NSWindow, NSScrollView,
+                    NSTextView, NSMenu, NSMenuItem, NSFont, NSFontManager,
+                    NSOpenPanel, NSSavePanel, NSAlert, NSTextField,
+                    NSPopUpButton, NSImage, NSColor, NSView)
+from Foundation import NSURL, NSData, NSBundle, NSMakeRange
+
+APP_NAME = "Quill"
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+# Show "Quill" in the menu bar instead of "Python".
+for _getter in ("infoDictionary", "localizedInfoDictionary"):
+    try:
+        getattr(NSBundle.mainBundle(), _getter)()["CFBundleName"] = APP_NAME
+    except Exception:
+        pass
+
+
+def const(name, fallback):
+    return getattr(AppKit, name, fallback)
+
+
+DOC_TYPE_KEY = const("NSDocumentTypeDocumentAttribute", "DocumentType")
+DOC_TYPE_OPTION = const("NSDocumentTypeDocumentOption", "DocumentType")
+TYPE_DOCX = const("NSOfficeOpenXMLTextDocumentType", "NSOfficeOpenXML")
+TYPE_DOC = const("NSDocFormatTextDocumentType", "NSDocFormat")
+TYPE_RTF = const("NSRTFTextDocumentType", "NSRTF")
+TYPE_TXT = const("NSPlainTextDocumentType", "NSPlainText")
+TYPE_ODT = const("NSOpenDocumentTextDocumentType", "NSOpenDocument")
+
+SAVE_FORMATS = [
+    ("Word Document (.docx)", "docx", TYPE_DOCX),
+    ("Rich Text (.rtf)", "rtf", TYPE_RTF),
+    ("Plain Text (.txt)", "txt", TYPE_TXT),
+    ("OpenDocument (.odt)", "odt", TYPE_ODT),
+]
+EXT_TO_TYPE = {"docx": TYPE_DOCX, "doc": TYPE_DOC, "rtf": TYPE_RTF,
+               "txt": TYPE_TXT, "md": TYPE_TXT, "odt": TYPE_ODT}
+OPEN_TYPES = ["docx", "doc", "rtf", "txt", "md", "odt", "html", "htm"]
+
+DEFAULT_FONT = NSFont.fontWithName_size_("Georgia", 12) or \
+    NSFont.userFontOfSize_(12)
+
+controllers = []
+
+
+def alert(title, text, buttons=("OK",)):
+    a = NSAlert.alloc().init()
+    a.setMessageText_(title)
+    a.setInformativeText_(text)
+    for b in buttons:
+        a.addButtonWithTitle_(b)
+    return a.runModal() - 1000  # 0 = first button
+
+
+# ---------------------------------------------------------------- windows
+
+PAGE_SIZES = [  # (menu title, width, height) in points
+    ("A4", 595.0, 842.0),
+    ("A5", 420.0, 595.0),
+    ("US Letter", 612.0, 792.0),
+    ("US Legal", 612.0, 1008.0),
+]
+NO_PAGES = "none"
+PAGE_MARGIN = 72.0     # one inch, like Word and Pages
+PAGE_GAP = 24.0        # grey space between pages
+TOOLBAR_H = 36.0
+HOVER_ZONE = 14.0      # how close to the top the pointer must be
+
+
+def page_size(name):
+    for title, w, h in PAGE_SIZES:
+        if title == name:
+            return w, h
+    return PAGE_SIZES[0][1], PAGE_SIZES[0][2]
+
+
+def default_page_format():
+    v = AppKit.NSUserDefaults.standardUserDefaults().stringForKey_("pageFormat")
+    if v == NO_PAGES or v in [p[0] for p in PAGE_SIZES]:
+        return v
+    return "A4"
+
+
+def line_icon(kind):
+    """Small template images for the alignment buttons."""
+    img = NSImage.alloc().initWithSize_((16, 14))
+    img.lockFocus()
+    NSColor.blackColor().set()
+    widths = [16, 10, 16, 10] if kind != "justify" else [16, 16, 16, 16]
+    for i, w in enumerate(widths):
+        if kind in ("left", "justify"):
+            x = 0
+        elif kind == "center":
+            x = (16 - w) / 2.0
+        else:
+            x = 16 - w
+        AppKit.NSBezierPath.fillRect_(((x, 12 - i * 3.7), (w, 1.6)))
+    img.unlockFocus()
+    img.setTemplate_(True)
+    return img
+
+
+def page_rect(desk, i):
+    x = max(PAGE_GAP, (desk.bounds().size.width - desk.pageW) / 2.0)
+    y = PAGE_GAP + i * (desk.pageH + PAGE_GAP)
+    return ((x, y), (desk.pageW, desk.pageH))
+
+
+class PageDeskView(NSView):
+    """Grey desk with white sheets of paper; the text views sit on the sheets."""
+
+    def initWithFrame_(self, frame):
+        self = super(PageDeskView, self).initWithFrame_(frame)
+        if self is None:
+            return None
+        self.pageW, self.pageH = page_size("A4")
+        self.count = 0
+        return self
+
+    def isFlipped(self):
+        return True
+
+    def drawRect_(self, rect):
+        NSColor.colorWithCalibratedWhite_alpha_(0.86, 1.0).set()
+        AppKit.NSRectFill(rect)
+        shadow = AppKit.NSShadow.alloc().init()
+        shadow.setShadowOffset_((0, -1.5))
+        shadow.setShadowBlurRadius_(5)
+        shadow.setShadowColor_(NSColor.colorWithCalibratedWhite_alpha_(0, 0.25))
+        AppKit.NSGraphicsContext.saveGraphicsState()
+        shadow.set()
+        NSColor.whiteColor().set()
+        for i in range(self.count):
+            AppKit.NSRectFill(page_rect(self, i))
+        AppKit.NSGraphicsContext.restoreGraphicsState()
+
+
+class DocController(NSObject):
+
+    def initWithTitle_(self, title):
+        self = super(DocController, self).init()
+        if self is None:
+            return None
+        self.path = None
+        self.formatPopup = None
+        self.savePanel = None
+        self.pageFormat = default_page_format()
+        self.toolbarShown = False
+        self.textViews = []
+        self.layoutManager = None
+        self.desk = None
+        self.pagesPending = False
+
+        style = 1 | 2 | 4 | 8  # titled, closable, miniaturizable, resizable
+        win = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+            ((0, 0), (820, 860)), style, 2, False)
+        win.setReleasedWhenClosed_(False)
+        win.setMinSize_((420, 300))
+        win.setTitle_(title)
+        win.setDelegate_(self)
+        win.setAcceptsMouseMovedEvents_(True)
+        win.center()
+        if controllers:
+            top = controllers[-1].window.frame()
+            win.setFrameTopLeftPoint_((top.origin.x + 24,
+                                       top.origin.y + top.size.height - 24))
+        self.window = win
+
+        content = win.contentView()
+        scroll = NSScrollView.alloc().initWithFrame_(content.bounds())
+        scroll.setHasVerticalScroller_(True)
+        scroll.setHasHorizontalScroller_(True)
+        scroll.setAutohidesScrollers_(True)
+        scroll.setAutoresizingMask_(2 | 16)
+        scroll.setHasHorizontalRuler_(True)
+        scroll.setRulersVisible_(False)
+        content.addSubview_(scroll)
+        self.scroll = scroll
+        try:
+            scroll.setAllowsMagnification_(True)  # pinch to zoom too
+            scroll.setMinMagnification_(0.5)
+            scroll.setMaxMagnification_(3.0)
+        except Exception:
+            pass
+
+        self.storage = AppKit.NSTextStorage.alloc().init()
+        self.buildToolbar()
+        self.buildTextViews()
+
+        area = AppKit.NSTrackingArea.alloc().initWithRect_options_owner_userInfo_(
+            ((0, 0), (0, 0)), 0x02 | 0x20 | 0x200, self, None)
+        content.addTrackingArea_(area)
+        return self
+
+    # ---- the toolbar that appears at the top
+    def buildToolbar(self):
+        content = self.window.contentView()
+        b = content.bounds()
+        try:
+            bar = AppKit.NSVisualEffectView.alloc().initWithFrame_(
+                ((0, b.size.height - TOOLBAR_H), (b.size.width, TOOLBAR_H)))
+            bar.setWantsLayer_(True)
+            bar.setBlendingMode_(1)  # within window
+        except Exception:
+            bar = NSView.alloc().initWithFrame_(
+                ((0, b.size.height - TOOLBAR_H), (b.size.width, TOOLBAR_H)))
+        bar.setAutoresizingMask_(2 | 8)  # width sizable, stays at the top
+        bar.setHidden_(True)
+        fm = NSFontManager.sharedFontManager()
+        x = [10.0]
+
+        def button(title, action, target=None, tag=0, width=None, image=None, attrs=None):
+            w = width or 30
+            btn = AppKit.NSButton.alloc().initWithFrame_(((x[0], 6), (w, 24)))
+            btn.setBezelStyle_(11)  # textured rounded, the usual toolbar look
+            btn.setRefusesFirstResponder_(True)
+            if image is not None:
+                btn.setImage_(image)
+                btn.setTitle_("")
+            elif attrs is not None:
+                btn.setAttributedTitle_(
+                    Foundation.NSAttributedString.alloc().initWithString_attributes_(title, attrs))
+            else:
+                btn.setTitle_(title)
+            btn.setTarget_(target)
+            btn.setAction_(action)
+            btn.setTag_(tag)
+            bar.addSubview_(btn)
+            x[0] += w + 4
+            return btn
+
+        def gap():
+            x[0] += 10
+
+        sys_font = NSFont.systemFontOfSize_(13)
+        serif = NSFont.fontWithName_size_("Georgia", 13) or sys_font
+        serif_bold = fm.convertFont_toHaveTrait_(serif, 2)
+        button("Normal", "applyStyle:", self, tag=0, width=64,
+               attrs={AppKit.NSFontAttributeName: serif})
+        button("Title", "applyStyle:", self, tag=1, width=52,
+               attrs={AppKit.NSFontAttributeName: fm.convertFont_toSize_(serif_bold, 14)})
+        button("Heading", "applyStyle:", self, tag=2, width=72,
+               attrs={AppKit.NSFontAttributeName: fm.convertFont_toHaveTrait_(serif_bold, 1)})
+        gap()
+        button("Fonts", "orderFrontFontPanel:", fm, width=64)
+        button("Colors", "orderFrontColorPanel:", NSApplication.sharedApplication(), width=64)
+        gap()
+        button("B", "addFontTrait:", fm, tag=2,
+               attrs={AppKit.NSFontAttributeName: NSFont.boldSystemFontOfSize_(13)})
+        italic = fm.convertFont_toHaveTrait_(NSFont.fontWithName_size_("Georgia", 14) or sys_font, 1)
+        button("I", "addFontTrait:", fm, tag=1, attrs={AppKit.NSFontAttributeName: italic})
+        button("U", "underline:", None,
+               attrs={AppKit.NSFontAttributeName: sys_font, AppKit.NSUnderlineStyleAttributeName: 1})
+        gap()
+        button("", "alignLeft:", None, image=line_icon("left"))
+        button("", "alignCenter:", None, image=line_icon("center"))
+        button("", "alignRight:", None, image=line_icon("right"))
+        button("", "alignJustified:", None, image=line_icon("justify"))
+        content.addSubview_positioned_relativeTo_(bar, 1, None)  # above the text
+        self.toolbar = bar
+
+    def setToolbarShown_(self, shown):
+        if shown == self.toolbarShown:
+            return
+        self.toolbarShown = shown
+        b = self.window.contentView().bounds()
+        top = TOOLBAR_H if shown else 0
+        self.toolbar.setFrame_(((0, b.size.height - TOOLBAR_H), (b.size.width, TOOLBAR_H)))
+        self.toolbar.setHidden_(not shown)
+        self.scroll.setFrame_(((0, 0), (b.size.width, b.size.height - top)))
+        self.scroll.setRulersVisible_(shown)
+
+    # El Capitan insists that whoever watches the mouse also answers these
+    def mouseEntered_(self, event):
+        pass
+
+    def mouseExited_(self, event):
+        pass
+
+    def mouseMoved_(self, event):
+        content = self.window.contentView()
+        p = content.convertPoint_fromView_(event.locationInWindow(), None)
+        h = content.bounds().size.height
+        if not self.toolbarShown:
+            if p.y >= h - HOVER_ZONE:
+                self.setToolbarShown_(True)
+        else:
+            clip = self.scroll.contentView()
+            q = clip.convertPoint_fromView_(event.locationInWindow(), None)
+            if AppKit.NSPointInRect(q, clip.bounds()):
+                self.setToolbarShown_(False)
+
+    # ---- text views: one long sheet, or real pages
+    def configureTextView_(self, tv):
+        tv.setRichText_(True)
+        tv.setImportsGraphics_(True)
+        tv.setAllowsUndo_(True)
+        tv.setUsesFontPanel_(True)
+        tv.setUsesRuler_(True)
+        try:
+            tv.setUsesFindBar_(True)
+            tv.setIncrementalSearchingEnabled_(True)
+        except Exception:
+            pass
+        tv.setContinuousSpellCheckingEnabled_(True)
+        tv.setBackgroundColor_(NSColor.whiteColor())
+        tv.setDrawsBackground_(True)
+        tv.setTypingAttributes_({AppKit.NSFontAttributeName: DEFAULT_FONT})
+        tv.setDelegate_(self)
+
+    def buildTextViews(self):
+        selection = self.textViews[0].selectedRange() if self.textViews else None
+        hadFocus = any(self.window.firstResponder() == t for t in self.textViews)
+        if self.layoutManager is not None:
+            self.layoutManager.setDelegate_(None)
+            self.storage.removeLayoutManager_(self.layoutManager)
+        for t in self.textViews:
+            t.removeFromSuperview()
+        self.textViews = []
+
+        lm = AppKit.NSLayoutManager.alloc().init()
+        self.storage.addLayoutManager_(lm)
+        self.layoutManager = lm
+        size = self.scroll.contentSize()
+
+        if self.pageFormat == NO_PAGES:
+            self.desk = None
+            tc = AppKit.NSTextContainer.alloc().initWithContainerSize_((size.width, 1e7))
+            tc.setWidthTracksTextView_(True)
+            lm.addTextContainer_(tc)
+            tv = NSTextView.alloc().initWithFrame_textContainer_(
+                ((0, 0), (size.width, size.height)), tc)
+            tv.setMinSize_((0, size.height))
+            tv.setMaxSize_((1e7, 1e7))
+            tv.setVerticallyResizable_(True)
+            tv.setHorizontallyResizable_(False)
+            tv.setAutoresizingMask_(2)
+            tv.setTextContainerInset_((48, 36))
+            self.configureTextView_(tv)
+            self.textViews.append(tv)
+            self.scroll.setDocumentView_(tv)
+            self.scroll.setBackgroundColor_(NSColor.whiteColor())
+        else:
+            desk = PageDeskView.alloc().initWithFrame_(((0, 0), (size.width, size.height)))
+            desk.pageW, desk.pageH = page_size(self.pageFormat)
+            self.desk = desk
+            self.scroll.setDocumentView_(desk)
+            self.scroll.setBackgroundColor_(NSColor.colorWithCalibratedWhite_alpha_(0.86, 1.0))
+            lm.setDelegate_(self)
+            self.addPage()
+            self.fitDesk()
+            self.adjustPages_(None)
+
+        if selection is not None:
+            end = self.storage.length()
+            loc = min(selection.location, end)
+            self.textViews[0].setSelectedRange_(NSMakeRange(loc, min(selection.length, end - loc)))
+        if hadFocus or selection is None:
+            self.window.makeFirstResponder_(self.textViews[0])
+        self.textViews[0].scrollRangeToVisible_(self.textViews[0].selectedRange())
+
+    def addPage(self):
+        desk = self.desk
+        i = len(self.textViews)
+        w = desk.pageW - 2 * PAGE_MARGIN
+        h = desk.pageH - 2 * PAGE_MARGIN
+        tc = AppKit.NSTextContainer.alloc().initWithContainerSize_((w, h))
+        tc.setWidthTracksTextView_(False)
+        tc.setHeightTracksTextView_(False)
+        self.layoutManager.addTextContainer_(tc)
+        tv = NSTextView.alloc().initWithFrame_textContainer_(((0, 0), (w, h)), tc)
+        tv.setHorizontallyResizable_(False)
+        tv.setVerticallyResizable_(False)
+        self.configureTextView_(tv)
+        desk.addSubview_(tv)
+        self.textViews.append(tv)
+        desk.count = len(self.textViews)
+        self.fitDesk()
+
+    def removeLastPage(self):
+        if len(self.textViews) <= 1:
+            return
+        tv = self.textViews.pop()
+        n = len(self.layoutManager.textContainers())
+        self.layoutManager.removeTextContainerAtIndex_(n - 1)
+        tv.removeFromSuperview()
+        self.desk.count = len(self.textViews)
+        self.fitDesk()
+
+    def fitDesk(self):
+        """Size the grey desk to hold every page, and centre the pages."""
+        desk = self.desk
+        if desk is None:
+            return
+        clip = self.scroll.contentView().bounds().size
+        width = max(clip.width, desk.pageW + 2 * PAGE_GAP)
+        height = max(clip.height, PAGE_GAP + desk.count * (desk.pageH + PAGE_GAP))
+        desk.setFrameSize_((width, height))
+        for i, tv in enumerate(self.textViews):
+            (px, py), _ = page_rect(desk, i)
+            tv.setFrameOrigin_((px + PAGE_MARGIN, py + PAGE_MARGIN))
+        desk.setNeedsDisplay_(True)
+
+    def layoutManager_didCompleteLayoutForTextContainer_atEnd_(self, lm, tc, atEnd):
+        # Never change pages in the middle of layout: do it right after.
+        if self.desk is not None and not self.pagesPending:
+            self.pagesPending = True
+            self.performSelector_withObject_afterDelay_("adjustPages:", None, 0.0)
+
+    def adjustPages_(self, ignored):
+        self.pagesPending = True
+        try:
+            self.fitPagesToText()
+        finally:
+            self.pagesPending = False
+
+    def fitPagesToText(self):
+        lm = self.layoutManager
+        if self.desk is None or lm is None:
+            return
+        total = lm.numberOfGlyphs()
+        for _ in range(2000):  # safety limit
+            last = lm.textContainers()[-1]
+            r = lm.glyphRangeForTextContainer_(last)
+            if r.location + r.length >= total:
+                break
+            if r.length == 0 and len(self.textViews) > 1:
+                break  # something too big to fit on a page; don't loop
+            self.addPage()
+        while len(self.textViews) > 1:
+            containers = lm.textContainers()
+            r = lm.glyphRangeForTextContainer_(containers[-1])
+            prev = lm.glyphRangeForTextContainer_(containers[-2])
+            if r.length == 0 and prev.location + prev.length >= total:
+                self.removeLastPage()
+            else:
+                break
+
+    def windowDidResize_(self, note):
+        if self.toolbarShown:
+            b = self.window.contentView().bounds()
+            self.scroll.setFrame_(((0, 0), (b.size.width, b.size.height - TOOLBAR_H)))
+        self.fitDesk()
+
+    # ---- preset styles: Normal, Title, Heading (like the iPhone app)
+    def currentTextView(self):
+        fr = self.window.firstResponder()
+        for t in self.textViews:
+            if fr == t:
+                return t
+        return self.textViews[0]
+
+    def applyStyle_(self, sender):
+        tag = sender.tag()
+        fm = NSFontManager.sharedFontManager()
+        base = DEFAULT_FONT
+        if tag == 1:
+            font = fm.convertFont_toSize_(fm.convertFont_toHaveTrait_(base, 2), 24)
+            before, after = 4.0, 14.0
+        elif tag == 2:
+            font = fm.convertFont_toSize_(fm.convertFont_toHaveTrait_(base, 2), 16)
+            before, after = 14.0, 4.0
+        else:
+            font = base
+            before, after = 0.0, 6.0
+        tv = self.currentTextView()
+        st = self.storage
+        rng = st.string().paragraphRangeForRange_(tv.selectedRange())
+        para = None
+        if st.length():
+            existing = st.attribute_atIndex_effectiveRange_(
+                AppKit.NSParagraphStyleAttributeName, min(rng.location, st.length() - 1), None)
+            existing = existing[0] if isinstance(existing, tuple) else existing
+            if existing is not None:
+                para = existing.mutableCopy()
+        if para is None:
+            para = AppKit.NSMutableParagraphStyle.alloc().init()
+        para.setParagraphSpacingBefore_(before)
+        para.setParagraphSpacing_(after)
+        attrs = {AppKit.NSFontAttributeName: font,
+                 AppKit.NSParagraphStyleAttributeName: para}
+        if rng.length and tv.shouldChangeTextInRange_replacementString_(rng, None):
+            st.beginEditing()
+            st.addAttributes_range_(attrs, rng)
+            st.endEditing()
+            tv.didChangeText()
+        typing = dict(tv.typingAttributes())
+        typing.update(attrs)
+        tv.setTypingAttributes_(typing)
+        self.window.makeFirstResponder_(tv)
+
+    # ---- page format menu
+    def setPageFormat_(self, sender):
+        fmt = sender.representedObject()
+        if fmt == self.pageFormat:
+            return
+        self.pageFormat = fmt
+        AppKit.NSUserDefaults.standardUserDefaults().setObject_forKey_(fmt, "pageFormat")
+        self.buildTextViews()
+
+    def validateMenuItem_(self, mi):
+        if mi.action() == "setPageFormat:":
+            mi.setState_(1 if mi.representedObject() == self.pageFormat else 0)
+        if mi.action() == "zoomTo:":
+            try:
+                cur = int(round(self.scroll.magnification() * 100))
+            except Exception:
+                cur = 100
+            mi.setState_(1 if mi.tag() == cur else 0)
+        return True
+
+    # ---- printing at the chosen paper size
+    def printDocument_(self, sender):
+        w, h = page_size(self.pageFormat if self.pageFormat != NO_PAGES else "A4")
+        info = AppKit.NSPrintInfo.sharedPrintInfo().copy()
+        info.setPaperSize_((w, h))
+        for side in ("Top", "Bottom", "Left", "Right"):
+            getattr(info, "set%sMargin_" % side)(PAGE_MARGIN)
+        info.setHorizontalPagination_(1)  # fit to width
+        info.setVerticallyCentered_(False)
+        tv = NSTextView.alloc().initWithFrame_(((0, 0), (w - 2 * PAGE_MARGIN, 100)))
+        tv.textStorage().setAttributedString_(self.storage)
+        tv.setHorizontallyResizable_(False)
+        tv.setVerticallyResizable_(True)
+        tv.layoutManager().ensureLayoutForTextContainer_(tv.textContainer())
+        tv.sizeToFit()
+        op = AppKit.NSPrintOperation.printOperationWithView_printInfo_(tv, info)
+        op.runOperation()
+
+    # ---- basics
+    # ---- zoom
+    def setZoom_(self, z):
+        try:
+            self.scroll.setMagnification_(z)
+        except Exception:
+            return
+        AppKit.NSUserDefaults.standardUserDefaults().setDouble_forKey_(z, "zoom")
+        self.fitDesk()
+
+    def zoomTo_(self, sender):
+        self.setZoom_(sender.tag() / 100.0)
+
+    def zoomIn_(self, sender):
+        self.setZoom_(min(3.0, round(self.scroll.magnification() / 0.25 + 1) * 0.25))
+
+    def zoomOut_(self, sender):
+        self.setZoom_(max(0.5, round(self.scroll.magnification() / 0.25 - 1) * 0.25))
+
+    def show(self):
+        z = AppKit.NSUserDefaults.standardUserDefaults().doubleForKey_("zoom") or 1.25
+        self.setZoom_(z)
+        controllers.append(self)
+        self.window.makeKeyAndOrderFront_(None)
+        self.window.makeFirstResponder_(self.textViews[0])
+
+    def isBlank(self):
+        return (self.path is None and not self.window.isDocumentEdited()
+                and self.storage.length() == 0)
+
+    def setContent_(self, attributed):
+        self.storage.setAttributedString_(attributed)
+        if self.desk is not None:
+            self.adjustPages_(None)
+        tv = self.textViews[0]
+        tv.setSelectedRange_(NSMakeRange(0, 0))
+        tv.scrollRangeToVisible_(NSMakeRange(0, 0))
+        tv.undoManager().removeAllActions()
+
+    def setPath_(self, path):
+        self.path = path
+        self.window.setTitleWithRepresentedFilename_(path)
+
+    def markEdited_(self, edited):
+        self.window.setDocumentEdited_(edited)
+
+    # text view delegate
+    def textDidChange_(self, note):
+        self.markEdited_(True)
+
+    # ---- saving
+    def saveDocument_(self, sender):
+        if self.path is None:
+            self.saveDocumentAs_(sender)
+        else:
+            self.writeTo_(self.path)
+
+    def saveDocumentAs_(self, sender):
+        panel = NSSavePanel.savePanel()
+        popup = NSPopUpButton.alloc().initWithFrame_pullsDown_(
+            ((0, 0), (240, 26)), False)
+        for label, ext, t in SAVE_FORMATS:
+            popup.addItemWithTitle_(label)
+        start = 0
+        if self.path:
+            ext = os.path.splitext(self.path)[1].lower().lstrip(".")
+            for i, f in enumerate(SAVE_FORMATS):
+                if f[1] == ext:
+                    start = i
+        popup.selectItemAtIndex_(start)
+        popup.setTarget_(self)
+        popup.setAction_("formatChanged:")
+        panel.setAccessoryView_(popup)
+        self.formatPopup = popup
+        self.savePanel = panel
+        panel.setAllowedFileTypes_([SAVE_FORMATS[start][1]])
+        panel.setCanSelectHiddenExtension_(True)
+        if self.path:
+            panel.setDirectoryURL_(NSURL.fileURLWithPath_(os.path.dirname(self.path)))
+            base = os.path.splitext(os.path.basename(self.path))[0]
+        else:
+            base = self.window.title()
+        panel.setNameFieldStringValue_(base)
+        if panel.runModal() == 1:
+            self.writeTo_(panel.URL().path())
+        self.formatPopup = None
+        self.savePanel = None
+
+    def formatChanged_(self, sender):
+        ext = SAVE_FORMATS[sender.indexOfSelectedItem()][1]
+        if self.savePanel is not None:
+            self.savePanel.setAllowedFileTypes_([ext])
+
+    def writeTo_(self, path):
+        ext = os.path.splitext(path)[1].lower().lstrip(".")
+        doctype = EXT_TO_TYPE.get(ext, TYPE_DOCX)
+        if doctype == TYPE_DOC:
+            doctype = TYPE_DOCX
+            path = os.path.splitext(path)[0] + ".docx"
+        storage = self.storage
+        result = storage.dataFromRange_documentAttributes_error_(
+            NSMakeRange(0, storage.length()), {DOC_TYPE_KEY: doctype}, None)
+        data = result[0] if isinstance(result, tuple) else result
+        if data is None or not data.writeToFile_atomically_(path, True):
+            alert("Couldn't save", "Quill wasn't able to save to\n" + path)
+            return False
+        self.setPath_(path)
+        self.markEdited_(False)
+        return True
+
+    # ---- closing
+    def confirmClose(self):
+        """True if it's fine to close this window."""
+        if not self.window.isDocumentEdited():
+            return True
+        self.window.makeKeyAndOrderFront_(None)
+        choice = alert('Save changes to "%s"?' % self.window.title(),
+                       "Your changes will be lost if you don't save them.",
+                       ("Save", "Cancel", "Don't Save"))
+        if choice == 0:
+            self.saveDocument_(None)
+            return not self.window.isDocumentEdited()
+        return choice == 2
+
+    def windowShouldClose_(self, sender):
+        return self.confirmClose()
+
+    def windowWillClose_(self, note):
+        if self in controllers:
+            controllers.remove(self)
+
+
+# ---------------------------------------------------------------- loading
+
+def load_attributed(data=None, path=None, doctype=None):
+    opts = {}
+    if doctype:
+        opts[DOC_TYPE_OPTION] = doctype
+    if path is not None:
+        url = NSURL.fileURLWithPath_(path)
+        res = AppKit.NSAttributedString.alloc() \
+            .initWithURL_options_documentAttributes_error_(url, opts, None, None)
+    else:
+        res = AppKit.NSAttributedString.alloc() \
+            .initWithData_options_documentAttributes_error_(data, opts, None, None)
+    return res[0] if isinstance(res, tuple) else res
+
+
+def google_doc_id(text):
+    text = (text or "").strip()
+    m = re.search(r"/document/(?:u/\d+/)?d/([A-Za-z0-9_-]{20,})", text)
+    if m:
+        return m.group(1)
+    if re.match(r"^[A-Za-z0-9_-]{20,}$", text):
+        return text
+    return None
+
+
+# ---------------------------------------------------------------- app
+
+class AppDelegate(NSObject):
+
+    def init(self):
+        self = super(AppDelegate, self).init()
+        self.untitledCount = 0
+        self.launched = False
+        return self
+
+    def newController(self):
+        self.untitledCount += 1
+        title = "Untitled" if self.untitledCount == 1 else \
+            "Untitled %d" % self.untitledCount
+        return DocController.alloc().initWithTitle_(title)
+
+    def reusableController(self):
+        key = NSApp.keyWindow()
+        for c in controllers:
+            if c.window == key and c.isBlank():
+                return c
+        return None
+
+    # ---- menu actions
+    def newDocument_(self, sender):
+        self.newController().show()
+
+    def openDocument_(self, sender):
+        panel = NSOpenPanel.openPanel()
+        panel.setAllowedFileTypes_(OPEN_TYPES)
+        panel.setAllowsMultipleSelection_(True)
+        if panel.runModal() == 1:
+            for url in panel.URLs():
+                self.openPath_(url.path())
+
+    def openPath_(self, path):
+        for c in controllers:
+            if c.path == path:
+                c.window.makeKeyAndOrderFront_(None)
+                return True
+        attributed = load_attributed(path=path)
+        if attributed is None:
+            alert("Couldn't open this file",
+                  os.path.basename(path) + " isn't a document Quill can read.")
+            return False
+        c = self.reusableController() or self.newController()
+        c.setContent_(attributed)
+        c.setPath_(path)
+        c.markEdited_(False)
+        if c not in controllers:
+            c.show()
+        AppKit.NSDocumentController.sharedDocumentController() \
+            .noteNewRecentDocumentURL_(NSURL.fileURLWithPath_(path))
+        return True
+
+    def openGoogleDoc_(self, sender):
+        a = NSAlert.alloc().init()
+        a.setMessageText_("Open a Google Doc")
+        a.setInformativeText_(
+            "Paste the link to your Google Doc. It needs to be shared as "
+            "\u201cAnyone with the link can view\u201d.")
+        a.addButtonWithTitle_("Open")
+        a.addButtonWithTitle_("Cancel")
+        field = NSTextField.alloc().initWithFrame_(((0, 0), (380, 24)))
+        field.setPlaceholderString_("https://docs.google.com/document/d/\u2026")
+        pb = AppKit.NSPasteboard.generalPasteboard().stringForType_(
+            AppKit.NSStringPboardType)
+        if pb and google_doc_id(pb):
+            field.setStringValue_(pb)
+        a.setAccessoryView_(field)
+        a.window().setInitialFirstResponder_(field)
+        if a.runModal() != 1000:
+            return
+        doc_id = google_doc_id(field.stringValue())
+        if not doc_id:
+            alert("That doesn't look like a Google Doc link",
+                  "Copy the address from the top of your Google Doc "
+                  "(it contains docs.google.com/document/d/\u2026) and try again.")
+            return
+        url = NSURL.URLWithString_(
+            "https://docs.google.com/document/d/%s/export?format=docx" % doc_id)
+        res = NSData.dataWithContentsOfURL_options_error_(url, 0, None)
+        data = res[0] if isinstance(res, tuple) else res
+        if data is None:
+            alert("Couldn't reach Google Docs",
+                  "Check your internet connection and try again.")
+            return
+        pk = NSData.dataWithBytes_length_(b"PK", 2)
+        if data.length() < 2 or not data.subdataWithRange_(
+                NSMakeRange(0, 2)).isEqualToData_(pk):
+            alert("This Google Doc is private",
+                  "Quill can only open Google Docs shared by link.\n\n"
+                  "In Google Docs, click Share and choose \u201cAnyone with "
+                  "the link\u201d. Or use File \u25B8 Download \u25B8 Microsoft "
+                  "Word (.docx) and open that file in Quill.")
+            return
+        attributed = load_attributed(data=data, doctype=TYPE_DOCX)
+        if attributed is None:
+            alert("Couldn't read this Google Doc",
+                  "Try File \u25B8 Download \u25B8 Microsoft Word (.docx) in "
+                  "Google Docs, then open the file in Quill.")
+            return
+        c = self.reusableController() or self.newController()
+        c.window.setTitle_("Google Doc")
+        c.setContent_(attributed)
+        c.markEdited_(True)
+        if c not in controllers:
+            c.show()
+
+    # ---- application delegate
+    def applicationDidFinishLaunching_(self, note):
+        self.launched = True
+        NSApp.activateIgnoringOtherApps_(True)
+        if not controllers:
+            self.newDocument_(None)
+
+    def application_openFile_(self, app, path):
+        if os.path.abspath(path).startswith(HERE):
+            return True  # macOS passes our own program file along; ignore it
+        return self.openPath_(path)
+
+    def applicationShouldHandleReopen_hasVisibleWindows_(self, app, visible):
+        if not visible:
+            self.newDocument_(None)
+        return True
+
+    def applicationShouldTerminate_(self, app):
+        for c in list(controllers):
+            if not c.confirmClose():
+                return 0  # cancel
+        return 1  # quit now
+
+    def applicationShouldTerminateAfterLastWindowClosed_(self, app):
+        return False
+
+
+# ---------------------------------------------------------------- menus
+
+def item(menu, title, action, key="", mods=None, target=None, tag=None):
+    mi = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, key)
+    if mods is not None:
+        mi.setKeyEquivalentModifierMask_(mods)
+    if target is not None:
+        mi.setTarget_(target)
+    if tag is not None:
+        mi.setTag_(tag)
+    menu.addItem_(mi)
+    return mi
+
+
+def submenu(bar, title):
+    top = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, None, "")
+    m = NSMenu.alloc().initWithTitle_(title)
+    top.setSubmenu_(m)
+    bar.addItem_(top)
+    return m
+
+
+def build_menus(app, delegate):
+    CMD, SHIFT, OPT = 1 << 20, 1 << 17, 1 << 19
+    fm = NSFontManager.sharedFontManager()
+    bar = NSMenu.alloc().init()
+
+    m = submenu(bar, APP_NAME)
+    item(m, "About " + APP_NAME, "orderFrontStandardAboutPanel:")
+    m.addItem_(NSMenuItem.separatorItem())
+    services = NSMenu.alloc().initWithTitle_("Services")
+    item(m, "Services", None).setSubmenu_(services)
+    app.setServicesMenu_(services)
+    m.addItem_(NSMenuItem.separatorItem())
+    item(m, "Hide " + APP_NAME, "hide:", "h")
+    item(m, "Hide Others", "hideOtherApplications:", "h", CMD | OPT)
+    item(m, "Show All", "unhideAllApplications:")
+    m.addItem_(NSMenuItem.separatorItem())
+    item(m, "Quit " + APP_NAME, "terminate:", "q")
+
+    m = submenu(bar, "File")
+    item(m, "New", "newDocument:", "n", target=delegate)
+    item(m, "Open\u2026", "openDocument:", "o", target=delegate)
+    item(m, "Open Google Doc\u2026", "openGoogleDoc:", "o", CMD | SHIFT,
+         target=delegate)
+    m.addItem_(NSMenuItem.separatorItem())
+    item(m, "Close", "performClose:", "w")
+    item(m, "Save", "saveDocument:", "s")
+    item(m, "Save As\u2026", "saveDocumentAs:", "s", CMD | SHIFT)
+    m.addItem_(NSMenuItem.separatorItem())
+    item(m, "Print\u2026", "printDocument:", "p")
+
+    m = submenu(bar, "Edit")
+    item(m, "Undo", "undo:", "z")
+    item(m, "Redo", "redo:", "z", CMD | SHIFT)
+    m.addItem_(NSMenuItem.separatorItem())
+    item(m, "Cut", "cut:", "x")
+    item(m, "Copy", "copy:", "c")
+    item(m, "Paste", "paste:", "v")
+    item(m, "Paste and Match Style", "pasteAsPlainText:", "v", CMD | SHIFT | OPT)
+    item(m, "Select All", "selectAll:", "a")
+    m.addItem_(NSMenuItem.separatorItem())
+    item(m, "Find\u2026", "performTextFinderAction:", "f", tag=1)
+    item(m, "Find and Replace\u2026", "performTextFinderAction:", "f",
+         CMD | OPT, tag=12)
+    item(m, "Find Next", "performTextFinderAction:", "g", tag=2)
+    item(m, "Find Previous", "performTextFinderAction:", "g", CMD | SHIFT, tag=3)
+    m.addItem_(NSMenuItem.separatorItem())
+    item(m, "Check Spelling", "showGuessPanel:", ":")
+
+    m = submenu(bar, "Format")
+    item(m, "Normal Text", "applyStyle:", "0", CMD | OPT, tag=0)
+    item(m, "Title", "applyStyle:", "1", CMD | OPT, tag=1)
+    item(m, "Heading", "applyStyle:", "2", CMD | OPT, tag=2)
+    m.addItem_(NSMenuItem.separatorItem())
+    item(m, "Show Fonts", "orderFrontFontPanel:", "t", target=fm)
+    item(m, "Show Colors", "orderFrontColorPanel:", "c", CMD | SHIFT)
+    m.addItem_(NSMenuItem.separatorItem())
+    item(m, "Bold", "addFontTrait:", "b", target=fm, tag=2)
+    item(m, "Italic", "addFontTrait:", "i", target=fm, tag=1)
+    item(m, "Underline", "underline:", "u")
+    m.addItem_(NSMenuItem.separatorItem())
+    item(m, "Bigger", "modifyFont:", "+", target=fm, tag=3)
+    item(m, "Smaller", "modifyFont:", "-", target=fm, tag=4)
+    m.addItem_(NSMenuItem.separatorItem())
+    item(m, "Align Left", "alignLeft:", "{")
+    item(m, "Center", "alignCenter:", "|")
+    item(m, "Justify", "alignJustified:", "")
+    item(m, "Align Right", "alignRight:", "}")
+
+    m = submenu(bar, "View")
+    for title, w, h in PAGE_SIZES:
+        mi = item(m, "%s Page" % title, "setPageFormat:")
+        mi.setRepresentedObject_(title)
+    m.addItem_(NSMenuItem.separatorItem())
+    mi = item(m, "No Page View", "setPageFormat:")
+    mi.setRepresentedObject_(NO_PAGES)
+    m.addItem_(NSMenuItem.separatorItem())
+    for pct in (75, 100, 125, 150, 200):
+        item(m, "Zoom %d%%" % pct, "zoomTo:", tag=pct)
+    item(m, "Zoom In", "zoomIn:", "=")
+    item(m, "Zoom Out", "zoomOut:", "-", CMD | OPT)
+
+    m = submenu(bar, "Window")
+    item(m, "Minimize", "performMiniaturize:", "m")
+    item(m, "Zoom", "performZoom:")
+    m.addItem_(NSMenuItem.separatorItem())
+    item(m, "Bring All to Front", "arrangeInFront:")
+    app.setWindowsMenu_(m)
+
+    app.setMainMenu_(bar)
+
+
+def main():
+    # stop macOS from treating our own program file as a document to open
+    AppKit.NSUserDefaults.standardUserDefaults().registerDefaults_(
+        {"NSTreatUnknownArgumentsAsOpen": "NO"})
+    app = NSApplication.sharedApplication()
+    app.setActivationPolicy_(0)  # regular app with Dock icon
+    icon = NSImage.alloc().initWithContentsOfFile_(os.path.join(HERE, "Quill.icns"))
+    if icon is not None:
+        app.setApplicationIconImage_(icon)
+    delegate = AppDelegate.alloc().init()
+    app.setDelegate_(delegate)
+    build_menus(app, delegate)
+    app.run()
+
+
+if __name__ == "__main__":
+    main()

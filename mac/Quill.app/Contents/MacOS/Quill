@@ -1,0 +1,3 @@
+#!/bin/sh
+HERE="$(cd "$(dirname "$0")/../Resources" && pwd)"
+exec /usr/bin/python "$HERE/quill.py" "$@"
