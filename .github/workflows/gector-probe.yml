@@ -15,3 +15,4 @@ jobs:
       - run: pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install --quiet transformers onnx onnxruntime onnxscript git+https://github.com/gotutiyan/gector
       - run: python windows/tools/gector/convert.py /tmp/gector-out
+      - run: cat /tmp/gector-out/meta.json; head -c 1500 /tmp/gector-out/reference.json
