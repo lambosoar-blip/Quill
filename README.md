@@ -18,6 +18,8 @@ A separate Mac version of Quill lives in [`mac/Quill.app`](mac/Quill.app). It is
 
 To use it, download this repository, copy `mac/Quill.app` into your Applications folder, then Control-click it and choose **Open** the first time, because the app isn't signed. It opens Word, RTF, ODT, Markdown and text files.
 
+The number of words in the document is shown at the bottom of the window, and updates when you pause typing.
+
 It also has an AI proofreader (**Edit ▸ AI Proofreader**). It checks each sentence as you finish it, or the whole document on request, and underlines possible mistakes in violet. Click one for a suggestion. It uses Google's Gemini on its free plan, so you need your own free key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey), entered once with **Set Up Free AI Key…**. The sentences it checks are sent to Google; opening a file sends nothing.
 
 Note: the launcher (`mac/Quill.app/Contents/MacOS/Quill`) runs `/usr/bin/python`, which Apple removed in macOS 12.3. As it stands, the app only starts on Macs that still have it.

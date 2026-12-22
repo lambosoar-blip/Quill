@@ -23,6 +23,12 @@ except Exception as e:  # never let it stop Quill from opening
     print("AI proofreader unavailable:", e)
     proofui = None
 
+try:
+    import wordcount  # the word count at the bottom of the window
+except Exception as e:  # never let it stop Quill from opening
+    print("Word count unavailable:", repr(e))
+    wordcount = None
+
 APP_NAME = "Quill"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -84,6 +90,7 @@ PAGE_MARGIN = 72.0     # one inch, like Word and Pages
 PAGE_GAP = 24.0        # grey space between pages
 TOOLBAR_H = 36.0
 HOVER_ZONE = 14.0      # how close to the top the pointer must be
+FOOTER_H = 22.0        # the strip under the page that holds the word count
 
 
 def page_size(name):
@@ -189,6 +196,9 @@ class DocController(NSObject):
         self.pagesPending = False
         self.proof = None
         self.aiButton = None
+        self.footerH = 0.0  # stays 0 if the word count can't be shown
+        self.wordLabel = None
+        self.wordCounter = None
 
         style = 1 | 2 | 4 | 8  # titled, closable, miniaturizable, resizable
         win = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
@@ -215,6 +225,7 @@ class DocController(NSObject):
         scroll.setRulersVisible_(False)
         content.addSubview_(scroll)
         self.scroll = scroll
+        self.buildWordCount()
         try:
             scroll.setAllowsMagnification_(True)  # pinch to zoom too
             scroll.setMinMagnification_(0.5)
@@ -234,6 +245,65 @@ class DocController(NSObject):
             ((0, 0), (0, 0)), 0x02 | 0x20 | 0x200, self, None)
         content.addTrackingArea_(area)
         return self
+
+    # ---- the word count at the bottom
+    # An extra, so every step is guarded: if anything here fails, the count
+    # goes away and writing, saving and the proofreader carry on as before.
+    def buildWordCount(self):
+        if wordcount is None:
+            return
+        try:
+            b = self.window.contentView().bounds()
+            f = NSTextField.alloc().initWithFrame_(
+                ((0, 4), (b.size.width, FOOTER_H - 7)))
+            f.setEditable_(False)
+            f.setSelectable_(False)
+            f.setBordered_(False)
+            f.setBezeled_(False)
+            f.setDrawsBackground_(False)
+            f.setFont_(NSFont.systemFontOfSize_(11))
+            f.setTextColor_(NSColor.colorWithCalibratedWhite_alpha_(0.45, 1.0))
+            f.setAlignment_(const("NSCenterTextAlignment", 2))
+            f.setAutoresizingMask_(2 | 32)  # width sizable, stays at the bottom
+            f.setStringValue_(wordcount.describe(0))
+            self.window.contentView().addSubview_(f)
+            self.scroll.setFrame_(((0, FOOTER_H),
+                                   (b.size.width, b.size.height - FOOTER_H)))
+            self.wordCounter = wordcount.WordCounter()
+            self.wordLabel = f
+            self.footerH = FOOTER_H
+        except Exception as e:
+            print("Word count unavailable:", repr(e))
+
+    def wordsChanged(self):
+        """Count again once the typing pauses, never on every key."""
+        if self.wordLabel is None:
+            return
+        try:
+            NSObject.cancelPreviousPerformRequestsWithTarget_selector_object_(
+                self, "countWords:", None)
+            self.performSelector_withObject_afterDelay_("countWords:", None, 0.4)
+        except Exception as e:
+            print("Word count problem:", repr(e))
+
+    def countWords_(self, ignored):
+        if self.wordLabel is None:
+            return
+        try:
+            n = self.wordCounter.count(self.storage.string())
+            self.wordLabel.setStringValue_(wordcount.describe(n))
+        except Exception as e:
+            print("Word count problem:", repr(e))
+            self.wordLabel.setStringValue_("")  # better no count than a wrong one
+
+    def stopWordCount(self):
+        if self.wordLabel is None:
+            return
+        try:
+            NSObject.cancelPreviousPerformRequestsWithTarget_selector_object_(
+                self, "countWords:", None)
+        except Exception as e:
+            print("Word count problem:", repr(e))
 
     # ---- the toolbar that appears at the top
     def buildToolbar(self):
@@ -313,7 +383,8 @@ class DocController(NSObject):
         top = TOOLBAR_H if shown else 0
         self.toolbar.setFrame_(((0, b.size.height - TOOLBAR_H), (b.size.width, TOOLBAR_H)))
         self.toolbar.setHidden_(not shown)
-        self.scroll.setFrame_(((0, 0), (b.size.width, b.size.height - top)))
+        self.scroll.setFrame_(((0, self.footerH),
+                               (b.size.width, b.size.height - top - self.footerH)))
         self.scroll.setRulersVisible_(shown)
 
     # El Capitan insists that whoever watches the mouse also answers these
@@ -490,7 +561,8 @@ class DocController(NSObject):
     def windowDidResize_(self, note):
         if self.toolbarShown:
             b = self.window.contentView().bounds()
-            self.scroll.setFrame_(((0, 0), (b.size.width, b.size.height - TOOLBAR_H)))
+            self.scroll.setFrame_(((0, self.footerH),
+                                   (b.size.width, b.size.height - TOOLBAR_H - self.footerH)))
         self.fitDesk()
 
     # ---- preset styles: Normal, Title, Heading (like the iPhone app)
@@ -674,6 +746,7 @@ class DocController(NSObject):
             self.adjustPages_(None)
         if self.proof is not None:
             self.proof.documentLoaded()
+        self.countWords_(None)
         tv = self.textViews[0]
         tv.setSelectedRange_(NSMakeRange(0, 0))
         tv.scrollRangeToVisible_(NSMakeRange(0, 0))
@@ -691,6 +764,7 @@ class DocController(NSObject):
         self.markEdited_(True)
         if self.proof is not None:
             self.proof.textChanged()
+        self.wordsChanged()
 
     def textViewDidChangeSelection_(self, note):
         if self.proof is not None:
@@ -774,6 +848,7 @@ class DocController(NSObject):
         return self.confirmClose()
 
     def windowWillClose_(self, note):
+        self.stopWordCount()
         if self.proof is not None:
             self.proof.closeBubble()
             self.proof.stopClickWatch()
