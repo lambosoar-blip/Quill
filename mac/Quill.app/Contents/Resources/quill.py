@@ -17,6 +17,24 @@ from AppKit import (NSApplication, NSApp, NSObject, NSWindow, NSScrollView,
                     NSPopUpButton, NSImage, NSColor, NSView)
 from Foundation import NSURL, NSData, NSBundle, NSMakeRange
 
+try:
+    import proofui  # the AI proofreader (needs the internet)
+except Exception as e:  # never let it stop Quill from opening
+    print("AI proofreader unavailable:", e)
+    proofui = None
+
+try:
+    import wordcount  # the word count at the bottom of the window
+except Exception as e:  # never let it stop Quill from opening
+    print("Word count unavailable:", repr(e))
+    wordcount = None
+
+try:
+    import pagebreaks  # page breaks in Word, RTF and OpenDocument files
+except Exception as e:  # never let it stop Quill from opening
+    print("Page breaks in files unavailable:", repr(e))
+    pagebreaks = None
+
 APP_NAME = "Quill"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -46,6 +64,8 @@ SAVE_FORMATS = [
     ("Plain Text (.txt)", "txt", TYPE_TXT),
     ("OpenDocument (.odt)", "odt", TYPE_ODT),
 ]
+BREAK = "\f"  # what a page break is inside a document
+BREAK_KINDS = {TYPE_DOCX: "docx", TYPE_RTF: "rtf", TYPE_ODT: "odt"}
 EXT_TO_TYPE = {"docx": TYPE_DOCX, "doc": TYPE_DOC, "rtf": TYPE_RTF,
                "txt": TYPE_TXT, "md": TYPE_TXT, "odt": TYPE_ODT}
 OPEN_TYPES = ["docx", "doc", "rtf", "txt", "md", "odt", "html", "htm"]
@@ -78,6 +98,7 @@ PAGE_MARGIN = 72.0     # one inch, like Word and Pages
 PAGE_GAP = 24.0        # grey space between pages
 TOOLBAR_H = 36.0
 HOVER_ZONE = 14.0      # how close to the top the pointer must be
+FOOTER_H = 22.0        # the strip under the page that holds the word count
 
 
 def page_size(name):
@@ -148,6 +169,66 @@ class PageDeskView(NSView):
         AppKit.NSGraphicsContext.restoreGraphicsState()
 
 
+class PrintPagesView(NSView):
+    """The pages of a document with page breaks, one under the other, each
+    exactly as tall as the printed page, so the printer starts a new sheet
+    where Quill does."""
+
+    def isFlipped(self):
+        return True
+
+    def drawRect_(self, rect):
+        lm, h = self.pageLayout, self.pageH
+        for i, tc in enumerate(lm.textContainers()):
+            top = i * h
+            if top + h <= rect.origin.y or top >= rect.origin.y + rect.size.height:
+                continue
+            g = lm.glyphRangeForTextContainer_(tc)
+            if g.length:
+                lm.drawBackgroundForGlyphRange_atPoint_(g, (0, top))
+                lm.drawGlyphsForGlyphRange_atPoint_(g, (0, top))
+
+
+def print_pages(text, w, h):
+    """A view with text laid out on w x h pages, or None if it won't fit."""
+    st = AppKit.NSTextStorage.alloc().init()
+    lm = AppKit.NSLayoutManager.alloc().init()
+    st.addLayoutManager_(lm)
+    st.setAttributedString_(text)
+    total = lm.numberOfGlyphs()
+    pages = 0
+    while True:
+        tc = AppKit.NSTextContainer.alloc().initWithContainerSize_((w, h))
+        lm.addTextContainer_(tc)
+        pages += 1
+        g = lm.glyphRangeForTextContainer_(tc)
+        if g.location + g.length >= total:
+            break
+        if g.length == 0 or pages >= 5000:
+            return None  # a picture taller than the page, for instance
+    view = PrintPagesView.alloc().initWithFrame_(((0, 0), (w, h * pages)))
+    view.pageStorage, view.pageLayout, view.pageH = st, lm, h
+    return view
+
+
+class QuillTextView(NSTextView):
+    """A text view that tells the proofreader about every click, so a click
+    on a violet underline opens its suggestion every time."""
+
+    def acceptsFirstMouse_(self, event):
+        return True  # one click works even when the window was in the back
+
+    def mouseDown_(self, event):
+        super(QuillTextView, self).mouseDown_(event)  # returns once the click is over
+        owner = self.delegate()
+        proof = getattr(owner, "proof", None) if owner is not None else None
+        if proof is not None:
+            try:
+                proof.clickedAt_((self, event))
+            except Exception:
+                pass
+
+
 class DocController(NSObject):
 
     def initWithTitle_(self, title):
@@ -163,6 +244,11 @@ class DocController(NSObject):
         self.layoutManager = None
         self.desk = None
         self.pagesPending = False
+        self.proof = None
+        self.aiButton = None
+        self.footerH = 0.0  # stays 0 if the word count can't be shown
+        self.wordLabel = None
+        self.wordCounter = None
 
         style = 1 | 2 | 4 | 8  # titled, closable, miniaturizable, resizable
         win = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
@@ -189,6 +275,7 @@ class DocController(NSObject):
         scroll.setRulersVisible_(False)
         content.addSubview_(scroll)
         self.scroll = scroll
+        self.buildWordCount()
         try:
             scroll.setAllowsMagnification_(True)  # pinch to zoom too
             scroll.setMinMagnification_(0.5)
@@ -197,13 +284,76 @@ class DocController(NSObject):
             pass
 
         self.storage = AppKit.NSTextStorage.alloc().init()
+        if proofui is not None:
+            self.proof = proofui.ProofReader.alloc().initWithController_(self)
         self.buildToolbar()
         self.buildTextViews()
+        if self.proof is not None:
+            self.proof.updateButton()
 
         area = AppKit.NSTrackingArea.alloc().initWithRect_options_owner_userInfo_(
             ((0, 0), (0, 0)), 0x02 | 0x20 | 0x200, self, None)
         content.addTrackingArea_(area)
         return self
+
+    # ---- the word count at the bottom
+    # An extra, so every step is guarded: if anything here fails, the count
+    # goes away and writing, saving and the proofreader carry on as before.
+    def buildWordCount(self):
+        if wordcount is None:
+            return
+        try:
+            b = self.window.contentView().bounds()
+            f = NSTextField.alloc().initWithFrame_(
+                ((0, 4), (b.size.width, FOOTER_H - 7)))
+            f.setEditable_(False)
+            f.setSelectable_(False)
+            f.setBordered_(False)
+            f.setBezeled_(False)
+            f.setDrawsBackground_(False)
+            f.setFont_(NSFont.systemFontOfSize_(11))
+            f.setTextColor_(NSColor.colorWithCalibratedWhite_alpha_(0.45, 1.0))
+            f.setAlignment_(const("NSCenterTextAlignment", 2))
+            f.setAutoresizingMask_(2 | 32)  # width sizable, stays at the bottom
+            f.setStringValue_(wordcount.describe(0))
+            self.window.contentView().addSubview_(f)
+            self.scroll.setFrame_(((0, FOOTER_H),
+                                   (b.size.width, b.size.height - FOOTER_H)))
+            self.wordCounter = wordcount.WordCounter()
+            self.wordLabel = f
+            self.footerH = FOOTER_H
+        except Exception as e:
+            print("Word count unavailable:", repr(e))
+
+    def wordsChanged(self):
+        """Count again once the typing pauses, never on every key."""
+        if self.wordLabel is None:
+            return
+        try:
+            NSObject.cancelPreviousPerformRequestsWithTarget_selector_object_(
+                self, "countWords:", None)
+            self.performSelector_withObject_afterDelay_("countWords:", None, 0.4)
+        except Exception as e:
+            print("Word count problem:", repr(e))
+
+    def countWords_(self, ignored):
+        if self.wordLabel is None:
+            return
+        try:
+            n = self.wordCounter.count(self.storage.string())
+            self.wordLabel.setStringValue_(wordcount.describe(n))
+        except Exception as e:
+            print("Word count problem:", repr(e))
+            self.wordLabel.setStringValue_("")  # better no count than a wrong one
+
+    def stopWordCount(self):
+        if self.wordLabel is None:
+            return
+        try:
+            NSObject.cancelPreviousPerformRequestsWithTarget_selector_object_(
+                self, "countWords:", None)
+        except Exception as e:
+            print("Word count problem:", repr(e))
 
     # ---- the toolbar that appears at the top
     def buildToolbar(self):
@@ -269,6 +419,9 @@ class DocController(NSObject):
         button("", "alignCenter:", None, image=line_icon("center"))
         button("", "alignRight:", None, image=line_icon("right"))
         button("", "alignJustified:", None, image=line_icon("justify"))
+        if self.proof is not None:
+            gap()
+            self.aiButton = button("AI Proofread", "showAIMenu:", self, width=170)
         content.addSubview_positioned_relativeTo_(bar, 1, None)  # above the text
         self.toolbar = bar
 
@@ -280,7 +433,8 @@ class DocController(NSObject):
         top = TOOLBAR_H if shown else 0
         self.toolbar.setFrame_(((0, b.size.height - TOOLBAR_H), (b.size.width, TOOLBAR_H)))
         self.toolbar.setHidden_(not shown)
-        self.scroll.setFrame_(((0, 0), (b.size.width, b.size.height - top)))
+        self.scroll.setFrame_(((0, self.footerH),
+                               (b.size.width, b.size.height - top - self.footerH)))
         self.scroll.setRulersVisible_(shown)
 
     # El Capitan insists that whoever watches the mouse also answers these
@@ -291,6 +445,8 @@ class DocController(NSObject):
         pass
 
     def mouseMoved_(self, event):
+        if getattr(self, "menuOpen", False):
+            return  # keep the toolbar (and the AI button) up while its menu is open
         content = self.window.contentView()
         p = content.convertPoint_fromView_(event.locationInWindow(), None)
         h = content.bounds().size.height
@@ -322,6 +478,10 @@ class DocController(NSObject):
         tv.setDelegate_(self)
 
     def buildTextViews(self):
+        if self.pageFormat == NO_PAGES and self.hasBreaks():
+            # On one endless sheet there is no next page for the text after a
+            # break to go to, and it could vanish from view.
+            self.pageFormat = PAGE_SIZES[0][0]
         selection = self.textViews[0].selectedRange() if self.textViews else None
         hadFocus = any(self.window.firstResponder() == t for t in self.textViews)
         if self.layoutManager is not None:
@@ -341,7 +501,7 @@ class DocController(NSObject):
             tc = AppKit.NSTextContainer.alloc().initWithContainerSize_((size.width, 1e7))
             tc.setWidthTracksTextView_(True)
             lm.addTextContainer_(tc)
-            tv = NSTextView.alloc().initWithFrame_textContainer_(
+            tv = QuillTextView.alloc().initWithFrame_textContainer_(
                 ((0, 0), (size.width, size.height)), tc)
             tv.setMinSize_((0, size.height))
             tv.setMaxSize_((1e7, 1e7))
@@ -371,6 +531,9 @@ class DocController(NSObject):
         if hadFocus or selection is None:
             self.window.makeFirstResponder_(self.textViews[0])
         self.textViews[0].scrollRangeToVisible_(self.textViews[0].selectedRange())
+        if self.proof is not None:
+            self.proof.closeBubble()
+            self.proof.refreshMarks()
 
     def addPage(self):
         desk = self.desk
@@ -381,7 +544,7 @@ class DocController(NSObject):
         tc.setWidthTracksTextView_(False)
         tc.setHeightTracksTextView_(False)
         self.layoutManager.addTextContainer_(tc)
-        tv = NSTextView.alloc().initWithFrame_textContainer_(((0, 0), (w, h)), tc)
+        tv = QuillTextView.alloc().initWithFrame_textContainer_(((0, 0), (w, h)), tc)
         tv.setHorizontallyResizable_(False)
         tv.setVerticallyResizable_(False)
         self.configureTextView_(tv)
@@ -432,10 +595,13 @@ class DocController(NSObject):
         if self.desk is None or lm is None:
             return
         total = lm.numberOfGlyphs()
+        # a break at the very end still gets its new page, ready to type on
+        n = self.storage.length()
+        open_end = n > 0 and char_at(self.storage, n - 1) == BREAK
         for _ in range(2000):  # safety limit
             last = lm.textContainers()[-1]
             r = lm.glyphRangeForTextContainer_(last)
-            if r.location + r.length >= total:
+            if r.location + r.length >= total and not (open_end and r.length):
                 break
             if r.length == 0 and len(self.textViews) > 1:
                 break  # something too big to fit on a page; don't loop
@@ -444,7 +610,8 @@ class DocController(NSObject):
             containers = lm.textContainers()
             r = lm.glyphRangeForTextContainer_(containers[-1])
             prev = lm.glyphRangeForTextContainer_(containers[-2])
-            if r.length == 0 and prev.location + prev.length >= total:
+            if r.length == 0 and prev.location + prev.length >= total \
+                    and not (open_end and prev.length):
                 self.removeLastPage()
             else:
                 break
@@ -452,7 +619,8 @@ class DocController(NSObject):
     def windowDidResize_(self, note):
         if self.toolbarShown:
             b = self.window.contentView().bounds()
-            self.scroll.setFrame_(((0, 0), (b.size.width, b.size.height - TOOLBAR_H)))
+            self.scroll.setFrame_(((0, self.footerH),
+                                   (b.size.width, b.size.height - TOOLBAR_H - self.footerH)))
         self.fitDesk()
 
     # ---- preset styles: Normal, Title, Heading (like the iPhone app)
@@ -502,10 +670,82 @@ class DocController(NSObject):
         tv.setTypingAttributes_(typing)
         self.window.makeFirstResponder_(tv)
 
+    # ---- page breaks
+    def hasBreaks(self):
+        return BREAK in self.storage.string()
+
+    def insertPageBreak_(self, sender):
+        try:
+            self.putPageBreak()
+        except Exception as e:
+            print("Page break problem:", repr(e))
+            AppKit.NSBeep()
+
+    def putPageBreak(self):
+        if self.desk is None:  # No Page View: switch this document to pages
+            self.pageFormat = PAGE_SIZES[0][0]
+            self.buildTextViews()
+        tv = self.currentTextView()
+        st = self.storage
+        sel = tv.selectedRange()
+        loc, length = sel.location, sel.length
+        # The break always starts a paragraph of its own, so making the next
+        # line a heading doesn't touch the last paragraph of the old page.
+        fresh = loc == 0 or char_at(st, loc - 1) in "\n\r\u2029" + BREAK
+        if not fresh and not length and loc < st.length() and char_at(st, loc) == "\n":
+            loc += 1  # at the end of a paragraph: break before the next one
+            fresh = True
+        text = BREAK if fresh else "\n" + BREAK
+        after = loc + length
+        if after < st.length() and char_at(st, after) != "\n":
+            attrs = attrs_at(st, after)
+        else:
+            attrs = dict(tv.typingAttributes())
+        rng = NSMakeRange(loc, length)
+        if not tv.shouldChangeTextInRange_replacementString_(rng, text):
+            return
+        st.beginEditing()
+        st.replaceCharactersInRange_withAttributedString_(
+            rng, Foundation.NSAttributedString.alloc().initWithString_attributes_(text, attrs))
+        st.endEditing()
+        tv.didChangeText()
+        self.adjustPages_(None)
+        self.showTopOfPageAt_(loc + len(text))
+        self.currentTextView().setTypingAttributes_(attrs)
+
+    def showTopOfPageAt_(self, loc):
+        """Put the cursor at loc, the first place on a page, and show it."""
+        tv = self.textViews[-1]
+        if loc < self.storage.length():
+            lm = self.layoutManager
+            g = lm.glyphRangeForCharacterRange_actualCharacterRange_(NSMakeRange(loc, 1), None)
+            g = g[0] if isinstance(g, tuple) else g
+            tc = lm.textContainerForGlyphAtIndex_effectiveRange_(g.location, None)
+            tc = tc[0] if isinstance(tc, tuple) else tc
+            for t in self.textViews:
+                if t.textContainer() == tc:
+                    tv = t
+        self.window.makeFirstResponder_(tv)
+        tv.setSelectedRange_(NSMakeRange(loc, 0))
+        tv.scrollRectToVisible_(((0, 0), (10, 40)))
+
+    def showPages_(self, ignored):
+        """A page break was pasted into No Page View: switch to pages."""
+        try:
+            if self.desk is None and self.hasBreaks():
+                self.buildTextViews()
+        except Exception as e:
+            print("Page break problem:", repr(e))
+
     # ---- page format menu
     def setPageFormat_(self, sender):
         fmt = sender.representedObject()
         if fmt == self.pageFormat:
+            return
+        if fmt == NO_PAGES and self.hasBreaks():
+            alert("This document has page breaks",
+                  "Page breaks need pages to show on, so this document stays "
+                  "in page view. Delete its page breaks to use No Page View.")
             return
         self.pageFormat = fmt
         AppKit.NSUserDefaults.standardUserDefaults().setObject_forKey_(fmt, "pageFormat")
@@ -520,7 +760,67 @@ class DocController(NSObject):
             except Exception:
                 cur = 100
             mi.setState_(1 if mi.tag() == cur else 0)
+        if mi.action() == "toggleAIProof:":
+            mi.setState_(1 if proofui is not None and proofui.auto_on() else 0)
+            return self.proof is not None
+        if mi.action() in ("proofreadDocument:", "setUpAIKey:"):
+            return self.proof is not None
+        if mi.action() == "nextAISuggestion:":
+            return self.proof is not None and bool(self.proof.marks)
         return True
+
+    # ---- AI proofreader
+    def showAIMenu_(self, sender):
+        if self.proof is None:
+            return
+        m = NSMenu.alloc().initWithTitle_("AI")
+        m.setAutoenablesItems_(False)
+        on = proofui.auto_on()
+        for title, action, state in (
+                ("Check Sentences as I Type", "toggleAIProof:", 1 if on else 0),
+                ("Proofread Whole Document", "proofreadDocument:", 0),
+                ("Next Suggestion", "nextAISuggestion:", 0),
+                (None, None, 0),
+                ("Set Up Free AI Key\u2026", "setUpAIKey:", 0)):
+            if title is None:
+                m.addItem_(NSMenuItem.separatorItem())
+                continue
+            mi = m.addItemWithTitle_action_keyEquivalent_(title, action, "")
+            mi.setTarget_(self)
+            mi.setState_(state)
+            if action == "nextAISuggestion:":
+                mi.setEnabled_(bool(self.proof.marks))
+        # Open the menu from the window itself, just under the button. Opening
+        # it from the button could leave an invisible menu holding every click
+        # when the hover toolbar hid the button, so the text seemed frozen.
+        self.proof.closeBubble()
+        content = self.window.contentView()
+        f = sender.convertRect_toView_(sender.bounds(), content)
+        below = (f.origin.x, f.origin.y - 4)  # the content view counts up from the bottom
+        self.menuOpen = True
+        try:
+            m.popUpMenuPositioningItem_atLocation_inView_(None, below, content)
+        finally:
+            self.menuOpen = False
+
+    def toggleAIProof_(self, sender):
+        if self.proof is not None:
+            self.proof.toggleAuto()
+            for c in controllers:
+                if c.proof is not None:
+                    c.proof.updateButton()
+
+    def proofreadDocument_(self, sender):
+        if self.proof is not None:
+            self.proof.proofreadAll()
+
+    def nextAISuggestion_(self, sender):
+        if self.proof is not None:
+            self.proof.showNext()
+
+    def setUpAIKey_(self, sender):
+        if self.proof is not None:
+            self.proof.setUpKey()
 
     # ---- printing at the chosen paper size
     def printDocument_(self, sender):
@@ -531,12 +831,19 @@ class DocController(NSObject):
             getattr(info, "set%sMargin_" % side)(PAGE_MARGIN)
         info.setHorizontalPagination_(1)  # fit to width
         info.setVerticallyCentered_(False)
-        tv = NSTextView.alloc().initWithFrame_(((0, 0), (w - 2 * PAGE_MARGIN, 100)))
-        tv.textStorage().setAttributedString_(self.storage)
-        tv.setHorizontallyResizable_(False)
-        tv.setVerticallyResizable_(True)
-        tv.layoutManager().ensureLayoutForTextContainer_(tv.textContainer())
-        tv.sizeToFit()
+        if self.hasBreaks():
+            tv = print_pages(self.storage, w - 2 * PAGE_MARGIN, h - 2 * PAGE_MARGIN)
+            if tv is None:
+                alert("Couldn't print this document",
+                      "Something in it, such as a picture, is too big for one page.")
+                return
+        else:
+            tv = NSTextView.alloc().initWithFrame_(((0, 0), (w - 2 * PAGE_MARGIN, 100)))
+            tv.textStorage().setAttributedString_(self.storage)
+            tv.setHorizontallyResizable_(False)
+            tv.setVerticallyResizable_(True)
+            tv.layoutManager().ensureLayoutForTextContainer_(tv.textContainer())
+            tv.sizeToFit()
         op = AppKit.NSPrintOperation.printOperationWithView_printInfo_(tv, info)
         op.runOperation()
 
@@ -572,8 +879,13 @@ class DocController(NSObject):
 
     def setContent_(self, attributed):
         self.storage.setAttributedString_(attributed)
+        if self.desk is None and self.hasBreaks():
+            self.buildTextViews()
         if self.desk is not None:
             self.adjustPages_(None)
+        if self.proof is not None:
+            self.proof.documentLoaded()
+        self.countWords_(None)
         tv = self.textViews[0]
         tv.setSelectedRange_(NSMakeRange(0, 0))
         tv.scrollRangeToVisible_(NSMakeRange(0, 0))
@@ -589,6 +901,15 @@ class DocController(NSObject):
     # text view delegate
     def textDidChange_(self, note):
         self.markEdited_(True)
+        if self.proof is not None:
+            self.proof.textChanged()
+        self.wordsChanged()
+        if self.desk is None and self.hasBreaks():
+            self.performSelector_withObject_afterDelay_("showPages:", None, 0.0)
+
+    def textViewDidChangeSelection_(self, note):
+        if self.proof is not None:
+            self.proof.clickedIn_(note.object())
 
     # ---- saving
     def saveDocument_(self, sender):
@@ -640,14 +961,25 @@ class DocController(NSObject):
             doctype = TYPE_DOCX
             path = os.path.splitext(path)[0] + ".docx"
         storage = self.storage
-        result = storage.dataFromRange_documentAttributes_error_(
-            NSMakeRange(0, storage.length()), {DOC_TYPE_KEY: doctype}, None)
-        data = result[0] if isinstance(result, tuple) else result
+        data, breaks_kept = None, True
+        if doctype in BREAK_KINDS and self.hasBreaks():
+            try:
+                data = data_with_breaks(storage, doctype)
+            except Exception as e:
+                print("Page breaks not saved:", repr(e))
+                breaks_kept = False  # save the usual way, and say so below
+        if data is None:
+            data = file_data(storage, doctype)
         if data is None or not data.writeToFile_atomically_(path, True):
             alert("Couldn't save", "Quill wasn't able to save to\n" + path)
             return False
         self.setPath_(path)
         self.markEdited_(False)
+        if not breaks_kept:
+            alert("Saved, but check the page breaks",
+                  "All your text is saved. Quill couldn't be sure that the page "
+                  "breaks were saved in this file, so look for them when you "
+                  "open it again.")
         return True
 
     # ---- closing
@@ -668,13 +1000,123 @@ class DocController(NSObject):
         return self.confirmClose()
 
     def windowWillClose_(self, note):
+        self.stopWordCount()
+        if self.proof is not None:
+            self.proof.closeBubble()
+            self.proof.stopClickWatch()
+            NSObject.cancelPreviousPerformRequestsWithTarget_(self.proof)
         if self in controllers:
             controllers.remove(self)
 
 
 # ---------------------------------------------------------------- loading
 
+def char_at(text, i):
+    """One character of an attributed string, without copying all of it."""
+    return "%s" % text.attributedSubstringFromRange_(NSMakeRange(i, 1)).string()
+
+
+def attrs_at(text, i):
+    a = text.attributesAtIndex_effectiveRange_(i, None)
+    a = dict(a[0] if isinstance(a, tuple) else a)
+    a.pop(AppKit.NSAttachmentAttributeName, None)  # a break isn't a picture
+    return a
+
+
+def file_data(text, doctype):
+    res = text.dataFromRange_documentAttributes_error_(
+        NSMakeRange(0, text.length()), {DOC_TYPE_KEY: doctype}, None)
+    return res[0] if isinstance(res, tuple) else res
+
+
+def raw_bytes(data):
+    b = data.bytes()  # a buffer or a memoryview, depending on the Python
+    return b.tobytes() if hasattr(b, "tobytes") else bytes(b)
+
+
+def find_last(text, what, end):
+    """Where `what` last appears before end, or -1."""
+    r = text.string().rangeOfString_options_range_(what, 4 | 2, NSMakeRange(0, end))
+    return r.location if r.length else -1  # 4: from the back, 2: exact letters
+
+
+def data_with_breaks(storage, doctype):
+    """The file's contents with real page breaks in it. Raises when it can't
+    be sure of that; the document on screen is never touched."""
+    if pagebreaks is None:
+        raise RuntimeError("no pagebreaks module")
+    kind = BREAK_KINDS[doctype]
+    if pagebreaks.MARK in storage.string():
+        raise ValueError("the text holds the marker")
+    m = AppKit.NSMutableAttributedString.alloc().initWithAttributedString_(storage)
+    count, i = 0, find_last(m, BREAK, m.length())
+    while i >= 0:
+        new = pagebreaks.MARK
+        if kind == "odt":
+            # there a break belongs to a paragraph, and never to the first one
+            if i == 0 or char_at(m, i - 1) != "\n":
+                new = "\n" + new
+        elif i + 1 < m.length() and char_at(m, i + 1) == "\n":
+            new += "\n"  # Word hides an empty line that only holds a break
+        m.replaceCharactersInRange_withString_(NSMakeRange(i, 1), new)
+        count += 1
+        i = find_last(m, BREAK, i) if i else -1
+    data = file_data(m, doctype)
+    raw = pagebreaks.finish(kind, raw_bytes(data), count)
+    return NSData.dataWithBytes_length_(raw, len(raw))
+
+
+def load_with_breaks(data, path, doctype):
+    """The document with its page breaks, or None if it has none."""
+    if pagebreaks is None:
+        return None
+    if path is not None:
+        doctype = EXT_TO_TYPE.get(os.path.splitext(path)[1].lower().lstrip("."))
+    kind = BREAK_KINDS.get(doctype)
+    if kind is None:
+        return None
+    if path is not None:
+        with open(path, "rb") as f:
+            raw = f.read()
+    else:
+        raw = raw_bytes(data)
+    marked = pagebreaks.mark(kind, raw)
+    if marked is None:
+        return None
+    raw, count = marked
+    res = AppKit.NSAttributedString.alloc().initWithData_options_documentAttributes_error_(
+        NSData.dataWithBytes_length_(raw, len(raw)), {DOC_TYPE_OPTION: doctype}, None, None)
+    res = res[0] if isinstance(res, tuple) else res
+    m = AppKit.NSMutableAttributedString.alloc().initWithAttributedString_(res)
+    size = len(pagebreaks.MARK)
+    i = find_last(m, pagebreaks.MARK, m.length())
+    while i >= 0:
+        count -= 1
+        m.replaceCharactersInRange_withString_(NSMakeRange(i, size), BREAK)
+        at = i
+        if kind != "odt" and i + 1 < m.length() and char_at(m, i + 1) == "\n":
+            # Word starts the new page with the next paragraph, not with the
+            # end of this one, so the break moves in front of that paragraph
+            if i > 0 and char_at(m, i - 1) not in "\n" + BREAK:
+                m.replaceCharactersInRange_withString_(NSMakeRange(i, 2), "\n" + BREAK)
+                at = i + 1
+            else:
+                m.deleteCharactersInRange_(NSMakeRange(i + 1, 1))
+        if at + 1 < m.length() and char_at(m, at + 1) != "\n":
+            m.setAttributes_range_(attrs_at(m, at + 1), NSMakeRange(at, 1))
+        i = find_last(m, pagebreaks.MARK, i) if i else -1
+    if count:
+        raise ValueError("%d page breaks went missing" % count)
+    return m
+
+
 def load_attributed(data=None, path=None, doctype=None):
+    try:
+        found = load_with_breaks(data, path, doctype)
+        if found is not None:
+            return found
+    except Exception as e:  # open it the usual way instead
+        print("Page breaks not read:", repr(e))
     opts = {}
     if doctype:
         opts[DOC_TYPE_OPTION] = doctype
@@ -896,6 +1338,8 @@ def build_menus(app, delegate):
     item(m, "Paste and Match Style", "pasteAsPlainText:", "v", CMD | SHIFT | OPT)
     item(m, "Select All", "selectAll:", "a")
     m.addItem_(NSMenuItem.separatorItem())
+    item(m, "Insert Page Break", "insertPageBreak:", "\r")
+    m.addItem_(NSMenuItem.separatorItem())
     item(m, "Find\u2026", "performTextFinderAction:", "f", tag=1)
     item(m, "Find and Replace\u2026", "performTextFinderAction:", "f",
          CMD | OPT, tag=12)
@@ -903,6 +1347,13 @@ def build_menus(app, delegate):
     item(m, "Find Previous", "performTextFinderAction:", "g", CMD | SHIFT, tag=3)
     m.addItem_(NSMenuItem.separatorItem())
     item(m, "Check Spelling", "showGuessPanel:", ":")
+    ai = NSMenu.alloc().initWithTitle_("AI Proofreader")
+    item(m, "AI Proofreader", None).setSubmenu_(ai)
+    item(ai, "Check Sentences as I Type", "toggleAIProof:")
+    item(ai, "Proofread Whole Document", "proofreadDocument:", "p", CMD | OPT)
+    item(ai, "Next Suggestion", "nextAISuggestion:", "'", CMD | OPT)
+    ai.addItem_(NSMenuItem.separatorItem())
+    item(ai, "Set Up Free AI Key\u2026", "setUpAIKey:")
 
     m = submenu(bar, "Format")
     item(m, "Normal Text", "applyStyle:", "0", CMD | OPT, tag=0)
