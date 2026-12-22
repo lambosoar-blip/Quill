@@ -29,6 +29,12 @@ except Exception as e:  # never let it stop Quill from opening
     print("Word count unavailable:", repr(e))
     wordcount = None
 
+try:
+    import pagebreaks  # page breaks in Word, RTF and OpenDocument files
+except Exception as e:  # never let it stop Quill from opening
+    print("Page breaks in files unavailable:", repr(e))
+    pagebreaks = None
+
 APP_NAME = "Quill"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -58,6 +64,8 @@ SAVE_FORMATS = [
     ("Plain Text (.txt)", "txt", TYPE_TXT),
     ("OpenDocument (.odt)", "odt", TYPE_ODT),
 ]
+BREAK = "\f"  # what a page break is inside a document
+BREAK_KINDS = {TYPE_DOCX: "docx", TYPE_RTF: "rtf", TYPE_ODT: "odt"}
 EXT_TO_TYPE = {"docx": TYPE_DOCX, "doc": TYPE_DOC, "rtf": TYPE_RTF,
                "txt": TYPE_TXT, "md": TYPE_TXT, "odt": TYPE_ODT}
 OPEN_TYPES = ["docx", "doc", "rtf", "txt", "md", "odt", "html", "htm"]
@@ -159,6 +167,48 @@ class PageDeskView(NSView):
         for i in range(self.count):
             AppKit.NSRectFill(page_rect(self, i))
         AppKit.NSGraphicsContext.restoreGraphicsState()
+
+
+class PrintPagesView(NSView):
+    """The pages of a document with page breaks, one under the other, each
+    exactly as tall as the printed page, so the printer starts a new sheet
+    where Quill does."""
+
+    def isFlipped(self):
+        return True
+
+    def drawRect_(self, rect):
+        lm, h = self.pageLayout, self.pageH
+        for i, tc in enumerate(lm.textContainers()):
+            top = i * h
+            if top + h <= rect.origin.y or top >= rect.origin.y + rect.size.height:
+                continue
+            g = lm.glyphRangeForTextContainer_(tc)
+            if g.length:
+                lm.drawBackgroundForGlyphRange_atPoint_(g, (0, top))
+                lm.drawGlyphsForGlyphRange_atPoint_(g, (0, top))
+
+
+def print_pages(text, w, h):
+    """A view with text laid out on w x h pages, or None if it won't fit."""
+    st = AppKit.NSTextStorage.alloc().init()
+    lm = AppKit.NSLayoutManager.alloc().init()
+    st.addLayoutManager_(lm)
+    st.setAttributedString_(text)
+    total = lm.numberOfGlyphs()
+    pages = 0
+    while True:
+        tc = AppKit.NSTextContainer.alloc().initWithContainerSize_((w, h))
+        lm.addTextContainer_(tc)
+        pages += 1
+        g = lm.glyphRangeForTextContainer_(tc)
+        if g.location + g.length >= total:
+            break
+        if g.length == 0 or pages >= 5000:
+            return None  # a picture taller than the page, for instance
+    view = PrintPagesView.alloc().initWithFrame_(((0, 0), (w, h * pages)))
+    view.pageStorage, view.pageLayout, view.pageH = st, lm, h
+    return view
 
 
 class QuillTextView(NSTextView):
@@ -428,6 +478,10 @@ class DocController(NSObject):
         tv.setDelegate_(self)
 
     def buildTextViews(self):
+        if self.pageFormat == NO_PAGES and self.hasBreaks():
+            # On one endless sheet there is no next page for the text after a
+            # break to go to, and it could vanish from view.
+            self.pageFormat = PAGE_SIZES[0][0]
         selection = self.textViews[0].selectedRange() if self.textViews else None
         hadFocus = any(self.window.firstResponder() == t for t in self.textViews)
         if self.layoutManager is not None:
@@ -541,10 +595,13 @@ class DocController(NSObject):
         if self.desk is None or lm is None:
             return
         total = lm.numberOfGlyphs()
+        # a break at the very end still gets its new page, ready to type on
+        n = self.storage.length()
+        open_end = n > 0 and char_at(self.storage, n - 1) == BREAK
         for _ in range(2000):  # safety limit
             last = lm.textContainers()[-1]
             r = lm.glyphRangeForTextContainer_(last)
-            if r.location + r.length >= total:
+            if r.location + r.length >= total and not (open_end and r.length):
                 break
             if r.length == 0 and len(self.textViews) > 1:
                 break  # something too big to fit on a page; don't loop
@@ -553,7 +610,8 @@ class DocController(NSObject):
             containers = lm.textContainers()
             r = lm.glyphRangeForTextContainer_(containers[-1])
             prev = lm.glyphRangeForTextContainer_(containers[-2])
-            if r.length == 0 and prev.location + prev.length >= total:
+            if r.length == 0 and prev.location + prev.length >= total \
+                    and not (open_end and prev.length):
                 self.removeLastPage()
             else:
                 break
@@ -612,10 +670,82 @@ class DocController(NSObject):
         tv.setTypingAttributes_(typing)
         self.window.makeFirstResponder_(tv)
 
+    # ---- page breaks
+    def hasBreaks(self):
+        return BREAK in self.storage.string()
+
+    def insertPageBreak_(self, sender):
+        try:
+            self.putPageBreak()
+        except Exception as e:
+            print("Page break problem:", repr(e))
+            AppKit.NSBeep()
+
+    def putPageBreak(self):
+        if self.desk is None:  # No Page View: switch this document to pages
+            self.pageFormat = PAGE_SIZES[0][0]
+            self.buildTextViews()
+        tv = self.currentTextView()
+        st = self.storage
+        sel = tv.selectedRange()
+        loc, length = sel.location, sel.length
+        # The break always starts a paragraph of its own, so making the next
+        # line a heading doesn't touch the last paragraph of the old page.
+        fresh = loc == 0 or char_at(st, loc - 1) in "\n\r\u2029" + BREAK
+        if not fresh and not length and loc < st.length() and char_at(st, loc) == "\n":
+            loc += 1  # at the end of a paragraph: break before the next one
+            fresh = True
+        text = BREAK if fresh else "\n" + BREAK
+        after = loc + length
+        if after < st.length() and char_at(st, after) != "\n":
+            attrs = attrs_at(st, after)
+        else:
+            attrs = dict(tv.typingAttributes())
+        rng = NSMakeRange(loc, length)
+        if not tv.shouldChangeTextInRange_replacementString_(rng, text):
+            return
+        st.beginEditing()
+        st.replaceCharactersInRange_withAttributedString_(
+            rng, Foundation.NSAttributedString.alloc().initWithString_attributes_(text, attrs))
+        st.endEditing()
+        tv.didChangeText()
+        self.adjustPages_(None)
+        self.showTopOfPageAt_(loc + len(text))
+        self.currentTextView().setTypingAttributes_(attrs)
+
+    def showTopOfPageAt_(self, loc):
+        """Put the cursor at loc, the first place on a page, and show it."""
+        tv = self.textViews[-1]
+        if loc < self.storage.length():
+            lm = self.layoutManager
+            g = lm.glyphRangeForCharacterRange_actualCharacterRange_(NSMakeRange(loc, 1), None)
+            g = g[0] if isinstance(g, tuple) else g
+            tc = lm.textContainerForGlyphAtIndex_effectiveRange_(g.location, None)
+            tc = tc[0] if isinstance(tc, tuple) else tc
+            for t in self.textViews:
+                if t.textContainer() == tc:
+                    tv = t
+        self.window.makeFirstResponder_(tv)
+        tv.setSelectedRange_(NSMakeRange(loc, 0))
+        tv.scrollRectToVisible_(((0, 0), (10, 40)))
+
+    def showPages_(self, ignored):
+        """A page break was pasted into No Page View: switch to pages."""
+        try:
+            if self.desk is None and self.hasBreaks():
+                self.buildTextViews()
+        except Exception as e:
+            print("Page break problem:", repr(e))
+
     # ---- page format menu
     def setPageFormat_(self, sender):
         fmt = sender.representedObject()
         if fmt == self.pageFormat:
+            return
+        if fmt == NO_PAGES and self.hasBreaks():
+            alert("This document has page breaks",
+                  "Page breaks need pages to show on, so this document stays "
+                  "in page view. Delete its page breaks to use No Page View.")
             return
         self.pageFormat = fmt
         AppKit.NSUserDefaults.standardUserDefaults().setObject_forKey_(fmt, "pageFormat")
@@ -701,12 +831,19 @@ class DocController(NSObject):
             getattr(info, "set%sMargin_" % side)(PAGE_MARGIN)
         info.setHorizontalPagination_(1)  # fit to width
         info.setVerticallyCentered_(False)
-        tv = NSTextView.alloc().initWithFrame_(((0, 0), (w - 2 * PAGE_MARGIN, 100)))
-        tv.textStorage().setAttributedString_(self.storage)
-        tv.setHorizontallyResizable_(False)
-        tv.setVerticallyResizable_(True)
-        tv.layoutManager().ensureLayoutForTextContainer_(tv.textContainer())
-        tv.sizeToFit()
+        if self.hasBreaks():
+            tv = print_pages(self.storage, w - 2 * PAGE_MARGIN, h - 2 * PAGE_MARGIN)
+            if tv is None:
+                alert("Couldn't print this document",
+                      "Something in it, such as a picture, is too big for one page.")
+                return
+        else:
+            tv = NSTextView.alloc().initWithFrame_(((0, 0), (w - 2 * PAGE_MARGIN, 100)))
+            tv.textStorage().setAttributedString_(self.storage)
+            tv.setHorizontallyResizable_(False)
+            tv.setVerticallyResizable_(True)
+            tv.layoutManager().ensureLayoutForTextContainer_(tv.textContainer())
+            tv.sizeToFit()
         op = AppKit.NSPrintOperation.printOperationWithView_printInfo_(tv, info)
         op.runOperation()
 
@@ -742,6 +879,8 @@ class DocController(NSObject):
 
     def setContent_(self, attributed):
         self.storage.setAttributedString_(attributed)
+        if self.desk is None and self.hasBreaks():
+            self.buildTextViews()
         if self.desk is not None:
             self.adjustPages_(None)
         if self.proof is not None:
@@ -765,6 +904,8 @@ class DocController(NSObject):
         if self.proof is not None:
             self.proof.textChanged()
         self.wordsChanged()
+        if self.desk is None and self.hasBreaks():
+            self.performSelector_withObject_afterDelay_("showPages:", None, 0.0)
 
     def textViewDidChangeSelection_(self, note):
         if self.proof is not None:
@@ -820,14 +961,25 @@ class DocController(NSObject):
             doctype = TYPE_DOCX
             path = os.path.splitext(path)[0] + ".docx"
         storage = self.storage
-        result = storage.dataFromRange_documentAttributes_error_(
-            NSMakeRange(0, storage.length()), {DOC_TYPE_KEY: doctype}, None)
-        data = result[0] if isinstance(result, tuple) else result
+        data, breaks_kept = None, True
+        if doctype in BREAK_KINDS and self.hasBreaks():
+            try:
+                data = data_with_breaks(storage, doctype)
+            except Exception as e:
+                print("Page breaks not saved:", repr(e))
+                breaks_kept = False  # save the usual way, and say so below
+        if data is None:
+            data = file_data(storage, doctype)
         if data is None or not data.writeToFile_atomically_(path, True):
             alert("Couldn't save", "Quill wasn't able to save to\n" + path)
             return False
         self.setPath_(path)
         self.markEdited_(False)
+        if not breaks_kept:
+            alert("Saved, but check the page breaks",
+                  "All your text is saved. Quill couldn't be sure that the page "
+                  "breaks were saved in this file, so look for them when you "
+                  "open it again.")
         return True
 
     # ---- closing
@@ -859,7 +1011,112 @@ class DocController(NSObject):
 
 # ---------------------------------------------------------------- loading
 
+def char_at(text, i):
+    """One character of an attributed string, without copying all of it."""
+    return "%s" % text.attributedSubstringFromRange_(NSMakeRange(i, 1)).string()
+
+
+def attrs_at(text, i):
+    a = text.attributesAtIndex_effectiveRange_(i, None)
+    a = dict(a[0] if isinstance(a, tuple) else a)
+    a.pop(AppKit.NSAttachmentAttributeName, None)  # a break isn't a picture
+    return a
+
+
+def file_data(text, doctype):
+    res = text.dataFromRange_documentAttributes_error_(
+        NSMakeRange(0, text.length()), {DOC_TYPE_KEY: doctype}, None)
+    return res[0] if isinstance(res, tuple) else res
+
+
+def raw_bytes(data):
+    b = data.bytes()  # a buffer or a memoryview, depending on the Python
+    return b.tobytes() if hasattr(b, "tobytes") else bytes(b)
+
+
+def find_last(text, what, end):
+    """Where `what` last appears before end, or -1."""
+    r = text.string().rangeOfString_options_range_(what, 4 | 2, NSMakeRange(0, end))
+    return r.location if r.length else -1  # 4: from the back, 2: exact letters
+
+
+def data_with_breaks(storage, doctype):
+    """The file's contents with real page breaks in it. Raises when it can't
+    be sure of that; the document on screen is never touched."""
+    if pagebreaks is None:
+        raise RuntimeError("no pagebreaks module")
+    kind = BREAK_KINDS[doctype]
+    if pagebreaks.MARK in storage.string():
+        raise ValueError("the text holds the marker")
+    m = AppKit.NSMutableAttributedString.alloc().initWithAttributedString_(storage)
+    count, i = 0, find_last(m, BREAK, m.length())
+    while i >= 0:
+        new = pagebreaks.MARK
+        if kind == "odt":
+            # there a break belongs to a paragraph, and never to the first one
+            if i == 0 or char_at(m, i - 1) != "\n":
+                new = "\n" + new
+        elif i + 1 < m.length() and char_at(m, i + 1) == "\n":
+            new += "\n"  # Word hides an empty line that only holds a break
+        m.replaceCharactersInRange_withString_(NSMakeRange(i, 1), new)
+        count += 1
+        i = find_last(m, BREAK, i) if i else -1
+    data = file_data(m, doctype)
+    raw = pagebreaks.finish(kind, raw_bytes(data), count)
+    return NSData.dataWithBytes_length_(raw, len(raw))
+
+
+def load_with_breaks(data, path, doctype):
+    """The document with its page breaks, or None if it has none."""
+    if pagebreaks is None:
+        return None
+    if path is not None:
+        doctype = EXT_TO_TYPE.get(os.path.splitext(path)[1].lower().lstrip("."))
+    kind = BREAK_KINDS.get(doctype)
+    if kind is None:
+        return None
+    if path is not None:
+        with open(path, "rb") as f:
+            raw = f.read()
+    else:
+        raw = raw_bytes(data)
+    marked = pagebreaks.mark(kind, raw)
+    if marked is None:
+        return None
+    raw, count = marked
+    res = AppKit.NSAttributedString.alloc().initWithData_options_documentAttributes_error_(
+        NSData.dataWithBytes_length_(raw, len(raw)), {DOC_TYPE_OPTION: doctype}, None, None)
+    res = res[0] if isinstance(res, tuple) else res
+    m = AppKit.NSMutableAttributedString.alloc().initWithAttributedString_(res)
+    size = len(pagebreaks.MARK)
+    i = find_last(m, pagebreaks.MARK, m.length())
+    while i >= 0:
+        count -= 1
+        m.replaceCharactersInRange_withString_(NSMakeRange(i, size), BREAK)
+        at = i
+        if kind != "odt" and i + 1 < m.length() and char_at(m, i + 1) == "\n":
+            # Word starts the new page with the next paragraph, not with the
+            # end of this one, so the break moves in front of that paragraph
+            if i > 0 and char_at(m, i - 1) not in "\n" + BREAK:
+                m.replaceCharactersInRange_withString_(NSMakeRange(i, 2), "\n" + BREAK)
+                at = i + 1
+            else:
+                m.deleteCharactersInRange_(NSMakeRange(i + 1, 1))
+        if at + 1 < m.length() and char_at(m, at + 1) != "\n":
+            m.setAttributes_range_(attrs_at(m, at + 1), NSMakeRange(at, 1))
+        i = find_last(m, pagebreaks.MARK, i) if i else -1
+    if count:
+        raise ValueError("%d page breaks went missing" % count)
+    return m
+
+
 def load_attributed(data=None, path=None, doctype=None):
+    try:
+        found = load_with_breaks(data, path, doctype)
+        if found is not None:
+            return found
+    except Exception as e:  # open it the usual way instead
+        print("Page breaks not read:", repr(e))
     opts = {}
     if doctype:
         opts[DOC_TYPE_OPTION] = doctype
@@ -1080,6 +1337,8 @@ def build_menus(app, delegate):
     item(m, "Paste", "paste:", "v")
     item(m, "Paste and Match Style", "pasteAsPlainText:", "v", CMD | SHIFT | OPT)
     item(m, "Select All", "selectAll:", "a")
+    m.addItem_(NSMenuItem.separatorItem())
+    item(m, "Insert Page Break", "insertPageBreak:", "\r")
     m.addItem_(NSMenuItem.separatorItem())
     item(m, "Find\u2026", "performTextFinderAction:", "f", tag=1)
     item(m, "Find and Replace\u2026", "performTextFinderAction:", "f",

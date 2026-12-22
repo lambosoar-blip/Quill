@@ -61,7 +61,7 @@ SCHEMA = {
 
 ABBREV = set("mr mrs ms dr st jr sr prof mt vs etc e.g i.e no fig ch vol".split())
 END = re.compile("[.!?\u2026]+[\"'\u201d\u2019)\\]]*(?=\\s|$)")
-PARA = re.compile("[^\n\r\u2028\u2029]+")
+PARA = re.compile("[^\n\r\f\u2028\u2029]+")
 
 
 _last = [None, None]  # (text, result) of the most recent call
