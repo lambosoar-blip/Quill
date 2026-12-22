@@ -1,0 +1,31 @@
+{
+  "name": "quill-windows",
+  "productName": "Quill",
+  "version": "1.0.0",
+  "description": "Quill, a simple word processor with a proofreader built in, for Windows 10 and 11",
+  "main": "devshell/main.js",
+  "author": "Quill",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "bundle": "node scripts/bundle.mjs",
+    "start": "npm run bundle && electron .",
+    "test": "npm run bundle && playwright test",
+    "tauri": "tauri",
+    "build": "npm run bundle && tauri build"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "onnxruntime-web": "1.31.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@tauri-apps/cli": "^2.13.1",
+    "electron": "^45.8.2",
+    "esbuild": "^0.28.2",
+    "jszip": "^3.10.2",
+    "marked": "^18.4.2",
+    "onnxruntime-node": "1.31.1"
+  }
+}

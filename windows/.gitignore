@@ -1,0 +1,12 @@
+node_modules/
+dist/
+app/renderer.js
+test-results/
+playwright-report/
+app/bridge.js
+app/gector-worker.js
+app/ort/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/resources/gector/*
+!src-tauri/resources/gector/README.txt
