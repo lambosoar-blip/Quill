@@ -52,7 +52,7 @@
   if (window !== window.top) return;
 
   // Styles are set directly on the elements, because many sites block style sheets added by others.
-  var host, bar, picked = null, held = false, open = false, timer;
+  var host, bar, picked = null, held = false, open = false, timer, spot;
   function make(tag, css, text) { var e = document.createElement(tag); e.style.cssText = css; if (text) e.textContent = text; return e; }
   var FONT = 'font:600 16px/1.2 -apple-system,system-ui,sans-serif;';
   function button(text, main, act) {
@@ -84,6 +84,7 @@
   function later(ms) { clearTimeout(timer); timer = setTimeout(hide, ms); }
 
   function place(r) {
+    spot = r;
     // Below the selection, clear of the iPhone's own handles and menu; above it when there is no room.
     var v = window.visualViewport, w = v ? v.width : innerWidth, h = v ? v.height : innerHeight, b = bar.getBoundingClientRect();
     var top = r.bottom + 26;
@@ -109,6 +110,7 @@
     var s = getSelection(); if (s) s.removeAllRanges();
     if (picked !== c) return;
     show([note('Saved'), button('Say why', true, function () { why(c); }), button('Open', false, openPantry)]);
+    if (spot) place(spot);
     later(5000);
   }
   function why(c) {
