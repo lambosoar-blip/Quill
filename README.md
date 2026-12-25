@@ -29,3 +29,7 @@ Note: the launcher (`mac/Quill.app/Contents/MacOS/Quill`) runs `/usr/bin/python`
 ## Windows version
 
 Quill for Windows 10 and 11 lives in [`windows/`](windows/). It has the same features as the Mac version, with a proofreader (Grammarly's GECToR) that runs on the computer, and optional smoother-sentence ideas from Gemini. GitHub builds and tests it on Windows; see [`windows/README.md`](windows/README.md) for where to download the installer.
+
+## Idea bubble
+
+[`pantry/idea-bubble.user.js`](pantry/idea-bubble.user.js) is a separate small add-on for Safari, run by the free [Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887) app. Select text on any page and a bubble offers to save it, with the page's title and address, to a private clippings page. It sends nothing anywhere: clippings wait on the device until that page is opened.
