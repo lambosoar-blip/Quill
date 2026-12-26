@@ -64,7 +64,7 @@ function uuid() { return crypto.randomUUID(); }
 // Small notes that survive a reload. Names start with "elena." because Quill, Hush and Lab share this site.
 const flags = {
   get(store, name) { try { return store.getItem(name); } catch { return null; } },
-  set(store, name) { try { store.setItem(name, '1'); return true; } catch { return false; } },
+  set(store, name, value = '1') { try { store.setItem(name, value); return true; } catch { return false; } },
   remove(store, name) { try { store.removeItem(name); } catch {} }
 };
 function setStatus(text, kind = 'ready') {
@@ -128,12 +128,35 @@ async function wakeSavedModel(key) {
   flags.remove(localStorage, 'elena.starting');
   const retry = flags.get(sessionStorage, 'elena.retry');
   flags.remove(sessionStorage, 'elena.retry');
-  if (!MODELS[key] || unfinished) return;
+  const chosen = flags.get(sessionStorage, 'elena.open');
+  flags.remove(sessionStorage, 'elena.open');
+  if (unfinished) { explainCrash(unfinished); return; }
+  if (localReady && MODELS[chosen] && !MODELS[chosen].online) { await loadModel(chosen); return; }
+  if (!MODELS[key]) return;
   if (MODELS[key].online) { if (geminiKey) await loadModel(key, true); return; }
   if (!localReady) return;
   if (!(await hasModelInCache(selectedModelId(key), MODEL_STORE).catch(() => false))) return;
   await loadModel(key);
   if (engine && retry && messages.at(-1)?.role === 'user') await answer();
+}
+
+// Safari closes a page that asks too much of the phone, without a word. The note left behind says who was running.
+let running = '';
+function watch(key) {
+  running = key;
+  if (key) flags.set(localStorage, 'elena.starting', key); else flags.remove(localStorage, 'elena.starting');
+}
+// Leaving the app is not a crash: iOS may close it in the background at any time.
+document.addEventListener('visibilitychange', () => {
+  if (!running) return;
+  if (document.hidden) flags.remove(localStorage, 'elena.starting'); else flags.set(localStorage, 'elena.starting', running);
+});
+function explainCrash(key) {
+  const model = MODELS[key];
+  if (!model || model.online) return;
+  if (geminiKey) currentModel = 'gemini';
+  pickSetup(currentModel);
+  $('model-status').textContent = `Safari closed Elena while ${model.name} was running. This iPhone was probably short of memory. Close Hush and other apps and try again${geminiKey ? ', or go on with Gemini' : ', or choose Gemini'}.`;
 }
 
 function pickSetup(key) {
@@ -189,7 +212,9 @@ async function loadModel(key, alreadyTrusted = false) {
   $('model-status').textContent = `Preparing ${model.name}…`;
   $('progress-bar').style.width = '0%';
   setStatus(`Preparing ${model.name}`, 'busy');
-  flags.set(localStorage, 'elena.starting');
+  if (!model.online) watch(key);
+  // Her moving face and a model on the phone would share one graphics chip, so she starts without it.
+  stopFace();
   try {
     const cached = !model.online && await hasModelInCache(modelId, MODEL_STORE).catch(() => false);
     engine = model.online ? await startGemini(alreadyTrusted) : await CreateMLCEngine(modelId, {
@@ -218,7 +243,7 @@ async function loadModel(key, alreadyTrusted = false) {
     $('load-model').textContent = 'Try again';
     setStatus('Model unavailable', 'error');
   } finally {
-    flags.remove(localStorage, 'elena.starting');
+    watch('');
     busy = false;
   }
 }
@@ -234,7 +259,7 @@ async function startFace() {
   if (!faceWanted || face || faceLoading) return;
   faceLoading = true;
   try {
-    const shown = await showFace($('stage'));
+    const shown = await showFace($('stage'), { moving: !!MODELS[currentModel].online });
     if (!faceWanted) { shown.remove(); return; }
     face = shown;
     $('app').classList.add('has-face');
@@ -358,6 +383,7 @@ async function answer() {
   busy = true;
   setGenerating(true);
   face?.think();
+  if (!MODELS[currentModel].online) watch(currentModel);
   let assistant = { id: uuid(), role: 'assistant', content: '', createdAt: Date.now() };
   try {
     // Reset model-side chat state and reconstruct from our own persisted transcript.
@@ -407,6 +433,7 @@ async function answer() {
     await db.put('messages', failed);
     renderMessages();
   } finally {
+    watch('');
     face?.hush();
     activeAssistantNode = null;
     setGenerating(false);
@@ -500,6 +527,8 @@ $('switch-model').addEventListener('click', async () => {
   $('switch-model').disabled = true;
   try {
     if (engine) { await engine.unload(); engine = null; }
+    // A model on the phone needs nearly all the room Safari gives a page, so give it a fresh one.
+    if (!MODELS[next].online && flags.set(sessionStorage, 'elena.open', next)) { stopFace(); location.reload(); return; }
     closePanels();
     $('app').classList.add('hidden');
     $('setup').classList.remove('hidden');

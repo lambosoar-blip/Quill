@@ -18,6 +18,7 @@
 .has-face{position:relative;--face:clamp(200px,40dvh,430px)}
 .has-face .stage{display:block;position:absolute;inset:0 0 auto;max-width:calc((70px + var(--face)) * 1.3);margin:0 auto;height:calc(env(safe-area-inset-top) + 70px + var(--face));overflow:hidden;pointer-events:none;-webkit-mask-image:linear-gradient(#000 68%,transparent);mask-image:linear-gradient(#000 68%,transparent)}
 .face-still,.face-live{position:absolute;inset:0;width:100%;height:100%;display:block}.face-still{object-fit:cover;object-position:50% 20%}.face-live[hidden]{display:none}
+@media(prefers-reduced-motion:no-preference){.face-still.breathing{transform-origin:50% 80%;animation:breathe 5.5s ease-in-out infinite alternate}}@keyframes breathe{to{transform:scale(1.012) translateY(-.25%)}}
 .has-face .topbar,.has-face .conversation,.has-face .composer,.has-face .footnote{position:relative}
 .has-face .topbar{background:linear-gradient(#171719cc,#17171900);border-bottom-color:transparent;text-shadow:0 1px 6px #000a}
 .has-face .topbar .status,.has-face .topbar .icon-button{color:#d6cec4}
