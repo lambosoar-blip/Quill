@@ -3,22 +3,23 @@ import { openDB } from './storage.js';
 import { showFace } from './face.js';
 import { createGemini } from './gemini.js';
 
-// The library in vendor/ is the copy Hush uses. Read long prompts in small bites, so the
-// iPhone's graphics chip never works on one piece for too long.
+// The library in vendor/ is the copy Hush uses, plus one change (see README). Read long prompts in small
+// bites with a rest after each, so the iPhone's graphics chip never works for too long at a stretch.
 globalThis.__hushPrefillChunk = 128;
+globalThis.__elenaRestBetweenChunks = true;
 
 const MODELS = {
   willow: {
     name: 'Willow',
     f16: 'Llama-3.2-1B-Instruct-q4f16_1-MLC',
     f32: 'Llama-3.2-1B-Instruct-q4f32_1-MLC',
-    context: 4096
+    context: 3072
   },
   juniper: {
     name: 'Juniper',
     f16: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC',
     f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC',
-    context: 4096
+    context: 3072
   },
   // Runs at Google with the user's own key. Everything else runs on the phone.
   gemini: { name: 'Gemini', online: true }
@@ -95,6 +96,7 @@ async function init() {
     renderMemories();
     faceWanted = (await db.get('settings', 'face'))?.value !== false;
     labelFace();
+    showTrouble();
 
     geminiKey = (await db.get('settings', 'geminiKey'))?.value || '';
     labelKey();
@@ -142,21 +144,31 @@ async function wakeSavedModel(key) {
 
 // Safari closes a page that asks too much of the phone, without a word. The note left behind says who was running.
 let running = '';
-function watch(key) {
-  running = key;
-  if (key) flags.set(localStorage, 'elena.starting', key); else flags.remove(localStorage, 'elena.starting');
+function watch(key, step = 'getting ready') {
+  running = key && `${key}|${step}`;
+  if (key) flags.set(localStorage, 'elena.starting', running); else flags.remove(localStorage, 'elena.starting');
+}
+// Kept for Settings, so that a problem can be described exactly. It holds no part of the conversation.
+function noteTrouble(text) { flags.set(localStorage, 'elena.trouble', `${new Date().toLocaleString()}: ${text}`.slice(0, 400)); showTrouble(); }
+function showTrouble() {
+  const text = flags.get(localStorage, 'elena.trouble');
+  $('trouble').textContent = text ? `Last problem, ${text}` : '';
+  $('trouble').classList.toggle('hidden', !text);
 }
 // Leaving the app is not a crash: iOS may close it in the background at any time.
 document.addEventListener('visibilitychange', () => {
   if (!running) return;
   if (document.hidden) flags.remove(localStorage, 'elena.starting'); else flags.set(localStorage, 'elena.starting', running);
 });
-function explainCrash(key) {
+function explainCrash(note) {
+  const [key, step = 'running'] = note.split('|');
   const model = MODELS[key];
   if (!model || model.online) return;
+  noteTrouble(`Safari closed the page while ${model.name} was ${step}`);
+  if (step !== 'getting ready') flags.set(localStorage, 'elena.light');
   if (geminiKey) currentModel = 'gemini';
   pickSetup(currentModel);
-  $('model-status').textContent = `Safari closed Elena while ${model.name} was running. This iPhone was probably short of memory. Close Hush and other apps and try again${geminiKey ? ', or go on with Gemini' : ', or choose Gemini'}.`;
+  $('model-status').textContent = `Safari closed Elena while ${model.name} was ${step}. This iPhone was probably short of memory. Close Hush and other apps and try again${geminiKey ? ', or go on with Gemini' : ', or choose Gemini'}.`;
 }
 
 function pickSetup(key) {
@@ -333,7 +345,10 @@ function setGenerating(value) {
   else setStatus(`${MODELS[currentModel].name} · ${where()}`);
 }
 
-function compactHistory(limit = MODELS[currentModel].online ? 40000 : 5200) {
+// A model on the phone rereads all of this before every answer, so it gets the last few messages,
+// and fewer still once an answer has been too much for this iPhone.
+function reading() { return MODELS[currentModel].online ? 40000 : flags.get(localStorage, 'elena.light') ? 1000 : 3000; }
+function compactHistory(limit = reading()) {
   const turns = MODELS[currentModel].online ? 80 : 12;
   // Keep a modest recent window for the 1B/1.5B models; the full transcript remains stored locally.
   const recent = messages.filter(message => !message.failed).slice(-turns).map(({ role, content }) => ({ role, content }));
@@ -383,7 +398,9 @@ async function answer() {
   busy = true;
   setGenerating(true);
   face?.think();
-  if (!MODELS[currentModel].online) watch(currentModel);
+  const onPhone = !MODELS[currentModel].online;
+  if (onPhone) watch(currentModel, 'reading your message');
+  $('app').classList.toggle('phone-busy', onPhone);
   let assistant = { id: uuid(), role: 'assistant', content: '', createdAt: Date.now() };
   try {
     // Reset model-side chat state and reconstruct from our own persisted transcript.
@@ -391,7 +408,7 @@ async function answer() {
     if (typeof engine.resetChat === 'function') await engine.resetChat();
     // Some languages take more of the model's reading space per letter; if it is too much, read less history.
     const stream = await startReply().catch(error => {
-      if (/exceed context window/i.test(String(error?.message))) return startReply(2000);
+      if (/exceed context window/i.test(String(error?.message))) return startReply(1000);
       throw error;
     });
     const node = document.createElement('div');
@@ -402,6 +419,7 @@ async function answer() {
     for await (const chunk of stream) {
       const piece = chunk.choices?.[0]?.delta?.content || '';
       if (!piece) continue;
+      if (!received && onPhone) watch(currentModel, 'answering');
       received = true;
       assistant.content += piece;
       node.textContent = assistant.content;
@@ -415,6 +433,11 @@ async function answer() {
   } catch (error) {
     console.error(error);
     if (activeAssistantNode) activeAssistantNode.remove();
+    if (onPhone) {
+      const lost = LOST.test(`${error?.name} ${error?.message || error}`);
+      if (lost || /memory|allocation/i.test(String(error?.message))) flags.set(localStorage, 'elena.light');
+      noteTrouble(`${MODELS[currentModel].name} stopped while ${running.split('|')[1]} (${error?.message || error})`);
+    }
     if (!MODELS[currentModel].online && LOST.test(`${error?.name} ${error?.message || error}`) && restartForReply()) return;
     const failed = {
       id: uuid(), role: 'assistant', failed: true,
@@ -434,6 +457,7 @@ async function answer() {
     renderMessages();
   } finally {
     watch('');
+    $('app').classList.remove('phone-busy');
     face?.hush();
     activeAssistantNode = null;
     setGenerating(false);
@@ -569,6 +593,7 @@ $('clear-all').addEventListener('click', async () => {
   if (!confirm('Permanently erase all conversations, memories and saved model preference from this browser?')) return;
   await Promise.all(['messages', 'memories', 'settings'].map(store => db.clear(store)));
   messages = []; memories = []; geminiKey = ''; labelKey();
+  flags.remove(localStorage, 'elena.trouble'); flags.remove(localStorage, 'elena.light'); showTrouble();
   renderMessages(); renderMemories(); closePanels();
   if (MODELS[currentModel].online) backToSetup();
   toast('Local data erased.');

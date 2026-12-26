@@ -12530,6 +12530,12 @@ class LLMChatPipeline {
                         if (this.filledKVCacheLength !== previousLength + chunkLens[i]) {
                             throw new Error("Internal Error: filledKVCacheLength does not match expected value.");
                         }
+                        // Elena: let the graphics chip finish each bite before it gets the next one.
+                        // Otherwise a long prompt is queued whole, which can be too much for an iPhone.
+                        if (globalThis.__elenaRestBetweenChunks && i < chunks.length - 1) {
+                            yield this.device.sync();
+                            yield new Promise((resolve) => setTimeout(resolve, 0));
+                        }
                         if (i === chunks.length - 1) {
                             logits = this.tvm.detachFromCurrentScope(chunkLogits);
                         }
