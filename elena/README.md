@@ -13,7 +13,7 @@ Elena is ironic, biting and intellectual, with a potential romantic register tha
 
 The app selects the f16 build when the WebGPU adapter advertises `shader-f16`; otherwise it selects f32, following the model-selection approach in Hush. The first model download needs an internet connection. Subsequent generation is local. The app does not silently fall back to a remote model.
 
-- **Gemini** — optional and online (`src/gemini.js`). The user pastes a key from aistudio.google.com/apikey. The key is kept only in this browser's database, sent only to Google in a header, and left out of backups. Messages, recent history and saved notes go to Google with each reply; on the free plan Google may use them and reviewers may read them. It tries the best Flash model first and moves to lighter ones when a free limit is reached. It also works in browsers without WebGPU.
+- **Gemini** — optional and online (`src/gemini.js`). The user pastes a key from aistudio.google.com/apikey. The key is kept only in this browser's database, sent only to Google in a header, and left out of backups. Messages, recent history and saved notes go to Google with each reply; on the free plan Google may use them and reviewers may read them. It asks the quickest model first (3.5 Flash-Lite) and moves on when one is busy or at its free limit; if nothing has been said after six seconds it asks one more model as well and uses whichever speaks first. It also works in browsers without WebGPU.
 
 ## Run
 
