@@ -25,7 +25,7 @@ Bump `VERSION` in `sw.js` when files change. Quill, Hush and Lab share this site
 
 ## Her face
 
-`src/face.js` animates one portrait: she breathes, blinks, glances about, looks away while thinking and moves her lips with the letters of the reply. It draws 30 times a second with WebGL from two pictures in `face/` (about 105 KB together), and stops when the page is hidden. If the pictures or WebGL fail, the still portrait or the original look stays. **Settings > Show her face** turns it off. With Reduce Motion on, the portrait stays still.
+`src/face.js` animates one portrait: she breathes, blinks, glances about, looks away while thinking and moves her lips with the letters of the reply. It draws 30 times a second with WebGL from two pictures in `face/` (about 105 KB together), and stops when the page is hidden. If the pictures or WebGL fail, the still portrait or the original look stays. **Settings > Show her face** turns it off. This is for Gemini only: a model on the phone needs the graphics chip and the memory for itself, so with Willow or Juniper the portrait only breathes, through CSS. With Reduce Motion on, the portrait stays still.
 
 She is an invented person: the pictures were generated with Canva's image tool for this app. `moves.webp` holds closed eyes and three mouth shapes, lined up with the 904 x 1200 portrait; their positions are in the drawing code.
 

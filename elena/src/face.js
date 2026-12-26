@@ -182,15 +182,17 @@ function picture(url) {
   });
 }
 
-/* Puts her on the page. If the graphics chip is busy or missing, the still portrait stays. */
-export async function showFace(stage, base = './face/') {
+/* Puts her on the page. If the graphics chip is busy or missing, the still portrait stays.
+   With moving: false she never touches the graphics chip; the style sheet lets the portrait breathe. */
+export async function showFace(stage, { moving = true, base = './face/' } = {}) {
   const still = await picture(`${base}portrait.webp`);
   still.className = 'face-still'; still.alt = '';
   stage.replaceChildren(still);
   const mood = new Mood();
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let stop = () => {};
-  if (!calm) {
+  if (!moving) still.classList.add('breathing');
+  else if (!calm) {
     try { stop = animate(stage, still, await picture(`${base}moves.webp`), mood); }
     catch (error) { console.warn('Her face stays still:', error); }
   }
