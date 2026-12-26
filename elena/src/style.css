@@ -11,7 +11,7 @@
 .memory-panel{width:min(93vw,490px)}.small{font-size:12px}.memory-form{display:flex;gap:8px;margin:20px 0}.memory-form input{min-width:0;flex:1;border:1px solid #48434a;border-radius:10px;background:#2a292e;color:var(--ink);padding:11px;font-size:12px;outline:none}.memory-form input:focus{border-color:var(--accent)}.memory-form .primary{width:auto}.memory-list{display:flex;flex-direction:column;gap:9px}.memory-item{display:flex;gap:10px;align-items:flex-start;background:#292a30;border-radius:12px;padding:12px;font-size:12px;line-height:1.6}.memory-item span{flex:1}.memory-item button{border:0;background:none;color:var(--danger);font-size:19px;cursor:pointer;padding:0 3px}.empty{color:var(--muted);font:13px var(--serif);padding:18px 0}.toast{position:fixed;bottom:calc(88px + env(safe-area-inset-bottom));left:50%;transform:translate(-50%,15px);background:#eee4d8;color:#28221d;padding:10px 15px;border-radius:30px;font-size:12px;opacity:0;pointer-events:none;transition:.2s;z-index:10;white-space:nowrap;max-width:90vw}.toast.show{opacity:1;transform:translate(-50%,0)}
 @media(min-width:700px){.conversation{padding-top:36px}.composer{margin-bottom:5px}.intro{margin-top:48px}}
 /* iPhone zooms the whole page in when a text box smaller than 16px is tapped. */
-@media(hover:none){.composer textarea,.memory-form input,.setting-block select{font-size:16px}}
+@media(hover:none){.key-input,.composer textarea,.memory-form input,.setting-block select{font-size:16px}}
 
 /* Her face fills the top of the chat and fades into it. Without it the page looks as before. */
 .stage{display:none}
@@ -25,3 +25,5 @@
 .has-face .portrait-wrap{display:none}.has-face .intro{margin:0 auto 20px}
 @media(min-width:600px){.has-face .stage{-webkit-mask-image:linear-gradient(#000 68%,transparent),linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);mask-image:linear-gradient(#000 68%,transparent),linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);-webkit-mask-composite:source-in;mask-composite:intersect}}
 @media(max-height:520px){.has-face .stage{display:none}.has-face .conversation{margin-top:0}}
+.gemini-box{border-top:1px solid #39363a;padding:13px 2px 2px}.gemini-box label{display:block;color:var(--accent);font-size:11px;letter-spacing:.6px;margin-bottom:8px}.gemini-box p{color:var(--muted);font-size:11px;line-height:1.6;margin:9px 0 0}.gemini-box a{color:var(--accent-hi)}
+.key-input{width:100%;border:1px solid #48434a;border-radius:10px;background:#2a292e;color:var(--ink);padding:11px;outline:none;-webkit-text-security:disc}.key-input:focus{border-color:var(--accent)}.model-option.off{opacity:.4}

@@ -1,6 +1,6 @@
 # Elena — local AI companion
 
-A static iPhone web app / PWA. Inference runs on the device through WebLLM + WebGPU. There is no server, account, API key, metered inference or cloud fallback.
+A static iPhone web app / PWA. She runs on the device through WebLLM + WebGPU, or, if the user chooses it, online through Google's Gemini with the user's own key. There is no server of ours, and she never changes from one to the other by herself.
 
 ## Character
 
@@ -12,6 +12,8 @@ Elena is ironic, biting and intellectual, with a potential romantic register tha
 - **Juniper** — `Qwen2.5-1.5B-Instruct-q4f16_1-MLC` / `q4f32` (optional; larger and reported as less consistent in Safari).
 
 The app selects the f16 build when the WebGPU adapter advertises `shader-f16`; otherwise it selects f32, following the model-selection approach in Hush. The first model download needs an internet connection. Subsequent generation is local. The app does not silently fall back to a remote model.
+
+- **Gemini** — optional and online (`src/gemini.js`). The user pastes a key from aistudio.google.com/apikey. The key is kept only in this browser's database, sent only to Google in a header, and left out of backups. Messages, recent history and saved notes go to Google with each reply; on the free plan Google may use them and reviewers may read them. It tries the best Flash model first and moves to lighter ones when a free limit is reached. It also works in browsers without WebGPU.
 
 ## Run
 

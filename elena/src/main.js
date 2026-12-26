@@ -1,6 +1,7 @@
 import { CreateMLCEngine, hasModelInCache, prebuiltAppConfig } from '../vendor/web-llm.js';
 import { openDB } from './storage.js';
 import { showFace } from './face.js';
+import { createGemini } from './gemini.js';
 
 // The library in vendor/ is the copy Hush uses. Read long prompts in small bites, so the
 // iPhone's graphics chip never works on one piece for too long.
@@ -18,7 +19,9 @@ const MODELS = {
     f16: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC',
     f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC',
     context: 4096
-  }
+  },
+  // Runs at Google with the user's own key. Everything else runs on the phone.
+  gemini: { name: 'Gemini', online: true }
 };
 
 const CAN_OPFS = !!(navigator.storage && navigator.storage.getDirectory && window.FileSystemFileHandle && 'createWritable' in FileSystemFileHandle.prototype);
@@ -52,6 +55,10 @@ let memories = [];
 let busy = false;
 let activeAssistantNode = null;
 let face = null;
+let localReady = false;
+let geminiKey = '';
+const LOCAL_PRINT = $('setup-print').textContent;
+const LOCAL_FOOTNOTE = $('footnote').textContent;
 
 function uuid() { return crypto.randomUUID(); }
 // Small notes that survive a reload. Names start with "elena." because Quill, Hush and Lab share this site.
@@ -89,23 +96,23 @@ async function init() {
     faceWanted = (await db.get('settings', 'face'))?.value !== false;
     labelFace();
 
-    if (!navigator.gpu) {
-      $('unsupported').classList.remove('hidden');
-      return;
-    }
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-    if (!adapter) {
-      $('unsupported').classList.remove('hidden');
-      return;
-    }
-    adapterF16 = !!adapter.features?.has('shader-f16');
+    geminiKey = (await db.get('settings', 'geminiKey'))?.value || '';
+    labelKey();
+    const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null);
+    localReady = !!adapter;
+    adapterF16 = !!adapter?.features?.has('shader-f16');
+    // Without the graphics chip only Gemini can answer.
+    if (!localReady) currentModel = 'gemini';
+    for (const option of $('model-select').options) option.disabled = !localReady && !MODELS[option.value].online;
+    $('model-select').value = currentModel;
     $('setup').classList.remove('hidden');
-    $('model-status').textContent = `WebGPU detected. ${adapterF16 ? 'Using the f16 model build.' : 'Using the f32 model build.'} Choose a model and prepare her.`;
     $('load-model').disabled = false;
     document.querySelectorAll('input[name="setup-model"]').forEach(radio => {
-      radio.checked = radio.value === currentModel;
-      radio.addEventListener('change', () => { currentModel = radio.value; });
+      radio.disabled = !localReady && !MODELS[radio.value].online;
+      radio.closest('.model-option').classList.toggle('off', radio.disabled);
+      radio.addEventListener('change', () => { if (busy) return; currentModel = radio.value; describeSetup(); });
     });
+    pickSetup(currentModel);
     $('load-model').addEventListener('click', () => loadModel(currentModel));
     await wakeSavedModel(saved?.value);
   } catch (error) {
@@ -122,26 +129,70 @@ async function wakeSavedModel(key) {
   const retry = flags.get(sessionStorage, 'elena.retry');
   flags.remove(sessionStorage, 'elena.retry');
   if (!MODELS[key] || unfinished) return;
+  if (MODELS[key].online) { if (geminiKey) await loadModel(key, true); return; }
+  if (!localReady) return;
   if (!(await hasModelInCache(selectedModelId(key), MODEL_STORE).catch(() => false))) return;
   await loadModel(key);
   if (engine && retry && messages.at(-1)?.role === 'user') await answer();
 }
 
-async function loadModel(key) {
+function pickSetup(key) {
+  document.querySelectorAll('input[name="setup-model"]').forEach(radio => { radio.checked = radio.value === key; });
+  describeSetup(key);
+}
+// The setup screen says plainly where her words will go.
+function describeSetup(key = currentModel) {
+  const online = !!MODELS[key].online;
+  $('gemini-box').classList.toggle('hidden', !online);
+  $('gemini-key').placeholder = geminiKey ? 'Your saved key will be used' : 'Paste your key';
+  $('setup-eyebrow').textContent = online ? 'A CONVERSATION THROUGH GOOGLE' : 'A PRIVATE CONVERSATION';
+  $('setup-print').textContent = online ? 'Gemini has a daily limit on the free plan. You can change to a model on this iPhone at any time in Settings.' : LOCAL_PRINT;
+  $('progress-bar').style.width = '0%';
+  $('model-status').textContent = online
+    ? (localReady ? 'Nothing to download.' : 'This browser can’t run a model on the phone, but Gemini works here.')
+    : `WebGPU detected. ${adapterF16 ? 'Using the f16 model build.' : 'Using the f32 model build.'} Choose a model and prepare her.`;
+}
+function where(key = currentModel) { return MODELS[key].online ? 'online, through Google' : 'on this iPhone'; }
+function labelPlace() {
+  const online = !!MODELS[currentModel].online;
+  $('footnote').textContent = online ? 'GEMINI · SENT TO GOOGLE' : LOCAL_FOOTNOTE;
+  $('privacy-online').classList.toggle('hidden', !online);
+  $('privacy-local').classList.toggle('hidden', online);
+}
+function labelKey() { $('key-state').textContent = geminiKey ? 'Saved' : 'None'; }
+
+async function startGemini(alreadyTrusted) {
+  const typed = $('gemini-key').value.trim();
+  const key = typed || geminiKey;
+  if (!key) throw new Error('Paste your key first.');
+  const gemini = createGemini(key);
+  if (!alreadyTrusted) await gemini.check();
+  if (typed) { await db.put('settings', { key: 'geminiKey', value: typed }); geminiKey = typed; }
+  $('gemini-key').value = '';
+  labelKey();
+  return gemini;
+}
+function geminiTrouble(error) {
+  return { key: 'Google did not accept that key. Check that you copied all of it.', limit: 'The free limit is used up for now. Try again later.',
+    offline: 'Google can’t be reached. Check the internet and try again.' }[error?.kind] || error?.message || 'Something went wrong.';
+}
+
+async function loadModel(key, alreadyTrusted = false) {
   if (busy || !MODELS[key]) return;
   busy = true;
   currentModel = key;
   $('load-model').disabled = true;
   $('model-select').value = key;
   const model = MODELS[key];
-  const modelId = selectedModelId(key);
+  const modelId = model.online ? '' : selectedModelId(key);
+  pickSetup(key);
   $('model-status').textContent = `Preparing ${model.name}…`;
   $('progress-bar').style.width = '0%';
   setStatus(`Preparing ${model.name}`, 'busy');
   flags.set(localStorage, 'elena.starting');
   try {
-    const cached = await hasModelInCache(modelId, MODEL_STORE).catch(() => false);
-    engine = await CreateMLCEngine(modelId, {
+    const cached = !model.online && await hasModelInCache(modelId, MODEL_STORE).catch(() => false);
+    engine = model.online ? await startGemini(alreadyTrusted) : await CreateMLCEngine(modelId, {
       appConfig: MODEL_STORE,
       initProgressCallback: report => {
         const percent = Math.max(0, Math.min(100, Math.round((report.progress || 0) * 100)));
@@ -151,16 +202,18 @@ async function loadModel(key) {
       }
     }, { context_window_size: model.context });
     currentModel = key;
+    labelPlace();
     await db.put('settings', { key: 'model', value: key });
     $('setup').classList.add('hidden');
     $('app').classList.remove('hidden');
-    setStatus(`${model.name} · on this iPhone`);
+    setStatus(`${model.name} · ${where(key)}`);
     toast(`${model.name} is ready.`);
     startFace();
   } catch (error) {
     console.error(error);
     engine = null;
-    $('model-status').textContent = `${model.name} could not start. ${error?.message || 'The browser may have run out of memory.'}`;
+    $('model-status').textContent = model.online ? geminiTrouble(error)
+      : `${model.name} could not start. ${error?.message || 'The browser may have run out of memory.'}`;
     $('load-model').disabled = false;
     $('load-model').textContent = 'Try again';
     setStatus('Model unavailable', 'error');
@@ -197,7 +250,8 @@ function stopFace() {
 }
 
 function systemPrompt() {
-  const notes = memories.slice(-12).map(item => `• ${item.content}`).join('\n').slice(0, 1800);
+  const [count, size] = MODELS[currentModel].online ? [80, 12000] : [12, 1800];
+  const notes = memories.slice(-count).map(item => `• ${item.content}`).join('\n').slice(0, size);
   const memoryBlock = notes ? `\n\nSAVED NOTES ABOUT THE USER\n${notes}` : '\n\nSAVED NOTES\nThere are no saved notes yet. Do not infer personal facts.';
   return PERSONA + memoryBlock;
 }
@@ -251,12 +305,13 @@ function setGenerating(value) {
   $('message-input').disabled = value;
   $('typing').classList.toggle('hidden', !value);
   if (value) setStatus(`${MODELS[currentModel].name} · thinking`, 'busy');
-  else setStatus(`${MODELS[currentModel].name} · on this iPhone`);
+  else setStatus(`${MODELS[currentModel].name} · ${where()}`);
 }
 
-function compactHistory(limit = 5200) {
+function compactHistory(limit = MODELS[currentModel].online ? 40000 : 5200) {
+  const turns = MODELS[currentModel].online ? 80 : 12;
   // Keep a modest recent window for the 1B/1.5B models; the full transcript remains stored locally.
-  const recent = messages.slice(-12).map(({ role, content }) => ({ role, content }));
+  const recent = messages.filter(message => !message.failed).slice(-turns).map(({ role, content }) => ({ role, content }));
   let chars = 0;
   const kept = [];
   for (let i = recent.length - 1; i >= 0; i--) {
@@ -334,10 +389,16 @@ async function answer() {
   } catch (error) {
     console.error(error);
     if (activeAssistantNode) activeAssistantNode.remove();
-    if (LOST.test(`${error?.name} ${error?.message || error}`) && restartForReply()) return;
+    if (!MODELS[currentModel].online && LOST.test(`${error?.name} ${error?.message || error}`) && restartForReply()) return;
     const failed = {
-      id: uuid(), role: 'assistant',
-      content: /memory|allocation|device|GPU|lost/i.test(String(error?.message || error))
+      id: uuid(), role: 'assistant', failed: true,
+      content: MODELS[currentModel].online ? ({
+        limit: 'Google’s free allowance is spent for the moment. Try again later, or switch me to this iPhone in Settings.',
+        key: 'Google no longer accepts the key you gave me. Remove it in Settings and paste a fresh one.',
+        offline: 'I need the internet for this, and it has left us. Try again, or switch me to this iPhone in Settings.',
+        blocked: 'Google would not let me answer that. Put it another way, or switch me to this iPhone in Settings.'
+      }[error?.kind] || 'Gemini did not answer. Try once more, or switch me to this iPhone in Settings.')
+        : /memory|allocation|device|GPU|lost/i.test(String(error?.message || error))
         ? 'The local model appears to have run out of room. Try a shorter exchange, or switch to Willow in Settings.'
         : 'That reply failed locally. Nothing was sent to a server. Try once more; small machines have small tantrums.',
       createdAt: Date.now()
@@ -394,6 +455,24 @@ $('toggle-face').addEventListener('click', async () => {
   if (faceWanted) startFace(); else stopFace();
   await db.put('settings', { key: 'face', value: faceWanted });
 });
+function backToSetup() {
+  engine = null;
+  closePanels();
+  $('app').classList.add('hidden');
+  $('setup').classList.remove('hidden');
+  $('load-model').textContent = 'Prepare Elena';
+  $('load-model').disabled = false;
+  pickSetup(currentModel);
+}
+$('forget-key').addEventListener('click', async () => {
+  if (!geminiKey) { toast('No key is saved. Choose Gemini above to add one.'); return; }
+  if (waitForReply() || !confirm('Remove your Gemini key from this iPhone?')) return;
+  await db.delete('settings', 'geminiKey');
+  geminiKey = '';
+  labelKey();
+  toast('Key removed.');
+  if (MODELS[currentModel].online) backToSetup();
+});
 $('memory-form').addEventListener('submit', async event => {
   event.preventDefault();
   const input = $('memory-input');
@@ -414,7 +493,9 @@ $('switch-model').addEventListener('click', async () => {
   if (waitForReply()) return;
   const next = $('model-select').value;
   if (next === currentModel) { toast('That is already the selected model.'); return; }
-  if (!confirm(`Switch to ${MODELS[next].name}? The current model will be unloaded.`)) return;
+  if (!confirm(MODELS[next].online
+    ? 'Switch to Gemini? This conversation and your saved notes will go to Google with every reply.'
+    : `Switch to ${MODELS[next].name}? The current model will be unloaded.`)) { $('model-select').value = currentModel; return; }
   busy = true;
   $('switch-model').disabled = true;
   try {
@@ -422,7 +503,8 @@ $('switch-model').addEventListener('click', async () => {
     closePanels();
     $('app').classList.add('hidden');
     $('setup').classList.remove('hidden');
-    document.querySelectorAll('input[name="setup-model"]').forEach(radio => { radio.checked = radio.value === next; });
+    currentModel = next;
+    pickSetup(next);
     $('load-model').textContent = 'Prepare Elena';
     $('load-model').disabled = false;
     busy = false;
@@ -457,8 +539,9 @@ $('clear-all').addEventListener('click', async () => {
   if (waitForReply()) return;
   if (!confirm('Permanently erase all conversations, memories and saved model preference from this browser?')) return;
   await Promise.all(['messages', 'memories', 'settings'].map(store => db.clear(store)));
-  messages = []; memories = [];
+  messages = []; memories = []; geminiKey = ''; labelKey();
   renderMessages(); renderMemories(); closePanels();
+  if (MODELS[currentModel].online) backToSetup();
   toast('Local data erased.');
 });
 $('export-data').addEventListener('click', async () => {
@@ -491,10 +574,7 @@ $('import-data').addEventListener('change', async event => {
     await db.clear('messages'); await db.clear('memories');
     for (const item of payload.messages) if (item?.id && ['user','assistant'].includes(item.role)) await db.put('messages', item);
     for (const item of payload.memories) if (item?.id && typeof item.content === 'string') await db.put('memories', item);
-    if (payload.settings?.model && MODELS[payload.settings.model]) {
-      currentModel = payload.settings.model;
-      await db.put('settings', { key: 'model', value: currentModel });
-    }
+    // The backup's model is left alone: a restore must never quietly change where her words go.
     messages = await db.getAll('messages'); memories = await db.getAll('memories');
     renderMessages(); renderMemories(); $('model-select').value = currentModel;
     closePanels(); toast('Backup restored.');
