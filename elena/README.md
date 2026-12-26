@@ -21,6 +21,12 @@ There is nothing to build: the folder is a plain static page. Serve the reposito
 
 Bump `VERSION` in `sw.js` when files change. Quill, Hush and Lab share this site, so everything Elena stores has its own name: caches start with `elena-`, the database is `elena-local-db`, and small flags start with `elena.`. Model files are kept in WebLLM's shared store, so a model that Hush already downloaded in the same browser is reused, and deleting it in Hush removes it here too.
 
+## Her face
+
+`src/face.js` animates one portrait: she breathes, blinks, glances about, looks away while thinking and moves her lips with the letters of the reply. It draws 30 times a second with WebGL from two pictures in `face/` (about 105 KB together), and stops when the page is hidden. If the pictures or WebGL fail, the still portrait or the original look stays. **Settings > Show her face** turns it off. With Reduce Motion on, the portrait stays still.
+
+She is an invented person: the pictures were generated with Canva's image tool for this app. `moves.webp` holds closed eyes and three mouth shapes, lined up with the 904 x 1200 portrait; their positions are in the drawing code.
+
 ## iPhone setup
 
 1. Open the site in Safari (iOS 26 or later).

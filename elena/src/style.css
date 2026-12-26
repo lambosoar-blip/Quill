@@ -12,3 +12,16 @@
 @media(min-width:700px){.conversation{padding-top:36px}.composer{margin-bottom:5px}.intro{margin-top:48px}}
 /* iPhone zooms the whole page in when a text box smaller than 16px is tapped. */
 @media(hover:none){.composer textarea,.memory-form input,.setting-block select{font-size:16px}}
+
+/* Her face fills the top of the chat and fades into it. Without it the page looks as before. */
+.stage{display:none}
+.has-face{position:relative;--face:clamp(200px,40dvh,430px)}
+.has-face .stage{display:block;position:absolute;inset:0 0 auto;max-width:calc((70px + var(--face)) * 1.3);margin:0 auto;height:calc(env(safe-area-inset-top) + 70px + var(--face));overflow:hidden;pointer-events:none;-webkit-mask-image:linear-gradient(#000 68%,transparent);mask-image:linear-gradient(#000 68%,transparent)}
+.face-still,.face-live{position:absolute;inset:0;width:100%;height:100%;display:block}.face-still{object-fit:cover;object-position:50% 20%}.face-live[hidden]{display:none}
+.has-face .topbar,.has-face .conversation,.has-face .composer,.has-face .footnote{position:relative}
+.has-face .topbar{background:linear-gradient(#171719cc,#17171900);border-bottom-color:transparent;text-shadow:0 1px 6px #000a}
+.has-face .topbar .status,.has-face .topbar .icon-button{color:#d6cec4}
+.has-face .conversation{margin-top:calc(var(--face) * .74);padding-top:26px;-webkit-mask-image:linear-gradient(transparent,#000 30px);mask-image:linear-gradient(transparent,#000 30px)}
+.has-face .portrait-wrap{display:none}.has-face .intro{margin:0 auto 20px}
+@media(min-width:600px){.has-face .stage{-webkit-mask-image:linear-gradient(#000 68%,transparent),linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);mask-image:linear-gradient(#000 68%,transparent),linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);-webkit-mask-composite:source-in;mask-composite:intersect}}
+@media(max-height:520px){.has-face .stage{display:none}.has-face .conversation{margin-top:0}}

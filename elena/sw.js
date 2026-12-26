@@ -1,7 +1,7 @@
 /* Keeps Elena opening offline (the models themselves are kept by the page). Bump VERSION when files change.
    Quill, Hush and Lab share this site, so only ever touch caches whose name starts with "elena-". */
-const VERSION = 'elena-v1';
-const FILES = ['./', 'index.html', 'src/main.js', 'src/style.css', 'src/storage.js', 'vendor/web-llm.js',
+const VERSION = 'elena-v2';
+const FILES = ['./', 'index.html', 'src/main.js', 'src/face.js', 'face/portrait.webp', 'face/moves.webp', 'src/style.css', 'src/storage.js', 'vendor/web-llm.js',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
 self.addEventListener('install', event => event.waitUntil(

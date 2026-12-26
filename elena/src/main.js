@@ -1,5 +1,6 @@
 import { CreateMLCEngine, hasModelInCache, prebuiltAppConfig } from '../vendor/web-llm.js';
 import { openDB } from './storage.js';
+import { showFace } from './face.js';
 
 // The library in vendor/ is the copy Hush uses. Read long prompts in small bites, so the
 // iPhone's graphics chip never works on one piece for too long.
@@ -50,6 +51,7 @@ let messages = [];
 let memories = [];
 let busy = false;
 let activeAssistantNode = null;
+let face = null;
 
 function uuid() { return crypto.randomUUID(); }
 // Small notes that survive a reload. Names start with "elena." because Quill, Hush and Lab share this site.
@@ -84,6 +86,8 @@ async function init() {
     $('model-select').value = currentModel;
     renderMessages();
     renderMemories();
+    faceWanted = (await db.get('settings', 'face'))?.value !== false;
+    labelFace();
 
     if (!navigator.gpu) {
       $('unsupported').classList.remove('hidden');
@@ -152,6 +156,7 @@ async function loadModel(key) {
     $('app').classList.remove('hidden');
     setStatus(`${model.name} · on this iPhone`);
     toast(`${model.name} is ready.`);
+    startFace();
   } catch (error) {
     console.error(error);
     engine = null;
@@ -163,6 +168,32 @@ async function loadModel(key) {
     flags.remove(localStorage, 'elena.starting');
     busy = false;
   }
+}
+
+// Her portrait. She works without it, so nothing here may stop the chat.
+let faceWanted = true;
+let faceLoading = false;
+function labelFace() {
+  $('face-state').textContent = faceWanted ? 'On' : 'Off';
+  $('toggle-face').setAttribute('aria-pressed', String(faceWanted));
+}
+async function startFace() {
+  if (!faceWanted || face || faceLoading) return;
+  faceLoading = true;
+  try {
+    const shown = await showFace($('stage'));
+    if (!faceWanted) { shown.remove(); return; }
+    face = shown;
+    $('app').classList.add('has-face');
+    face.smile(2);
+    scrollToBottom();
+  } catch (error) { console.warn('Her portrait did not load:', error); }
+  finally { faceLoading = false; }
+}
+function stopFace() {
+  face?.remove();
+  face = null;
+  $('app').classList.remove('has-face');
 }
 
 function systemPrompt() {
@@ -271,6 +302,7 @@ async function sendMessage(text) {
 async function answer() {
   busy = true;
   setGenerating(true);
+  face?.think();
   let assistant = { id: uuid(), role: 'assistant', content: '', createdAt: Date.now() };
   try {
     // Reset model-side chat state and reconstruct from our own persisted transcript.
@@ -292,6 +324,7 @@ async function answer() {
       received = true;
       assistant.content += piece;
       node.textContent = assistant.content;
+      face?.say(piece);
       scrollToBottom();
     }
     if (!received) assistant.content = 'I had a thought. It appears to have left without saying goodbye. Try again?';
@@ -313,6 +346,7 @@ async function answer() {
     await db.put('messages', failed);
     renderMessages();
   } finally {
+    face?.hush();
     activeAssistantNode = null;
     setGenerating(false);
     busy = false;
@@ -353,6 +387,12 @@ $('show-memories').addEventListener('click', async () => {
   memories = await db.getAll('memories');
   renderMemories();
   openPanel('memory-panel');
+});
+$('toggle-face').addEventListener('click', async () => {
+  faceWanted = !faceWanted;
+  labelFace();
+  if (faceWanted) startFace(); else stopFace();
+  await db.put('settings', { key: 'face', value: faceWanted });
 });
 $('memory-form').addEventListener('submit', async event => {
   event.preventDefault();
