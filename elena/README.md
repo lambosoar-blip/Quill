@@ -19,7 +19,7 @@ The app selects the f16 build when the WebGPU adapter advertises `shader-f16`; o
 
 There is nothing to build: the folder is a plain static page. Serve the repository over HTTPS (or from `localhost`) and open `elena/`. On the published site that is `/Quill/elena/`.
 
-`vendor/web-llm.js` is the same copy of WebLLM that Hush uses (`hush/vendor/`), including its change that reads long prompts in small bites for the iPhone's graphics chip. Special Cross-Origin headers are not needed, because WebLLM runs on WebGPU without shared memory.
+`vendor/web-llm.js` is the same copy of WebLLM that Hush uses (`hush/vendor/`), including its change that reads long prompts in small bites for the iPhone's graphics chip. Elena's copy has one more change, switched on by `__elenaRestBetweenChunks`: the library waits for the chip after each bite, instead of queueing the whole prompt. Elena needs it because her instructions alone are far longer than Hush's. Special Cross-Origin headers are not needed, because WebLLM runs on WebGPU without shared memory.
 
 Bump `VERSION` in `sw.js` when files change. Quill, Hush and Lab share this site, so everything Elena stores has its own name: caches start with `elena-`, the database is `elena-local-db`, and small flags start with `elena.`. Model files are kept in WebLLM's shared store, so a model that Hush already downloaded in the same browser is reused, and deleting it in Hush removes it here too.
 
@@ -46,6 +46,7 @@ Browser storage is local, but it is not end-to-end encrypted. iOS may reclaim we
 ## Known limitations
 
 - The local models are small. Expect weaker reasoning, more repetition and less reliable long-context continuity than a cloud frontier model.
+- With a model on the phone she rereads only the last 3,000 characters or so of the conversation, and 1,000 once an answer has crashed on this iPhone. Settings shows the last problem in words that can be passed on.
 - Juniper may be less stable in Safari on this device. Willow is the default for that reason.
 - The app has not been physically tested on the target iPhone from this build. Validate model loading, generation, storage persistence and Home Screen installation on-device before relying on it.
 - WebLLM model availability and compatibility can change with library releases.
