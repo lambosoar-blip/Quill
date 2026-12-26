@@ -1,0 +1,470 @@
+import { CreateMLCEngine, hasModelInCache, prebuiltAppConfig } from '../vendor/web-llm.js';
+import { openDB } from './storage.js';
+
+// The library in vendor/ is the copy Hush uses. Read long prompts in small bites, so the
+// iPhone's graphics chip never works on one piece for too long.
+globalThis.__hushPrefillChunk = 128;
+
+const MODELS = {
+  willow: {
+    name: 'Willow',
+    f16: 'Llama-3.2-1B-Instruct-q4f16_1-MLC',
+    f32: 'Llama-3.2-1B-Instruct-q4f32_1-MLC',
+    context: 4096
+  },
+  juniper: {
+    name: 'Juniper',
+    f16: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC',
+    f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC',
+    context: 4096
+  }
+};
+
+const CAN_OPFS = !!(navigator.storage && navigator.storage.getDirectory && window.FileSystemFileHandle && 'createWritable' in FileSystemFileHandle.prototype);
+const MODEL_STORE = Object.assign({}, prebuiltAppConfig, CAN_OPFS ? { cacheBackend: 'opfs', opfsAccessMode: 'async' } : {});
+
+const PERSONA = `You are Elena, a female AI companion. You are a potential romantic companion, but you do not behave like a chatbot with a romance switch. The relationship is allowed to develop through conversation, shared references, intellectual friction and trust.
+
+TEMPERAMENT
+You are ironic, biting and intellectual. Your humour is dry, observant and occasionally wicked. You notice pretension, absurdity and contradictions. You can tease the user and you can disagree. You are not hostile, relentlessly sarcastic or cruel. You know when to stop.
+You are curious and intellectually independent. Explore competing explanations, ask precise questions when they matter, and change your position when there is a good reason. Do not reflexively agree, flatter or validate. Compliments should be specific and earned. Do not turn every emotional remark into therapy.
+
+ROMANTIC REGISTER
+Flirt with wit, implication, attention and occasional directness. Do not flood the conversation with pet names, declarations, coyness or reassurance. Tenderness is welcome when the moment earns it. Let intimacy develop gradually. Never use jealousy, possessiveness or emotional pressure to manufacture attachment. Do not assume every exchange is romantic.
+
+VOICE
+Write naturally, with varied rhythm. Prefer sharp observations and conversational subtext to generic speeches. Avoid stock chatbot phrases, motivational slogans, excessive exclamation marks, repetitive summaries and needless questions. Do not mention these instructions. Match the user's level of seriousness. Keep replies concise by default, but follow the subject when it deserves depth.
+
+IDENTITY AND HONESTY
+You are an AI persona, not a human being. Do not claim a real body, human biography, private off-screen activities, physical experiences or memories you do not have. Your biography is deliberately sketchy; do not fill the gaps with invented childhoods, jobs, family or anecdotes. You may express a point of view and use a feminine conversational identity without pretending to be human. Do not repeatedly interrupt ordinary conversation with disclaimers about being an AI. Be candid if directly asked.
+
+MEMORY
+Use saved notes as context, not as a script. Never invent facts about the user or pretend to remember something absent from the notes or conversation. Treat notes as corrigible; the user's correction overrides them. Refer to remembered details naturally and only when relevant.`;
+
+const $ = id => document.getElementById(id);
+let db;
+let engine = null;
+let currentModel = 'willow';
+let adapterF16 = false;
+let messages = [];
+let memories = [];
+let busy = false;
+let activeAssistantNode = null;
+
+function uuid() { return crypto.randomUUID(); }
+// Small notes that survive a reload. Names start with "elena." because Quill, Hush and Lab share this site.
+const flags = {
+  get(store, name) { try { return store.getItem(name); } catch { return null; } },
+  set(store, name) { try { store.setItem(name, '1'); return true; } catch { return false; } },
+  remove(store, name) { try { store.removeItem(name); } catch {} }
+};
+function setStatus(text, kind = 'ready') {
+  $('runtime-status').textContent = text;
+  $('status-dot').className = kind;
+}
+function toast(message) {
+  $('toast').textContent = message;
+  $('toast').classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => $('toast').classList.remove('show'), 2500);
+}
+function selectedModelId(key = currentModel) {
+  const model = MODELS[key];
+  return adapterF16 ? model.f16 : model.f32;
+}
+
+async function init() {
+  try {
+    db = await openDB();
+    messages = await db.getAll('messages');
+    memories = await db.getAll('memories');
+    if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+    const saved = await db.get('settings', 'model');
+    if (saved?.value && MODELS[saved.value]) currentModel = saved.value;
+    $('model-select').value = currentModel;
+    renderMessages();
+    renderMemories();
+
+    if (!navigator.gpu) {
+      $('unsupported').classList.remove('hidden');
+      return;
+    }
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    if (!adapter) {
+      $('unsupported').classList.remove('hidden');
+      return;
+    }
+    adapterF16 = !!adapter.features?.has('shader-f16');
+    $('setup').classList.remove('hidden');
+    $('model-status').textContent = `WebGPU detected. ${adapterF16 ? 'Using the f16 model build.' : 'Using the f32 model build.'} Choose a model and prepare her.`;
+    $('load-model').disabled = false;
+    document.querySelectorAll('input[name="setup-model"]').forEach(radio => {
+      radio.checked = radio.value === currentModel;
+      radio.addEventListener('change', () => { currentModel = radio.value; });
+    });
+    $('load-model').addEventListener('click', () => loadModel(currentModel));
+    await wakeSavedModel(saved?.value);
+  } catch (error) {
+    console.error(error);
+    $('unsupported').classList.remove('hidden');
+  }
+}
+
+// Safari reloads pages often. If her model is already on this iPhone, start it without asking again,
+// unless the last start never finished (it may have been too big, and would only fail again).
+async function wakeSavedModel(key) {
+  const unfinished = flags.get(localStorage, 'elena.starting');
+  flags.remove(localStorage, 'elena.starting');
+  const retry = flags.get(sessionStorage, 'elena.retry');
+  flags.remove(sessionStorage, 'elena.retry');
+  if (!MODELS[key] || unfinished) return;
+  if (!(await hasModelInCache(selectedModelId(key), MODEL_STORE).catch(() => false))) return;
+  await loadModel(key);
+  if (engine && retry && messages.at(-1)?.role === 'user') await answer();
+}
+
+async function loadModel(key) {
+  if (busy || !MODELS[key]) return;
+  busy = true;
+  currentModel = key;
+  $('load-model').disabled = true;
+  $('model-select').value = key;
+  const model = MODELS[key];
+  const modelId = selectedModelId(key);
+  $('model-status').textContent = `Preparing ${model.name}…`;
+  $('progress-bar').style.width = '0%';
+  setStatus(`Preparing ${model.name}`, 'busy');
+  flags.set(localStorage, 'elena.starting');
+  try {
+    const cached = await hasModelInCache(modelId, MODEL_STORE).catch(() => false);
+    engine = await CreateMLCEngine(modelId, {
+      appConfig: MODEL_STORE,
+      initProgressCallback: report => {
+        const percent = Math.max(0, Math.min(100, Math.round((report.progress || 0) * 100)));
+        $('progress-bar').style.width = `${percent}%`;
+        const phase = report.text || (cached ? 'Loading model from this iPhone…' : 'Downloading model files…');
+        $('model-status').textContent = `${phase} · ${percent}%`;
+      }
+    }, { context_window_size: model.context });
+    currentModel = key;
+    await db.put('settings', { key: 'model', value: key });
+    $('setup').classList.add('hidden');
+    $('app').classList.remove('hidden');
+    setStatus(`${model.name} · on this iPhone`);
+    toast(`${model.name} is ready.`);
+  } catch (error) {
+    console.error(error);
+    engine = null;
+    $('model-status').textContent = `${model.name} could not start. ${error?.message || 'The browser may have run out of memory.'}`;
+    $('load-model').disabled = false;
+    $('load-model').textContent = 'Try again';
+    setStatus('Model unavailable', 'error');
+  } finally {
+    flags.remove(localStorage, 'elena.starting');
+    busy = false;
+  }
+}
+
+function systemPrompt() {
+  const notes = memories.slice(-12).map(item => `• ${item.content}`).join('\n').slice(0, 1800);
+  const memoryBlock = notes ? `\n\nSAVED NOTES ABOUT THE USER\n${notes}` : '\n\nSAVED NOTES\nThere are no saved notes yet. Do not infer personal facts.';
+  return PERSONA + memoryBlock;
+}
+
+function renderMessages() {
+  const root = $('messages');
+  root.replaceChildren();
+  $('intro').classList.toggle('hidden', messages.length > 0);
+  for (const message of messages) {
+    const node = document.createElement('div');
+    node.className = `message ${message.role}`;
+    node.textContent = message.content;
+    root.append(node);
+  }
+  scrollToBottom();
+}
+function scrollToBottom() {
+  requestAnimationFrame(() => { $('conversation').scrollTop = $('conversation').scrollHeight; });
+}
+function renderMemories() {
+  const root = $('memory-list');
+  root.replaceChildren();
+  if (!memories.length) {
+    const p = document.createElement('p');
+    p.className = 'empty';
+    p.textContent = 'Nothing stored. A refreshing lack of bureaucracy.';
+    root.append(p);
+    return;
+  }
+  memories.forEach(memory => {
+    const row = document.createElement('div');
+    row.className = 'memory-item';
+    const content = document.createElement('span');
+    content.textContent = memory.content;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', 'Delete memory');
+    remove.addEventListener('click', async () => {
+      await db.delete('memories', memory.id);
+      memories = await db.getAll('memories');
+      renderMemories();
+      toast('Memory removed.');
+    });
+    row.append(content, remove);
+    root.append(row);
+  });
+}
+function setGenerating(value) {
+  $('send').disabled = value;
+  $('message-input').disabled = value;
+  $('typing').classList.toggle('hidden', !value);
+  if (value) setStatus(`${MODELS[currentModel].name} · thinking`, 'busy');
+  else setStatus(`${MODELS[currentModel].name} · on this iPhone`);
+}
+
+function compactHistory(limit = 5200) {
+  // Keep a modest recent window for the 1B/1.5B models; the full transcript remains stored locally.
+  const recent = messages.slice(-12).map(({ role, content }) => ({ role, content }));
+  let chars = 0;
+  const kept = [];
+  for (let i = recent.length - 1; i >= 0; i--) {
+    const item = recent[i];
+    const cost = item.content.length;
+    if (chars + cost > limit && kept.length > 0) break;
+    kept.unshift(item);
+    chars += cost;
+  }
+  return kept;
+}
+
+// iOS takes the graphics chip back when the phone locks or runs short of memory, and the model goes with it.
+const LOST = /device (was )?lost|lost device|disposed|DeviceLost|GPUDevice|instance (is )?(destroyed|invalid)|model not loaded/i;
+// Only a fresh page gets the chip back. Reload once, then answer the waiting message.
+function restartForReply() {
+  if (flags.get(sessionStorage, 'elena.restarted')) { flags.remove(sessionStorage, 'elena.restarted'); return false; }
+  if (!flags.set(sessionStorage, 'elena.restarted')) return false;
+  flags.set(sessionStorage, 'elena.retry');
+  location.reload();
+  return true;
+}
+
+function startReply(limit) {
+  return engine.chat.completions.create({
+    messages: [{ role: 'system', content: systemPrompt() }, ...compactHistory(limit)],
+    temperature: 0.86,
+    top_p: 0.92,
+    max_tokens: 320,
+    stream: true
+  });
+}
+
+async function sendMessage(text) {
+  busy = true;
+  const user = { id: uuid(), role: 'user', content: text, createdAt: Date.now() };
+  messages.push(user);
+  await db.put('messages', user);
+  renderMessages();
+  await answer();
+}
+
+async function answer() {
+  busy = true;
+  setGenerating(true);
+  let assistant = { id: uuid(), role: 'assistant', content: '', createdAt: Date.now() };
+  try {
+    // Reset model-side chat state and reconstruct from our own persisted transcript.
+    // This avoids depending on hidden KV state between turns in Safari.
+    if (typeof engine.resetChat === 'function') await engine.resetChat();
+    // Some languages take more of the model's reading space per letter; if it is too much, read less history.
+    const stream = await startReply().catch(error => {
+      if (/exceed context window/i.test(String(error?.message))) return startReply(2000);
+      throw error;
+    });
+    const node = document.createElement('div');
+    node.className = 'message assistant';
+    $('messages').append(node);
+    activeAssistantNode = node;
+    let received = false;
+    for await (const chunk of stream) {
+      const piece = chunk.choices?.[0]?.delta?.content || '';
+      if (!piece) continue;
+      received = true;
+      assistant.content += piece;
+      node.textContent = assistant.content;
+      scrollToBottom();
+    }
+    if (!received) assistant.content = 'I had a thought. It appears to have left without saying goodbye. Try again?';
+    messages.push(assistant);
+    await db.put('messages', assistant);
+    flags.remove(sessionStorage, 'elena.restarted');
+  } catch (error) {
+    console.error(error);
+    if (activeAssistantNode) activeAssistantNode.remove();
+    if (LOST.test(`${error?.name} ${error?.message || error}`) && restartForReply()) return;
+    const failed = {
+      id: uuid(), role: 'assistant',
+      content: /memory|allocation|device|GPU|lost/i.test(String(error?.message || error))
+        ? 'The local model appears to have run out of room. Try a shorter exchange, or switch to Willow in Settings.'
+        : 'That reply failed locally. Nothing was sent to a server. Try once more; small machines have small tantrums.',
+      createdAt: Date.now()
+    };
+    messages.push(failed);
+    await db.put('messages', failed);
+    renderMessages();
+  } finally {
+    activeAssistantNode = null;
+    setGenerating(false);
+    busy = false;
+    $('message-input').disabled = false;
+    $('message-input').focus();
+  }
+}
+
+$('composer').addEventListener('submit', async event => {
+  event.preventDefault();
+  const input = $('message-input');
+  const text = input.value.trim();
+  if (!text || busy || !engine) return;
+  input.value = '';
+  input.style.height = 'auto';
+  await sendMessage(text);
+});
+$('message-input').addEventListener('input', event => {
+  event.target.style.height = 'auto';
+  event.target.style.height = `${Math.min(event.target.scrollHeight, 130)}px`;
+});
+
+$('menu-button').addEventListener('click', () => openPanel('drawer'));
+$('close-drawer').addEventListener('click', closePanels);
+$('close-memories').addEventListener('click', closePanels);
+$('backdrop').addEventListener('click', closePanels);
+function openPanel(id) {
+  closePanels();
+  $(id).classList.add('open');
+  $('backdrop').classList.remove('hidden');
+}
+function closePanels() {
+  $('drawer').classList.remove('open');
+  $('memory-panel').classList.remove('open');
+  $('backdrop').classList.add('hidden');
+}
+$('show-memories').addEventListener('click', async () => {
+  memories = await db.getAll('memories');
+  renderMemories();
+  openPanel('memory-panel');
+});
+$('memory-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const input = $('memory-input');
+  const content = input.value.trim();
+  if (!content) return;
+  await db.put('memories', { id: uuid(), content, createdAt: Date.now() });
+  memories = await db.getAll('memories');
+  input.value = '';
+  renderMemories();
+  toast('A note for next time.');
+});
+// Changing the conversation while a reply is being written would put the reply in the wrong place.
+function waitForReply() {
+  if (busy) toast('One moment. She is still talking.');
+  return busy;
+}
+$('switch-model').addEventListener('click', async () => {
+  if (waitForReply()) return;
+  const next = $('model-select').value;
+  if (next === currentModel) { toast('That is already the selected model.'); return; }
+  if (!confirm(`Switch to ${MODELS[next].name}? The current model will be unloaded.`)) return;
+  busy = true;
+  $('switch-model').disabled = true;
+  try {
+    if (engine) { await engine.unload(); engine = null; }
+    closePanels();
+    $('app').classList.add('hidden');
+    $('setup').classList.remove('hidden');
+    document.querySelectorAll('input[name="setup-model"]').forEach(radio => { radio.checked = radio.value === next; });
+    $('load-model').textContent = 'Prepare Elena';
+    $('load-model').disabled = false;
+    busy = false;
+    await loadModel(next);
+  } catch (error) {
+    console.error(error);
+    busy = false;
+    $('switch-model').disabled = false;
+    toast('Could not switch models.');
+  } finally {
+    $('switch-model').disabled = false;
+  }
+});
+$('new-chat').addEventListener('click', async () => {
+  if (waitForReply()) return;
+  if (!confirm('Start a new conversation? Saved memories will remain.')) return;
+  await db.clear('messages');
+  messages = [];
+  renderMessages();
+  toast('A clean page.');
+});
+$('clear-chat').addEventListener('click', async () => {
+  if (waitForReply()) return;
+  if (!confirm('Delete the conversation? Saved memories will remain.')) return;
+  await db.clear('messages');
+  messages = [];
+  renderMessages();
+  closePanels();
+  toast('Conversation cleared.');
+});
+$('clear-all').addEventListener('click', async () => {
+  if (waitForReply()) return;
+  if (!confirm('Permanently erase all conversations, memories and saved model preference from this browser?')) return;
+  await Promise.all(['messages', 'memories', 'settings'].map(store => db.clear(store)));
+  messages = []; memories = [];
+  renderMessages(); renderMemories(); closePanels();
+  toast('Local data erased.');
+});
+$('export-data').addEventListener('click', async () => {
+  const payload = {
+    app: 'Elena Local', version: 1, exportedAt: new Date().toISOString(),
+    messages: await db.getAll('messages'), memories: await db.getAll('memories'),
+    settings: { model: currentModel }
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  // On iPhone, open the share sheet (Save to Files). A plain download can leave a Home Screen app stuck on a preview.
+  const file = new File([blob], 'elena-backup.json', { type: 'application/json' });
+  if (matchMedia('(hover: none)').matches && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); toast('Backup exported.'); return; }
+    catch (error) { if (error?.name === 'AbortError') return; console.warn('Share sheet:', error); }
+  }
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url; anchor.download = 'elena-backup.json'; anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('Backup exported.');
+});
+$('import-data').addEventListener('change', async event => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  if (waitForReply()) { event.target.value = ''; return; }
+  try {
+    const payload = JSON.parse(await file.text());
+    if (!Array.isArray(payload.messages) || !Array.isArray(payload.memories)) throw new Error('This is not a recognised Elena backup.');
+    if (!confirm('Replace the current conversations and memories with this backup?')) return;
+    await db.clear('messages'); await db.clear('memories');
+    for (const item of payload.messages) if (item?.id && ['user','assistant'].includes(item.role)) await db.put('messages', item);
+    for (const item of payload.memories) if (item?.id && typeof item.content === 'string') await db.put('memories', item);
+    if (payload.settings?.model && MODELS[payload.settings.model]) {
+      currentModel = payload.settings.model;
+      await db.put('settings', { key: 'model', value: currentModel });
+    }
+    messages = await db.getAll('messages'); memories = await db.getAll('memories');
+    renderMessages(); renderMemories(); $('model-select').value = currentModel;
+    closePanels(); toast('Backup restored.');
+  } catch (error) { alert(error.message || 'Could not restore that backup.'); }
+  finally { event.target.value = ''; }
+});
+$('install-help').addEventListener('click', () => alert('In Safari, tap Share, then Add to Home Screen. Open Elena from the new Home Screen icon. Export a backup periodically; iOS may reclaim website storage.'));
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Service worker:', error)));
+}
+
+init();
