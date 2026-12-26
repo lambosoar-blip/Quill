@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14191b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Maya">
+  <meta name="description" content="Maya — a calm, observant AI companion.">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/icon-180.png">
+  <link rel="icon" type="image/png" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="../elena/src/style.css">
+  <link rel="stylesheet" href="./src/look.css">
+  <title>Maya</title>
+</head>
+<body>
+  <main id="setup" class="setup hidden">
+    <section class="setup-card">
+      <div class="monogram">m.</div>
+      <p class="eyebrow" id="setup-eyebrow">A PRIVATE CONVERSATION</p>
+      <h1>Maya.</h1>
+      <p class="muted">Calm, warm and hard to fluster. She listens more than she talks, and notices more than she says.</p>
+      <div class="model-card">
+        <div class="model-title">Choose her model</div>
+        <label class="model-option"><input type="radio" name="setup-model" value="willow" checked><span><b>Willow · Llama 3.2 · 1B</b><small>Your tested, faster model. Recommended starting point.</small></span></label>
+        <label class="model-option"><input type="radio" name="setup-model" value="juniper"><span><b>Juniper · Qwen 2.5 · 1.5B</b><small>A little larger; may be less reliable in Safari.</small></span></label>
+        <label class="model-option"><input type="radio" name="setup-model" value="gemini"><span><b>Gemini · Google · online</b><small>Much sharper, nothing to download. Needs internet and your own free key. Not private.</small></span></label>
+        <div id="key-box" class="key-box hidden">
+          <label for="key-input" id="key-label">Your key</label>
+          <input id="key-input" class="key-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Paste your key">
+          <p><a id="key-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a free key</a>. It stays on this iPhone.</p>
+          <p id="key-privacy"></p>
+        </div>
+        <div class="progress-track"><div id="progress-bar"></div></div>
+        <p id="model-status" class="model-status">Checking this iPhone…</p>
+      </div>
+      <button id="load-model" class="primary" disabled>Prepare Maya</button>
+      <p class="fine-print" id="setup-print">The model is downloaded once and then runs on this iPhone. No API key, subscription, cloud inference or paid fallback. Initial download requires internet and storage.</p>
+    </section>
+  </main>
+
+  <main id="unsupported" class="setup hidden">
+    <section class="setup-card">
+      <div class="monogram">m.</div><h1>Not quite.</h1>
+      <p class="muted">Maya needs Safari with WebGPU enabled. Update iOS, open this site in Safari, and try again. A browser can expose WebGPU yet still lack enough memory for a model.</p>
+      <p class="fine-print">There is no cloud fallback. If local inference cannot run, Maya will not send your conversation elsewhere.</p>
+    </section>
+  </main>
+
+  <div id="app" class="app-shell hidden">
+    <div id="stage" class="stage" aria-hidden="true"></div>
+    <header class="topbar">
+      <button class="icon-button" id="menu-button" aria-label="Open settings">☰</button>
+      <div class="identity"><div class="avatar">M</div><div><div class="name">Maya</div><div class="status"><i id="status-dot"></i><span id="runtime-status">local model ready</span></div></div></div>
+      <button class="icon-button" id="new-chat" aria-label="New conversation">＋</button>
+    </header>
+    <section class="conversation" id="conversation" aria-live="polite">
+      <div class="intro" id="intro">
+        <div class="portrait-wrap"><div class="portrait">m.</div></div>
+        <p class="eyebrow">MAYA IS HERE</p>
+        <h1>Hello, you.</h1>
+        <p>Take your time. Start anywhere, or tell me how today really went.</p>
+      </div>
+      <div id="messages" class="messages"></div>
+      <div id="typing" class="typing hidden"><span></span><span></span><span></span></div>
+    </section>
+    <form id="composer" class="composer">
+      <textarea id="message-input" rows="1" maxlength="5000" placeholder="Say it plainly…" aria-label="Your message"></textarea>
+      <button id="send" class="send-button" type="submit" aria-label="Send message">↑</button>
+    </form>
+    <div class="footnote" id="footnote">ON THIS DEVICE · PRIVATE</div>
+  </div>
+
+  <div id="backdrop" class="backdrop hidden"></div>
+  <aside id="drawer" class="drawer">
+    <div class="drawer-head"><div><p class="eyebrow">BETWEEN YOU AND MAYA</p><h2>Settings</h2></div><button id="close-drawer" class="icon-button">×</button></div>
+    <div class="setting-block"><label for="model-select">Model</label><select id="model-select"><option value="willow">Willow · Llama 3.2 1B</option><option value="juniper">Juniper · Qwen 2.5 1.5B</option><option value="gemini">Gemini · Google, online</option></select><p class="setting-hint">Changing models unloads the current one. The selected model is stored on this device.</p><button id="switch-model" class="secondary">Switch model</button></div>
+    <p id="trouble" class="muted small hidden"></p>
+    <button class="drawer-link" id="show-memories"><span>Things I remember</span><span>›</span></button>
+    <button class="drawer-link" id="toggle-face" aria-pressed="true"><span>Show her picture</span><span id="face-state">On</span></button>
+    <button class="drawer-link" id="forget-gemini"><span>Gemini key</span><span id="gemini-key-state">None</span></button>
+    <div class="privacy-note hidden" id="privacy-online"><strong>Online, not private</strong><p id="privacy-text"></p></div>
+    <div class="privacy-note" id="privacy-local"><strong>Private, on this device</strong><p>Your messages and memories stay in this browser. The model runs on your iPhone. The first model download needs internet; later inference does not. Safari can evict website storage, so export backups occasionally.</p></div>
+    <button class="drawer-link" id="export-data"><span>Export conversations and memories</span><span>↓</span></button>
+    <label class="drawer-link import-label"><span>Restore a backup</span><span>↑</span><input id="import-data" type="file" accept="application/json,.json" hidden></label>
+    <button class="drawer-link" id="install-help"><span>Install on iPhone</span><span>›</span></button>
+    <button class="drawer-link danger" id="clear-chat"><span>Clear conversation</span><span>›</span></button>
+    <button class="drawer-link danger" id="clear-all"><span>Erase all local data</span><span>›</span></button>
+    <p class="drawer-version">MAYA · AN AI CHARACTER<br>HER PICTURE IS AI-MADE, WITH KLINGAI</p>
+  </aside>
+
+  <section id="memory-panel" class="memory-panel">
+    <div class="drawer-head"><div><p class="eyebrow">ABOUT YOU</p><h2>Things I remember</h2></div><button id="close-memories" class="icon-button">×</button></div>
+    <p class="muted small">Only what you write here. Add, correct or remove anything. Maya reads these notes before every reply.</p>
+    <form id="memory-form" class="memory-form"><input id="memory-input" maxlength="320" placeholder="A detail worth remembering…" required><button class="primary" type="submit">Add</button></form>
+    <div id="memory-list" class="memory-list"></div>
+  </section>
+  <div id="toast" class="toast" role="status"></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

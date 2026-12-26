@@ -1,0 +1,29 @@
+/* Elena's look (../elena/src/style.css) in the colours of deep water, so the apps are easy to tell apart. */
+:root{--bg:#14191b;--panel:#1d2528;--panel2:#243034;--line:#334146;--muted:#9fabad;--ink:#e8eceb;--accent:#8fb9b8;--accent-hi:#c4e0dc}
+.app-shell{background:radial-gradient(ellipse at 50% -15%,#1f2e33 0,transparent 52%),var(--bg)}
+.setup{background:radial-gradient(ellipse at 50% 26%,#20323a,#14191b 67%)}.model-card{background:#1d2629}.model-option,.key-box{border-top-color:#314045}
+.topbar{background:#14191bed}.drawer,.memory-panel{background:#192023}.privacy-note,.memory-item{background:#222c30}
+.message.user{background:#2f5157;color:#eef4f3}.monogram{border-color:#577f82}.secondary{border-color:#4f7376}.typing span{background:#8fb9b8}
+.avatar{background:linear-gradient(145deg,#a5cbc8,#3f6469)}.portrait-wrap{background:linear-gradient(140deg,#b9dad6,#2f4c52)}.portrait{background:radial-gradient(circle at 38% 27%,#6d9a9c,#2f4a51 66%,#182226);color:#dcebe8}
+
+/* Her picture: head and shoulders at the top of the chat, fading into the page just below her chin. */
+.has-face .stage{-webkit-mask-image:linear-gradient(#000 76%,transparent);mask-image:linear-gradient(#000 76%,transparent)}
+.has-face .topbar{background:none}.has-face .topbar .status,.has-face .topbar .icon-button{color:#d5dfdd}
+.has-face .conversation{margin-top:calc(var(--face) * .8)}
+.maya-still,.maya-shade{position:absolute;inset:0;width:100%;height:100%;display:block}
+.maya-still{object-fit:cover;object-position:46% 0}
+/* Dusk around her, so that a white wall does not glare in a dark page. It lies over the wall, and hardly over her. */
+.maya-shade{background:radial-gradient(ellipse 52% 62% at 48% 50%,transparent 45%,#14191bb8 100%),linear-gradient(#14191bd9 env(safe-area-inset-top),#14191b40 calc(env(safe-area-inset-top) + 74px),#14191b00 55%)}
+.maya-light{position:absolute;inset:-35%;opacity:.16;mix-blend-mode:screen;transition:opacity 1.6s ease;
+  background:radial-gradient(ellipse 22% 9% at 30% 34%,#bfeaf0,transparent),radial-gradient(ellipse 16% 7% at 58% 27%,#a9dfe8,transparent),radial-gradient(ellipse 26% 8% at 66% 52%,#bfeaf0,transparent),radial-gradient(ellipse 18% 6% at 38% 62%,#a9dfe8,transparent),radial-gradient(ellipse 14% 6% at 50% 44%,#d8f6f6,transparent)}
+.stage[data-mood=thinking] .maya-light{opacity:.07}.stage[data-mood=speaking] .maya-light{opacity:.27}
+@media(prefers-reduced-motion:no-preference){
+  .maya-still{transform-origin:48% 60%;animation:maya-drift 14s ease-in-out infinite alternate}
+  .maya-light{animation:maya-water 19s ease-in-out infinite alternate}
+}
+@keyframes maya-drift{to{transform:scale(1.03) translate(-.5%,-.4%)}}
+@keyframes maya-water{to{transform:translate(9%,5%) rotate(7deg) scale(1.12)}}
+/* While a model on the phone works, nothing else on the page keeps the graphics chip busy. */
+.phone-busy .maya-still{animation-play-state:paused}
+@media(min-width:600px){.has-face .stage{-webkit-mask-image:linear-gradient(#000 76%,transparent),linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);mask-image:linear-gradient(#000 76%,transparent),linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}}
+@media(max-height:520px){.has-face .conversation{margin-top:0}}

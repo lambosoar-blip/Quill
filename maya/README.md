@@ -1,0 +1,10 @@
+# Maya
+
+A calm companion: a third iPhone web app beside `elena/` and `elena-gf/`, at `/Quill/maya/`. She is an adaptation of Elena, and both Elenas are unchanged. Read `elena/README.md` first; only the differences are here.
+
+- **Character** (`PERSONA` in `src/main.js`): about thirty, a former competitive swimmer who teaches free diving. Warm, observant and hard to fluster. She speaks in short sentences, teases quietly and asks one good question rather than five. She goes quiet when something hurts and is slow to admit it, but never uses silence, jealousy or guilt against the user. She is a companion, not a girlfriend: she can be tender if the user leads there, and is never explicit. The swimming and diving are a character's story, and she says so, and that she is an AI, when sincerely asked. She does not coach breath-holding.
+- **Models**: Willow or Juniper on the phone, or Gemini online with the user's own key. On the phone her answers stop at 220 tokens.
+- **Picture** (`face/portrait.webp`): AI-made with KlingAI, supplied by the user. It is only cropped and compressed; the crop leaves out the KlingAI mark in the corner, so the credit is given here, in Settings and in the file's own description. It is a still, and her face is never redrawn. `src/portrait.js` and `src/look.css` move the page instead: a slow drift and, with Gemini, a light like water that dims while she thinks and brightens while she speaks. With a model on the phone there is only the drift, which pauses while she answers.
+- **Shared files**: the Gemini code, the base style and the model library are loaded from `../elena/`, so a change there reaches all three apps. Bump `VERSION` in each `sw.js` when one changes.
+- **Her own things**: conversation, notes, Gemini key and settings are kept apart from the others' (database `maya-local-db`, flags `maya.`, caches `maya-`).
+- **Downloaded models** are shared with Elena and Hush inside the same browser. A Home Screen icon has storage of its own, so there the model is downloaded again.
