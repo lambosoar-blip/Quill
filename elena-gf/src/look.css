@@ -1,0 +1,4 @@
+/* Elena's look (../elena/src/style.css) in rose, so the two are easy to tell apart. */
+:root{--accent:#d49a97;--accent-hi:#f0cbc5}
+.message.user{background:#5a4144}.monogram{border-color:#8d6463}
+.avatar{background:linear-gradient(145deg,#d9a29c,#74494b)}.portrait-wrap{background:linear-gradient(140deg,#edbdb5,#613e42)}
