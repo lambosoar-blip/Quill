@@ -1,0 +1,14 @@
+{
+  "name": "Elena — Local Companion",
+  "short_name": "Elena",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#171719",
+  "theme_color": "#171719",
+  "description": "A sharp-minded, locally powered AI companion.",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
