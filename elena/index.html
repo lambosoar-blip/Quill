@@ -18,18 +18,25 @@
   <main id="setup" class="setup hidden">
     <section class="setup-card">
       <div class="monogram">e.</div>
-      <p class="eyebrow">A PRIVATE CONVERSATION</p>
+      <p class="eyebrow" id="setup-eyebrow">A PRIVATE CONVERSATION</p>
       <h1>Elena.</h1>
       <p class="muted">Intelligent company. Questionable patience for nonsense. A little more interesting than a customer-service bot.</p>
       <div class="model-card">
-        <div class="model-title">Choose her local model</div>
+        <div class="model-title">Choose her model</div>
         <label class="model-option"><input type="radio" name="setup-model" value="willow" checked><span><b>Willow · Llama 3.2 · 1B</b><small>Your tested, faster model. Recommended starting point.</small></span></label>
         <label class="model-option"><input type="radio" name="setup-model" value="juniper"><span><b>Juniper · Qwen 2.5 · 1.5B</b><small>A little larger; may be less reliable in Safari.</small></span></label>
+        <label class="model-option"><input type="radio" name="setup-model" value="gemini"><span><b>Gemini · Google · online</b><small>Much sharper, nothing to download. Needs internet and your own free key. Not private.</small></span></label>
+        <div id="gemini-box" class="gemini-box hidden">
+          <label for="gemini-key">Your Gemini key</label>
+          <input id="gemini-key" class="key-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Paste your key">
+          <p><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a free key from Google</a>. It stays on this iPhone.</p>
+          <p>Your messages, the recent conversation and your saved notes go to Google with every reply. On the free plan Google may use them, and its reviewers may read them. Leave out anything personal.</p>
+        </div>
         <div class="progress-track"><div id="progress-bar"></div></div>
         <p id="model-status" class="model-status">Checking this iPhone…</p>
       </div>
       <button id="load-model" class="primary" disabled>Prepare Elena</button>
-      <p class="fine-print">The model is downloaded once and then runs on this iPhone. No API key, subscription, cloud inference or paid fallback. Initial download requires internet and storage.</p>
+      <p class="fine-print" id="setup-print">The model is downloaded once and then runs on this iPhone. No API key, subscription, cloud inference or paid fallback. Initial download requires internet and storage.</p>
     </section>
   </main>
 
@@ -42,6 +49,7 @@
   </main>
 
   <div id="app" class="app-shell hidden">
+    <div id="stage" class="stage" aria-hidden="true"></div>
     <header class="topbar">
       <button class="icon-button" id="menu-button" aria-label="Open settings">☰</button>
       <div class="identity"><div class="avatar">E</div><div><div class="name">Elena</div><div class="status"><i id="status-dot"></i><span id="runtime-status">local model ready</span></div></div></div>
@@ -61,15 +69,18 @@
       <textarea id="message-input" rows="1" maxlength="5000" placeholder="Say something…" aria-label="Your message"></textarea>
       <button id="send" class="send-button" type="submit" aria-label="Send message">↑</button>
     </form>
-    <div class="footnote">ON-DEVICE INFERENCE · NO API BILL</div>
+    <div class="footnote" id="footnote">ON-DEVICE INFERENCE · NO API BILL</div>
   </div>
 
   <div id="backdrop" class="backdrop hidden"></div>
   <aside id="drawer" class="drawer">
     <div class="drawer-head"><div><p class="eyebrow">THE ARRANGEMENT</p><h2>Settings</h2></div><button id="close-drawer" class="icon-button">×</button></div>
-    <div class="setting-block"><label for="model-select">Local model</label><select id="model-select"><option value="willow">Willow · Llama 3.2 1B</option><option value="juniper">Juniper · Qwen 2.5 1.5B</option></select><p class="setting-hint">Changing models unloads the current one. The selected model is stored on this device.</p><button id="switch-model" class="secondary">Switch model</button></div>
+    <div class="setting-block"><label for="model-select">Model</label><select id="model-select"><option value="willow">Willow · Llama 3.2 1B</option><option value="juniper">Juniper · Qwen 2.5 1.5B</option><option value="gemini">Gemini · Google, online</option></select><p class="setting-hint">Changing models unloads the current one. The selected model is stored on this device.</p><button id="switch-model" class="secondary">Switch model</button></div>
     <button class="drawer-link" id="show-memories"><span>Things I remember</span><span>›</span></button>
-    <div class="privacy-note"><strong>Local, not magical</strong><p>Your messages and memories stay in this browser. The model runs on your iPhone. The first model download needs internet; later inference does not. Safari can evict website storage, so export backups occasionally.</p></div>
+    <button class="drawer-link" id="toggle-face" aria-pressed="true"><span>Show her face</span><span id="face-state">On</span></button>
+    <button class="drawer-link" id="forget-key"><span>Gemini key</span><span id="key-state">None</span></button>
+    <div class="privacy-note hidden" id="privacy-online"><strong>Online, not private</strong><p>Gemini is answering. Your messages, the recent conversation and your saved notes go to Google with every reply. On the free plan Google may use them, and its reviewers may read them. Switch to Willow or Juniper for private talk.</p></div>
+    <div class="privacy-note" id="privacy-local"><strong>Local, not magical</strong><p>Your messages and memories stay in this browser. The model runs on your iPhone. The first model download needs internet; later inference does not. Safari can evict website storage, so export backups occasionally.</p></div>
     <button class="drawer-link" id="export-data"><span>Export conversations and memories</span><span>↓</span></button>
     <label class="drawer-link import-label"><span>Restore a backup</span><span>↑</span><input id="import-data" type="file" accept="application/json,.json" hidden></label>
     <button class="drawer-link" id="install-help"><span>Install on iPhone</span><span>›</span></button>

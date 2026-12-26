@@ -1,6 +1,6 @@
 # Elena — local AI companion
 
-A static iPhone web app / PWA. Inference runs on the device through WebLLM + WebGPU. There is no server, account, API key, metered inference or cloud fallback.
+A static iPhone web app / PWA. She runs on the device through WebLLM + WebGPU, or, if the user chooses it, online through Google's Gemini with the user's own key. There is no server of ours, and she never changes from one to the other by herself.
 
 ## Character
 
@@ -13,6 +13,8 @@ Elena is ironic, biting and intellectual, with a potential romantic register tha
 
 The app selects the f16 build when the WebGPU adapter advertises `shader-f16`; otherwise it selects f32, following the model-selection approach in Hush. The first model download needs an internet connection. Subsequent generation is local. The app does not silently fall back to a remote model.
 
+- **Gemini** — optional and online (`src/gemini.js`). The user pastes a key from aistudio.google.com/apikey. The key is kept only in this browser's database, sent only to Google in a header, and left out of backups. Messages, recent history and saved notes go to Google with each reply; on the free plan Google may use them and reviewers may read them. It tries the best Flash model first and moves to lighter ones when a free limit is reached. It also works in browsers without WebGPU.
+
 ## Run
 
 There is nothing to build: the folder is a plain static page. Serve the repository over HTTPS (or from `localhost`) and open `elena/`. On the published site that is `/Quill/elena/`.
@@ -20,6 +22,12 @@ There is nothing to build: the folder is a plain static page. Serve the reposito
 `vendor/web-llm.js` is the same copy of WebLLM that Hush uses (`hush/vendor/`), including its change that reads long prompts in small bites for the iPhone's graphics chip. Special Cross-Origin headers are not needed, because WebLLM runs on WebGPU without shared memory.
 
 Bump `VERSION` in `sw.js` when files change. Quill, Hush and Lab share this site, so everything Elena stores has its own name: caches start with `elena-`, the database is `elena-local-db`, and small flags start with `elena.`. Model files are kept in WebLLM's shared store, so a model that Hush already downloaded in the same browser is reused, and deleting it in Hush removes it here too.
+
+## Her face
+
+`src/face.js` animates one portrait: she breathes, blinks, glances about, looks away while thinking and moves her lips with the letters of the reply. It draws 30 times a second with WebGL from two pictures in `face/` (about 105 KB together), and stops when the page is hidden. If the pictures or WebGL fail, the still portrait or the original look stays. **Settings > Show her face** turns it off. With Reduce Motion on, the portrait stays still.
+
+She is an invented person: the pictures were generated with Canva's image tool for this app. `moves.webp` holds closed eyes and three mouth shapes, lined up with the 904 x 1200 portrait; their positions are in the drawing code.
 
 ## iPhone setup
 
