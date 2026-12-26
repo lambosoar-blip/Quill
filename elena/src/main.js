@@ -2,6 +2,7 @@ import { CreateMLCEngine, hasModelInCache, prebuiltAppConfig } from '../vendor/w
 import { openDB } from './storage.js';
 import { showFace } from './face.js';
 import { createGemini } from './gemini.js';
+import { createDeepSeek } from './deepseek.js';
 
 // The library in vendor/ is the copy Hush uses, plus one change (see README). Read long prompts in small
 // bites with a rest after each, so the iPhone's graphics chip never works for too long at a stretch.
@@ -21,8 +22,26 @@ const MODELS = {
     f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC',
     context: 3072
   },
-  // Runs at Google with the user's own key. Everything else runs on the phone.
-  gemini: { name: 'Gemini', online: true }
+  // These two answer online, with the user's own key. Everything else runs on the phone.
+  gemini: { name: 'Gemini', online: true },
+  deepseek: { name: 'DeepSeek', online: true }
+};
+
+// What the two online services need, and what she says about them.
+const FREE_USE = 'Your messages, the recent conversation and your saved notes go to';
+const SERVICES = {
+  gemini: {
+    create: createGemini, setting: 'geminiKey', company: 'Google', link: 'https://aistudio.google.com/apikey',
+    print: 'Gemini has a daily limit on the free plan.',
+    privacy: `${FREE_USE} Google with every reply. On the free plan Google may use them, and its reviewers may read them.`,
+    blocked: 'Google would not let me answer that.'
+  },
+  deepseek: {
+    create: createDeepSeek, setting: 'deepseekKey', company: 'OpenRouter', link: 'https://openrouter.ai/settings/keys',
+    print: 'The free plan allows about 50 messages a day. Only free models are used.',
+    privacy: `${FREE_USE} OpenRouter and to the company that runs the free model, with every reply. That company may keep them and train on them.`,
+    blocked: 'OpenRouter would not let me answer that.'
+  }
 };
 
 const CAN_OPFS = !!(navigator.storage && navigator.storage.getDirectory && window.FileSystemFileHandle && 'createWritable' in FileSystemFileHandle.prototype);
@@ -57,7 +76,7 @@ let busy = false;
 let activeAssistantNode = null;
 let face = null;
 let localReady = false;
-let geminiKey = '';
+const keys = { gemini: '', deepseek: '' };
 const LOCAL_PRINT = $('setup-print').textContent;
 const LOCAL_FOOTNOTE = $('footnote').textContent;
 
@@ -98,13 +117,13 @@ async function init() {
     labelFace();
     showTrouble();
 
-    geminiKey = (await db.get('settings', 'geminiKey'))?.value || '';
-    labelKey();
+    for (const name in SERVICES) keys[name] = (await db.get('settings', SERVICES[name].setting))?.value || '';
+    labelKeys();
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null);
     localReady = !!adapter;
     adapterF16 = !!adapter?.features?.has('shader-f16');
-    // Without the graphics chip only Gemini can answer.
-    if (!localReady) currentModel = 'gemini';
+    // Without the graphics chip only the online models can answer.
+    if (!localReady && !MODELS[currentModel].online) currentModel = 'gemini';
     for (const option of $('model-select').options) option.disabled = !localReady && !MODELS[option.value].online;
     $('model-select').value = currentModel;
     $('setup').classList.remove('hidden');
@@ -135,7 +154,7 @@ async function wakeSavedModel(key) {
   if (unfinished) { explainCrash(unfinished); return; }
   if (localReady && MODELS[chosen] && !MODELS[chosen].online) { await loadModel(chosen); return; }
   if (!MODELS[key]) return;
-  if (MODELS[key].online) { if (geminiKey) await loadModel(key, true); return; }
+  if (MODELS[key].online) { if (keys[key]) await loadModel(key, true); return; }
   if (!localReady) return;
   if (!(await hasModelInCache(selectedModelId(key), MODEL_STORE).catch(() => false))) return;
   await loadModel(key);
@@ -166,9 +185,10 @@ function explainCrash(note) {
   if (!model || model.online) return;
   noteTrouble(`Safari closed the page while ${model.name} was ${step}`);
   if (step !== 'getting ready') flags.set(localStorage, 'elena.light');
-  if (geminiKey) currentModel = 'gemini';
+  const online = Object.keys(SERVICES).find(name => keys[name]);
+  if (online) currentModel = online;
   pickSetup(currentModel);
-  $('model-status').textContent = `Safari closed Elena while ${model.name} was ${step}. This iPhone was probably short of memory. Close Hush and other apps and try again${geminiKey ? ', or go on with Gemini' : ', or choose Gemini'}.`;
+  $('model-status').textContent = `Safari closed Elena while ${model.name} was ${step}. This iPhone was probably short of memory. Close Hush and other apps and try again${online ? `, or go on with ${MODELS[online].name}` : ', or choose Gemini'}.`;
 }
 
 function pickSetup(key) {
@@ -177,39 +197,64 @@ function pickSetup(key) {
 }
 // The setup screen says plainly where her words will go.
 function describeSetup(key = currentModel) {
-  const online = !!MODELS[key].online;
-  $('gemini-box').classList.toggle('hidden', !online);
-  $('gemini-key').placeholder = geminiKey ? 'Your saved key will be used' : 'Paste your key';
-  $('setup-eyebrow').textContent = online ? 'A CONVERSATION THROUGH GOOGLE' : 'A PRIVATE CONVERSATION';
-  $('setup-print').textContent = online ? 'Gemini has a daily limit on the free plan. You can change to a model on this iPhone at any time in Settings.' : LOCAL_PRINT;
+  const service = SERVICES[key], { name } = MODELS[key];
+  $('key-box').classList.toggle('hidden', !service);
+  // A key typed for one company must never be sent to the other.
+  if ($('key-input').dataset.service !== key) { $('key-input').value = ''; $('key-input').dataset.service = key; }
+  $('setup-eyebrow').textContent = service ? `A CONVERSATION THROUGH ${service.company.toUpperCase()}` : 'A PRIVATE CONVERSATION';
+  $('setup-print').textContent = service ? `${service.print} You can change to a model on this iPhone at any time in Settings.` : LOCAL_PRINT;
   $('progress-bar').style.width = '0%';
-  $('model-status').textContent = online
-    ? (localReady ? 'Nothing to download.' : 'This browser can’t run a model on the phone, but Gemini works here.')
+  if (service) {
+    $('key-label').textContent = `Your ${service.company === 'Google' ? 'Gemini' : service.company} key`;
+    $('key-input').placeholder = keys[key] ? 'Your saved key will be used' : 'Paste your key';
+    $('key-link').href = service.link;
+    $('key-link').textContent = `Get a free key from ${service.company}`;
+    $('key-privacy').textContent = `${service.privacy} Leave out anything personal.`;
+  }
+  $('model-status').textContent = service
+    ? (localReady ? 'Nothing to download.' : `This browser can’t run a model on the phone, but ${name} works here.`)
     : `WebGPU detected. ${adapterF16 ? 'Using the f16 model build.' : 'Using the f32 model build.'} Choose a model and prepare her.`;
 }
-function where(key = currentModel) { return MODELS[key].online ? 'online, through Google' : 'on this iPhone'; }
+function where(key = currentModel) { return SERVICES[key] ? `online, through ${SERVICES[key].company}` : 'on this iPhone'; }
 function labelPlace() {
-  const online = !!MODELS[currentModel].online;
-  $('footnote').textContent = online ? 'GEMINI · SENT TO GOOGLE' : LOCAL_FOOTNOTE;
-  $('privacy-online').classList.toggle('hidden', !online);
-  $('privacy-local').classList.toggle('hidden', online);
+  const service = SERVICES[currentModel], { name } = MODELS[currentModel];
+  $('footnote').textContent = service ? `${name} · SENT TO ${service.company}`.toUpperCase() : LOCAL_FOOTNOTE;
+  if (service) $('privacy-text').textContent = `${name} is answering. ${service.privacy} Switch to Willow or Juniper for private talk.`;
+  $('privacy-online').classList.toggle('hidden', !service);
+  $('privacy-local').classList.toggle('hidden', !!service);
 }
-function labelKey() { $('key-state').textContent = geminiKey ? 'Saved' : 'None'; }
+function labelKeys() { for (const name in SERVICES) $(`${name}-key-state`).textContent = keys[name] ? 'Saved' : 'None'; }
 
-async function startGemini(alreadyTrusted) {
-  const typed = $('gemini-key').value.trim();
-  const key = typed || geminiKey;
+async function startOnline(name, alreadyTrusted) {
+  const service = SERVICES[name];
+  const typed = $('key-input').dataset.service === name ? $('key-input').value.trim() : '';
+  const key = typed || keys[name];
   if (!key) throw new Error('Paste your key first.');
-  const gemini = createGemini(key);
-  if (!alreadyTrusted) await gemini.check();
-  if (typed) { await db.put('settings', { key: 'geminiKey', value: typed }); geminiKey = typed; }
-  $('gemini-key').value = '';
-  labelKey();
-  return gemini;
+  const online = service.create(key);
+  if (!alreadyTrusted) await online.check();
+  if (typed) { await db.put('settings', { key: service.setting, value: typed }); keys[name] = typed; }
+  $('key-input').value = '';
+  labelKeys();
+  return online;
 }
-function geminiTrouble(error) {
-  return { key: 'Google did not accept that key. Check that you copied all of it.', limit: 'The free limit is used up for now. Try again later.',
-    offline: 'Google can’t be reached. Check the internet and try again.' }[error?.kind] || error?.message || 'Something went wrong.';
+function startTrouble(error, { company }) {
+  return { key: `${company} did not accept that key. Check that you copied all of it.`, limit: 'The free limit is used up for now. Try again later.',
+    busy: `${company} is busy. Try again in a minute.`,
+    offline: `${company} can’t be reached. Check the internet and try again.` }[error?.kind] || error?.message || 'Something went wrong.';
+}
+// What she says when an online reply fails.
+function onlineTrouble(error) {
+  const { company, blocked } = SERVICES[currentModel], { name } = MODELS[currentModel];
+  const elsewhere = 'or switch me to this iPhone in Settings.';
+  return {
+    limit: `${company}’s free allowance is spent for the moment. Try again later, ${elsewhere}`,
+    key: `${company} no longer accepts the key you gave me. Remove it in Settings and paste a fresh one.`,
+    offline: `I need the internet for this, and it has left us. Try again, ${elsewhere}`,
+    blocked: `${blocked} Put it another way, ${elsewhere}`,
+    busy: `The free ${name} models are busy. Try again in a minute, ${elsewhere}`,
+    gone: `No free ${name} model is on offer at the moment. Try Gemini, ${elsewhere}`,
+    consent: `${company} has no free ${name} that fits your privacy settings there. Allowing free models that may train on your words is up to you, in the Privacy page of your ${company} account.`
+  }[error?.kind] || `${name} did not answer. Try once more, ${elsewhere}`;
 }
 
 async function loadModel(key, alreadyTrusted = false) {
@@ -229,7 +274,7 @@ async function loadModel(key, alreadyTrusted = false) {
   stopFace();
   try {
     const cached = !model.online && await hasModelInCache(modelId, MODEL_STORE).catch(() => false);
-    engine = model.online ? await startGemini(alreadyTrusted) : await CreateMLCEngine(modelId, {
+    engine = model.online ? await startOnline(key, alreadyTrusted) : await CreateMLCEngine(modelId, {
       appConfig: MODEL_STORE,
       initProgressCallback: report => {
         const percent = Math.max(0, Math.min(100, Math.round((report.progress || 0) * 100)));
@@ -249,7 +294,7 @@ async function loadModel(key, alreadyTrusted = false) {
   } catch (error) {
     console.error(error);
     engine = null;
-    $('model-status').textContent = model.online ? geminiTrouble(error)
+    $('model-status').textContent = model.online ? startTrouble(error, SERVICES[key])
       : `${model.name} could not start. ${error?.message || 'The browser may have run out of memory.'}`;
     $('load-model').disabled = false;
     $('load-model').textContent = 'Try again';
@@ -441,12 +486,7 @@ async function answer() {
     if (!MODELS[currentModel].online && LOST.test(`${error?.name} ${error?.message || error}`) && restartForReply()) return;
     const failed = {
       id: uuid(), role: 'assistant', failed: true,
-      content: MODELS[currentModel].online ? ({
-        limit: 'Google’s free allowance is spent for the moment. Try again later, or switch me to this iPhone in Settings.',
-        key: 'Google no longer accepts the key you gave me. Remove it in Settings and paste a fresh one.',
-        offline: 'I need the internet for this, and it has left us. Try again, or switch me to this iPhone in Settings.',
-        blocked: 'Google would not let me answer that. Put it another way, or switch me to this iPhone in Settings.'
-      }[error?.kind] || 'Gemini did not answer. Try once more, or switch me to this iPhone in Settings.')
+      content: MODELS[currentModel].online ? onlineTrouble(error)
         : /memory|allocation|device|GPU|lost/i.test(String(error?.message || error))
         ? 'The local model appears to have run out of room. Try a shorter exchange, or switch to Willow in Settings.'
         : 'That reply failed locally. Nothing was sent to a server. Try once more; small machines have small tantrums.',
@@ -515,14 +555,15 @@ function backToSetup() {
   $('load-model').disabled = false;
   pickSetup(currentModel);
 }
-$('forget-key').addEventListener('click', async () => {
-  if (!geminiKey) { toast('No key is saved. Choose Gemini above to add one.'); return; }
-  if (waitForReply() || !confirm('Remove your Gemini key from this iPhone?')) return;
-  await db.delete('settings', 'geminiKey');
-  geminiKey = '';
-  labelKey();
+for (const name in SERVICES) $(`forget-${name}`).addEventListener('click', async () => {
+  const label = MODELS[name].name;
+  if (!keys[name]) { toast(`No key is saved. Choose ${label} above to add one.`); return; }
+  if (waitForReply() || !confirm(`Remove your ${label} key from this iPhone?`)) return;
+  await db.delete('settings', SERVICES[name].setting);
+  keys[name] = '';
+  labelKeys();
   toast('Key removed.');
-  if (MODELS[currentModel].online) backToSetup();
+  if (currentModel === name) backToSetup();
 });
 $('memory-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -545,7 +586,7 @@ $('switch-model').addEventListener('click', async () => {
   const next = $('model-select').value;
   if (next === currentModel) { toast('That is already the selected model.'); return; }
   if (!confirm(MODELS[next].online
-    ? 'Switch to Gemini? This conversation and your saved notes will go to Google with every reply.'
+    ? `Switch to ${MODELS[next].name}? This conversation and your saved notes will go to ${SERVICES[next].company} with every reply.`
     : `Switch to ${MODELS[next].name}? The current model will be unloaded.`)) { $('model-select').value = currentModel; return; }
   busy = true;
   $('switch-model').disabled = true;
@@ -592,7 +633,7 @@ $('clear-all').addEventListener('click', async () => {
   if (waitForReply()) return;
   if (!confirm('Permanently erase all conversations, memories and saved model preference from this browser?')) return;
   await Promise.all(['messages', 'memories', 'settings'].map(store => db.clear(store)));
-  messages = []; memories = []; geminiKey = ''; labelKey();
+  messages = []; memories = []; for (const name in keys) keys[name] = ''; labelKeys();
   flags.remove(localStorage, 'elena.trouble'); flags.remove(localStorage, 'elena.light'); showTrouble();
   renderMessages(); renderMemories(); closePanels();
   if (MODELS[currentModel].online) backToSetup();
