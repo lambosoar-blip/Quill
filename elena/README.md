@@ -1,6 +1,6 @@
 # Elena — local AI companion
 
-A static iPhone web app / PWA. She runs on the device through WebLLM + WebGPU, or, if the user chooses it, online through Google's Gemini with the user's own key. There is no server of ours, and she never changes from one to the other by herself.
+A static iPhone web app / PWA. She runs on the device through WebLLM + WebGPU, or, if the user chooses it, online through Google's Gemini or a free DeepSeek model at OpenRouter, with the user's own key. There is no server of ours, and she never changes from one to the other by herself.
 
 ## Character
 
@@ -14,6 +14,8 @@ Elena is ironic, biting and intellectual, with a potential romantic register tha
 The app selects the f16 build when the WebGPU adapter advertises `shader-f16`; otherwise it selects f32, following the model-selection approach in Hush. The first model download needs an internet connection. Subsequent generation is local. The app does not silently fall back to a remote model.
 
 - **Gemini** — optional and online (`src/gemini.js`). The user pastes a key from aistudio.google.com/apikey. The key is kept only in this browser's database, sent only to Google in a header, and left out of backups. Messages, recent history and saved notes go to Google with each reply; on the free plan Google may use them and reviewers may read them. It asks the quickest model first (3.5 Flash-Lite) and moves on when one is busy or at its free limit; if nothing has been said after six seconds it asks one more model as well and uses whichever speaks first. It also works in browsers without WebGPU.
+
+- **DeepSeek** — optional and online (`src/deepseek.js`), through OpenRouter with the user's own key from openrouter.ai/settings/keys. Only models named `deepseek/…:free` are ever asked, so replies cost nothing; if the known ones are withdrawn it looks up which free ones are listed. The free plan allows about 50 requests a day. The key is kept like the Gemini one. Messages, recent history and saved notes go to OpenRouter and to the company running the free model, which may keep them and train on them.
 
 ## Run
 
