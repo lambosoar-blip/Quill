@@ -2,6 +2,7 @@
 import { CreateMLCEngine, hasModelInCache, prebuiltAppConfig } from '../../elena/vendor/web-llm.js';
 import { openDB } from './storage.js';
 import { showPortrait } from './portrait.js';
+import { clearPieces, fetchInPieces, stayAwake } from './download.js';
 import { createGemini } from '../../elena/src/gemini.js';
 
 // The library is the copy Hush uses, plus one change (see Elena's README). Read long prompts in small
@@ -72,10 +73,15 @@ const MODEL_STORE = {
     like(MODELS.juniper.f16, JUNIPER_ABLITERATED, MODELS.juniper_abliterated.f16),
     like('Qwen3.5-2B-q4f16_1-MLC', CEDAR_ABLITERATED, MODELS.cedar_abliterated.f16)]
 };
+// What a download has to say while it runs; loadModel shows it.
+const download = { arrived() {}, quiet() {} };
 // The Llama one's list of files still has the name from before the library renamed it; the contents are the same.
 const plainFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = (input, options) => {
   const url = typeof input === 'string' ? input : input?.url || String(input);
+  if (CAN_OPFS && /^https:\/\/huggingface\.co\/.+\/params_shard_\d+\.bin$/.test(url)) {
+    return fetchInPieces(plainFetch, url, { arrived: count => download.arrived(count), quiet: () => download.quiet() });
+  }
   return url.startsWith(ABLITERATED) && url.endsWith('/tensor-cache.json')
     ? plainFetch(url.replace(/tensor-cache\.json$/, 'ndarray-cache.json'), options)
     : plainFetch(input, options);
@@ -361,6 +367,16 @@ async function loadModel(key, alreadyTrusted = false) {
   if (!model.online) watch(key);
   // A model on the phone needs the graphics chip while it starts, so her picture comes afterwards.
   stopFace();
+  const sleepAgain = model.online ? () => {} : stayAwake();
+  let saved = 0, received = 0, shownAt = 0;
+  const showDownload = note => {
+    $('model-status').textContent = `Downloading ${model.name} · ${saved}% saved · ${Math.round(received / 1e6)} MB received this time. ${note}`;
+  };
+  download.arrived = count => {
+    received += count;
+    if (count > 0 && Date.now() - shownAt > 500) { shownAt = Date.now(); showDownload('Keep Maya open.'); }
+  };
+  download.quiet = () => showDownload('The connection went quiet. Trying again…');
   try {
     const cached = !model.online && await hasModelInCache(modelId, MODEL_STORE).catch(() => false);
     if (!model.online) await placeFileList(modelId);
@@ -369,10 +385,12 @@ async function loadModel(key, alreadyTrusted = false) {
       initProgressCallback: report => {
         const percent = Math.max(0, Math.min(100, Math.round((report.progress || 0) * 100)));
         $('progress-bar').style.width = `${percent}%`;
+        if (received > 0 && /^Fetching/.test(report.text || '')) { saved = percent; showDownload('Keep Maya open.'); return; }
         const phase = report.text || (cached ? 'Loading model from this iPhone…' : 'Downloading model files…');
         $('model-status').textContent = `${phase} · ${percent}%`;
       }
     }, { context_window_size: model.context });
+    if (!model.online) clearPieces();
     currentModel = key;
     labelPlace();
     await db.put('settings', { key: 'model', value: key });
@@ -390,6 +408,8 @@ async function loadModel(key, alreadyTrusted = false) {
     $('load-model').textContent = 'Try again';
     setStatus('Model unavailable', 'error');
   } finally {
+    download.arrived = download.quiet = () => {};
+    sleepAgain();
     watch('');
     busy = false;
   }
