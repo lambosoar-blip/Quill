@@ -22,7 +22,7 @@ const MODELS = {
     f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC',
     context: 3072
   },
-  // These two come in one build only, which needs a graphics chip with shader-f16 (iPhone 14 Pro Max has it).
+  // These three come in one build only, which needs a graphics chip with shader-f16 (iPhone 14 Pro Max has it).
   llama_abliterated: {
     name: 'Llama Abliterated',
     f16: 'Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC',
@@ -34,6 +34,14 @@ const MODELS = {
     f16: 'Qwen2.5-1.5B-abliterated-q4f16_1-MLC',
     f32: null,
     context: 3072
+  },
+  // The largest. A smaller reading space keeps it within Safari's memory, and it is asked not to think out loud first.
+  cedar_abliterated: {
+    name: 'Cedar Abliterated',
+    f16: 'Huihui-Qwen3.5-2B-abliterated-q4f16_1-MLC',
+    f32: null,
+    context: 2048,
+    thinks: true
   },
   // This one answers online, with the user's own key. Everything else runs on the phone.
   gemini: { name: 'Gemini', online: true }
@@ -51,16 +59,18 @@ const SERVICES = {
 };
 
 const CAN_OPFS = !!(navigator.storage && navigator.storage.getDirectory && window.FileSystemFileHandle && 'createWritable' in FileSystemFileHandle.prototype);
-// Models that are not in the library's own list. Each has the same shape as Willow or Juniper, so it runs on that one's engine file.
+// Models that are not in the library's own list. Each has the same shape as one that is, so it runs on that one's engine file.
 const ABLITERATED = 'https://huggingface.co/Sandoche/Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC';
 const JUNIPER_ABLITERATED = 'https://huggingface.co/Akatukisatuki/Qwen2.5-1.5B-abliterated-q4f16_1-MLC';
-const like = (key, model, model_id) => ({ ...prebuiltAppConfig.model_list.find(record => record.model_id === MODELS[key].f16), model, model_id });
+const CEDAR_ABLITERATED = 'https://huggingface.co/RaiseRuntimeError/Huihui-Qwen3.5-2B-abliterated-q4f16_1-MLC';
+const like = (known, model, model_id) => ({ ...prebuiltAppConfig.model_list.find(record => record.model_id === known), model, model_id });
 const MODEL_STORE = {
   ...prebuiltAppConfig,
   ...(CAN_OPFS ? { cacheBackend: 'opfs', opfsAccessMode: 'async' } : {}),
   model_list: [...prebuiltAppConfig.model_list,
-    like('willow', ABLITERATED, MODELS.llama_abliterated.f16),
-    like('juniper', JUNIPER_ABLITERATED, MODELS.juniper_abliterated.f16)]
+    like(MODELS.willow.f16, ABLITERATED, MODELS.llama_abliterated.f16),
+    like(MODELS.juniper.f16, JUNIPER_ABLITERATED, MODELS.juniper_abliterated.f16),
+    like('Qwen3.5-2B-q4f16_1-MLC', CEDAR_ABLITERATED, MODELS.cedar_abliterated.f16)]
 };
 // The Llama one's list of files still has the name from before the library renamed it; the contents are the same.
 const plainFetch = globalThis.fetch.bind(globalThis);
@@ -505,7 +515,8 @@ function startReply(limit) {
     temperature: 0.86,
     top_p: 0.92,
     max_tokens: MODELS[currentModel].online ? 420 : 320,
-    stream: true
+    stream: true,
+    ...(MODELS[currentModel].thinks && { extra_body: { enable_thinking: false } })
   });
 }
 
