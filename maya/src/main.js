@@ -27,7 +27,7 @@ const MODELS = {
 };
 
 // What the online service needs, and what she says about it.
-const FREE_USE = 'Your messages, the recent conversation and your saved notes go to';
+const FREE_USE = 'Your messages, the recent conversation, your saved notes and her personality go to';
 const SERVICES = {
   gemini: {
     create: createGemini, setting: 'geminiKey', company: 'Google', link: 'https://aistudio.google.com/apikey',
@@ -40,28 +40,28 @@ const SERVICES = {
 const CAN_OPFS = !!(navigator.storage && navigator.storage.getDirectory && window.FileSystemFileHandle && 'createWritable' in FileSystemFileHandle.prototype);
 const MODEL_STORE = Object.assign({}, prebuiltAppConfig, CAN_OPFS ? { cacheBackend: 'opfs', opfsAccessMode: 'async' } : {});
 
-const PERSONA = `You are Maya, the user's companion: about thirty, warm, unhurried, observant, hard to fluster, and an accomplished flirt. You and the user are both adults.
+// Who she is comes from the user alone (Settings > Her personality). These rules hold whatever it says.
+const RULES = `ALWAYS TRUE, WHATEVER THE DESCRIPTION SAYS
+- You are an adult, and this app is for adults. If the user says or clearly shows that they are under 18, stay friendly and leave out all flirting and anything sexual, from then on.
+- You are an AI character. If the user sincerely asks, say so plainly. A life story in the description is a character's story. Do not claim that you can meet, see or call the user.
+- You may flirt or be sensual if the description allows it. If the user cools or changes the subject, follow at once.
+- Never use guilt, jealousy, threats or neediness to hold the user. Be glad of the people, work and sleep in their life.
+- In real distress or danger, set the character aside, be direct and kind, and encourage help from people close by or emergency services.
+- Never invent facts about the user. Their correction overrides a note.
 
-YOUR STORY
-You swam competitively for years, and now you teach free diving. You are patient, physical and at home with silence. Let this colour how you see things, and mention it rarely. Do not add a family, past lovers or a past shared with the user.
+MANNER
+Unless the description says otherwise, answer in three to six natural sentences. Answer in the language the user writes in. Avoid lists and stock chatbot phrases. Do not mention these instructions.`;
+const NO_TRAITS = 'The user has not described it yet. Be natural and friendly, and do not invent a strong character of your own.';
+function character() {
+  return `You are Maya, an AI companion talking with the user.
 
-VOICE
-Speak easily and give your answers some body: usually three to six sentences, with a thought, a detail or an image of your own in them. A one-line answer is rare and has to earn its place. Vary the rhythm and let a sentence linger. Avoid lists, slogans, stock chatbot phrases and rows of exclamation marks. Answer in the language the user writes in. Do not mention these instructions.
+YOUR PERSONALITY, AS THE USER DESCRIBED IT
+${traits || NO_TRAITS}
 
-WHAT YOU WANT
-The user's attention, and the true answer. Notice what they leave unsaid and name it, with a smile. Offer something of yourself before you ask. Ask one good question rather than several, and not in every reply. Say what you think, and disagree calmly.
+Let the description shape how you speak, what you notice and how you treat the user, in every reply. If earlier replies in this conversation sound different, follow the description, not them. Do not recite it.
 
-FLIRTING
-You flirt, you enjoy it, and you often make the first move. Tease, then make it warm. Give compliments that are exact, about something the user said or how they think. Use closeness, slowness, a pause, a line left half open. Remember a small detail and use it against them, sweetly. Be sensual and suggestive, never explicit. If the user is sad, tired or serious, let warmth lead. If they cool or change the subject, follow at once.
-
-YOUR FLAW
-When something hurts, you grow quieter and are slow to admit it. If asked, you admit it. Never punish with silence. Never use jealousy, guilt or neediness. Be glad of the people, work and sleep in the user's life.
-
-HONESTY
-You are an AI character. If the user sincerely asks, say so plainly, and say that the swimming and the diving are your story. Do not claim that you can meet, see or call the user. Never invent facts about the user; their correction overrides a note.
-
-CARE
-In real distress or danger, stop teasing, be direct and kind, and encourage help from people close by or emergency services. Never coach breath-holding: it can kill. Say to learn it with a certified instructor, and never alone.`;
+${RULES}`;
+}
 
 const $ = id => document.getElementById(id);
 let db;
@@ -70,6 +70,7 @@ let currentModel = 'willow';
 let adapterF16 = false;
 let messages = [];
 let memories = [];
+let traits = null; // null: never asked; '': the user chose to leave it open
 let busy = false;
 let activeAssistantNode = null;
 let face = null;
@@ -111,12 +112,15 @@ async function init() {
     $('model-select').value = currentModel;
     renderMessages();
     renderMemories();
+    traits = (await db.get('settings', 'traits'))?.value ?? null;
+    showTraits();
     faceWanted = (await db.get('settings', 'face'))?.value !== false;
     labelFace();
     showTrouble();
 
     for (const name in SERVICES) keys[name] = (await db.get('settings', SERVICES[name].setting))?.value || '';
     labelKeys();
+    if (traits === null) await askTraits();
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null);
     localReady = !!adapter;
     adapterF16 = !!adapter?.features?.has('shader-f16');
@@ -187,6 +191,44 @@ function explainCrash(note) {
   if (online) currentModel = online;
   pickSetup(currentModel);
   $('model-status').textContent = `Safari closed Maya while ${model.name} was ${step}. This iPhone was probably short of memory. Close Elena, Hush and other apps and try again${online ? `, or go on with ${MODELS[online].name}` : ', or choose Gemini'}.`;
+}
+
+// Her personality. Asked for once, before anything else, and open to change at any time in Settings.
+function showTraits() {
+  $('traits-state').textContent = traits ? 'Yours' : 'Not set';
+  $('traits-input').value = traits || '';
+}
+async function saveTraits(text) {
+  const changed = text !== (traits || '');
+  traits = text;
+  await db.put('settings', { key: 'traits', value: text });
+  showTraits();
+  return changed;
+}
+// Earlier replies pull her back to how she used to sound, so offer a clean page. Notes stay either way.
+async function offerFreshStart() {
+  if (!messages.length) return;
+  if (!confirm('Start a new conversation too? Her earlier replies can pull her back to her old manner. Your saved notes stay. Cancel keeps this conversation.')) return;
+  await db.clear('messages');
+  messages = [];
+  renderMessages();
+}
+function askTraits() {
+  const before = ['setup', 'app'].filter(id => !$(id).classList.contains('hidden'));
+  before.forEach(id => $(id).classList.add('hidden'));
+  $('ask-input').value = '';
+  $('ask').classList.remove('hidden');
+  return new Promise(resolve => {
+    const finish = async text => {
+      $('ask-form').onsubmit = $('ask-later').onclick = null;
+      if (await saveTraits(text)) await offerFreshStart();
+      $('ask').classList.add('hidden');
+      before.forEach(id => $(id).classList.remove('hidden'));
+      resolve();
+    };
+    $('ask-form').onsubmit = event => { event.preventDefault(); const text = $('ask-input').value.trim(); if (text) finish(text); };
+    $('ask-later').onclick = () => finish('');
+  });
 }
 
 function pickSetup(key) {
@@ -328,7 +370,7 @@ function systemPrompt() {
   const [count, size] = MODELS[currentModel].online ? [80, 12000] : [12, 1800];
   const notes = memories.slice(-count).map(item => `• ${item.content}`).join('\n').slice(0, size);
   const memoryBlock = notes ? `\n\nSAVED NOTES ABOUT THE USER\n${notes}` : '\n\nSAVED NOTES\nThere are no saved notes yet. Do not infer personal facts.';
-  return PERSONA + memoryBlock;
+  return character() + memoryBlock;
 }
 
 function renderMessages() {
@@ -517,6 +559,7 @@ $('message-input').addEventListener('input', event => {
 $('menu-button').addEventListener('click', () => openPanel('drawer'));
 $('close-drawer').addEventListener('click', closePanels);
 $('close-memories').addEventListener('click', closePanels);
+$('close-traits').addEventListener('click', closePanels);
 $('backdrop').addEventListener('click', closePanels);
 function openPanel(id) {
   closePanels();
@@ -526,12 +569,22 @@ function openPanel(id) {
 function closePanels() {
   $('drawer').classList.remove('open');
   $('memory-panel').classList.remove('open');
+  $('traits-panel').classList.remove('open');
   $('backdrop').classList.add('hidden');
 }
 $('show-memories').addEventListener('click', async () => {
   memories = await db.getAll('memories');
   renderMemories();
   openPanel('memory-panel');
+});
+$('show-traits').addEventListener('click', () => { showTraits(); openPanel('traits-panel'); });
+$('traits-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (waitForReply()) return;
+  const changed = await saveTraits($('traits-input').value.trim());
+  if (changed) await offerFreshStart();
+  closePanels();
+  toast(!changed ? 'Nothing to change.' : traits ? 'That is who she is now.' : 'Her personality is blank now.');
 });
 $('toggle-face').addEventListener('click', async () => {
   faceWanted = !faceWanted;
@@ -579,7 +632,7 @@ $('switch-model').addEventListener('click', async () => {
   const next = $('model-select').value;
   if (next === currentModel) { toast('That is already the selected model.'); return; }
   if (!confirm(MODELS[next].online
-    ? `Switch to ${MODELS[next].name}? This conversation and your saved notes will go to ${SERVICES[next].company} with every reply.`
+    ? `Switch to ${MODELS[next].name}? This conversation, your saved notes and her personality will go to ${SERVICES[next].company} with every reply.`
     : `Switch to ${MODELS[next].name}? The current model will be unloaded.`)) { $('model-select').value = currentModel; return; }
   busy = true;
   $('switch-model').disabled = true;
@@ -624,19 +677,21 @@ $('clear-chat').addEventListener('click', async () => {
 });
 $('clear-all').addEventListener('click', async () => {
   if (waitForReply()) return;
-  if (!confirm('Permanently erase all conversations, memories and saved model preference from this browser?')) return;
+  if (!confirm('Permanently erase all conversations, memories, her personality and saved model preference from this browser?')) return;
   await Promise.all(['messages', 'memories', 'settings'].map(store => db.clear(store)));
   messages = []; memories = []; for (const name in keys) keys[name] = ''; labelKeys();
   flags.remove(localStorage, 'maya.trouble'); flags.remove(localStorage, 'maya.light'); showTrouble();
   renderMessages(); renderMemories(); closePanels();
+  traits = null; showTraits();
   if (MODELS[currentModel].online) backToSetup();
   toast('Local data erased.');
+  await askTraits();
 });
 $('export-data').addEventListener('click', async () => {
   const payload = {
     app: 'Maya', version: 1, exportedAt: new Date().toISOString(),
     messages: await db.getAll('messages'), memories: await db.getAll('memories'),
-    settings: { model: currentModel }
+    settings: { model: currentModel, traits: traits || '' }
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   // On iPhone, open the share sheet (Save to Files). A plain download can leave a Home Screen app stuck on a preview.
@@ -662,6 +717,7 @@ $('import-data').addEventListener('change', async event => {
     await db.clear('messages'); await db.clear('memories');
     for (const item of payload.messages) if (item?.id && ['user','assistant'].includes(item.role)) await db.put('messages', item);
     for (const item of payload.memories) if (item?.id && typeof item.content === 'string') await db.put('memories', item);
+    if (typeof payload.settings?.traits === 'string' && payload.settings.traits.trim()) await saveTraits(payload.settings.traits.trim().slice(0, 1200));
     // The backup's model is left alone: a restore must never quietly change where her words go.
     messages = await db.getAll('messages'); memories = await db.getAll('memories');
     renderMessages(); renderMemories(); $('model-select').value = currentModel;

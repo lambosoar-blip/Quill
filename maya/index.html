@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Maya">
-  <meta name="description" content="Maya — a warm, observant and flirtatious AI companion.">
+  <meta name="description" content="Maya — an AI companion with the personality you give her.">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icons/icon-180.png">
   <link rel="icon" type="image/png" href="./icons/icon-192.png">
@@ -16,12 +16,25 @@
   <title>Maya</title>
 </head>
 <body>
+  <main id="ask" class="setup hidden">
+    <form id="ask-form" class="setup-card">
+      <div class="monogram">m.</div>
+      <p class="eyebrow">BEFORE YOU MEET</p>
+      <h1>Who is she?</h1>
+      <p class="muted">Describe Maya’s personality in your own words: traits, how she talks, what she likes, how she is with you.</p>
+      <textarea id="ask-input" class="traits-input" rows="7" aria-label="Her personality" maxlength="1200" placeholder="For example: playful and blunt, curious about people, loves old films, teases when I dodge a question, answers at length."></textarea>
+      <button class="primary" type="submit">This is Maya</button>
+      <button id="ask-later" class="quiet" type="button">Decide later</button>
+      <p class="fine-print">Maya is for adults, 18 or over. You can change this at any time in Settings. Whatever you write, she stays an adult and says she is an AI if you ask.</p>
+    </form>
+  </main>
+
   <main id="setup" class="setup hidden">
     <section class="setup-card">
       <div class="monogram">m.</div>
       <p class="eyebrow" id="setup-eyebrow">A PRIVATE CONVERSATION</p>
       <h1>Maya.</h1>
-      <p class="muted">Warm, unhurried and hard to fluster. She notices everything, and she flirts with what she finds.</p>
+      <p class="muted">An AI companion with the personality you give her.</p>
       <div class="model-card">
         <div class="model-title">Choose her model</div>
         <label class="model-option"><input type="radio" name="setup-model" value="willow" checked><span><b>Willow · Llama 3.2 · 1B</b><small>Your tested, faster model. Recommended starting point.</small></span></label>
@@ -60,8 +73,8 @@
       <div class="intro" id="intro">
         <div class="portrait-wrap"><div class="portrait">m.</div></div>
         <p class="eyebrow">MAYA IS HERE</p>
-        <h1>Hello, you.</h1>
-        <p>I was wondering when you'd turn up. Come closer and tell me something true, and I'll decide how well to behave.</p>
+        <h1>Hello.</h1>
+        <p>Say whatever is on your mind.</p>
       </div>
       <div id="messages" class="messages"></div>
       <div id="typing" class="typing hidden"><span></span><span></span><span></span></div>
@@ -78,6 +91,7 @@
     <div class="drawer-head"><div><p class="eyebrow">BETWEEN YOU AND MAYA</p><h2>Settings</h2></div><button id="close-drawer" class="icon-button">×</button></div>
     <div class="setting-block"><label for="model-select">Model</label><select id="model-select"><option value="willow">Willow · Llama 3.2 1B</option><option value="juniper">Juniper · Qwen 2.5 1.5B</option><option value="gemini">Gemini · Google, online</option></select><p class="setting-hint">Changing models unloads the current one. The selected model is stored on this device.</p><button id="switch-model" class="secondary">Switch model</button></div>
     <p id="trouble" class="muted small hidden"></p>
+    <button class="drawer-link" id="show-traits"><span>Her personality</span><span id="traits-state">Not set</span></button>
     <button class="drawer-link" id="show-memories"><span>Things I remember</span><span>›</span></button>
     <button class="drawer-link" id="toggle-face" aria-pressed="true"><span>Show her picture</span><span id="face-state">On</span></button>
     <button class="drawer-link" id="forget-gemini"><span>Gemini key</span><span id="gemini-key-state">None</span></button>
@@ -90,6 +104,16 @@
     <button class="drawer-link danger" id="clear-all"><span>Erase all local data</span><span>›</span></button>
     <p class="drawer-version">MAYA · AN AI CHARACTER<br>HER PICTURE AND FILMS ARE AI-MADE, WITH KLINGAI</p>
   </aside>
+
+  <section id="traits-panel" class="memory-panel">
+    <div class="drawer-head"><div><p class="eyebrow">ABOUT HER</p><h2>Her personality</h2></div><button id="close-traits" class="icon-button" aria-label="Close">×</button></div>
+    <p class="muted small">Written by you, in your own words. A change counts from her next reply.</p>
+    <form id="traits-form">
+      <textarea id="traits-input" class="traits-input" rows="10" aria-label="Her personality" maxlength="1200" placeholder="For example: playful and blunt, curious about people, loves old films, teases when I dodge a question, answers at length."></textarea>
+      <button class="primary" type="submit">Save</button>
+    </form>
+    <p class="fine-print">Whatever you write, she stays an adult, says she is an AI if you ask, and never holds you with guilt or jealousy.</p>
+  </section>
 
   <section id="memory-panel" class="memory-panel">
     <div class="drawer-head"><div><p class="eyebrow">ABOUT YOU</p><h2>Things I remember</h2></div><button id="close-memories" class="icon-button">×</button></div>

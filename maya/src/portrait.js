@@ -1,5 +1,5 @@
 // Maya's picture. With an online model it is two short films of her, made by the user with KlingAI:
-// one for listening (she rests, and now and then she flirts) and one for talking, which plays while a reply arrives.
+// one for listening (she rests, and now and then she flirts) and one for talking, which plays once for each reply.
 // With a model on the phone it is the still, because that model needs the graphics chip and the memory for itself.
 
 function picture(url) {
@@ -29,26 +29,25 @@ export async function showPortrait(stage, { moving = true, base = './face/' } = 
     if (!calm) films = play(still, base);
   } else still.classList.add('drifting');
   return {
-    think: () => mood('thinking'), say: text => { mood('speaking'); films.talk(text); }, hush: () => { mood('idle'); films.rest(); },
+    think: () => mood('thinking'), say: () => { mood('speaking'); films.talk(); }, hush: () => { mood('idle'); films.rest(); },
     remove: () => { films.stop(); delete stage.dataset.mood; stage.replaceChildren(); }
   };
 }
 
 // Where each film is best entered from the other, in seconds. Her pose there is the closest match.
-const BEFORE_SHE_SPEAKS = 1.08, AT_REST = 3.5, BEFORE_SHE_SMILES = 10.6;
+const BEFORE_SHE_SPEAKS = 0, SMILING = 12;
 const FADE = 320;
-// She talks for about as long as it takes to read the reply, within reason.
-const talkFor = letters => Math.min(9000, Math.max(2400, letters * 40));
 
 function play(still, base) {
   const idle = screen('idle'), talk = screen('talk');
-  let gone = false, talking = false, letters = 0, since = 0, turn = 0, ending = 0;
+  let gone = false, talking = false, spoken = false, turn = 0;
 
   function screen(name) {
     const video = document.createElement('video');
     video.className = `maya-film ${name}`;
-    video.muted = video.loop = video.playsInline = true; video.preload = 'auto';
-    for (const attribute of ['muted', 'loop', 'playsinline']) video.setAttribute(attribute, '');
+    video.muted = video.playsInline = true; video.preload = 'auto';
+    video.loop = name === 'idle';
+    for (const attribute of ['muted', 'playsinline']) video.setAttribute(attribute, '');
     video.setAttribute('aria-hidden', 'true');
     return { video, address: '', playing: false };
   }
@@ -77,9 +76,9 @@ function play(still, base) {
     if (talking === to || !talk.address || !idle.playing) return;
     talking = to;
     const mine = ++turn, next = to ? talk : idle;
-    await jump(next.video, to ? BEFORE_SHE_SPEAKS : Math.random() < .5 ? AT_REST : BEFORE_SHE_SMILES);
+    await jump(next.video, to ? BEFORE_SHE_SPEAKS : SMILING);
     if (mine !== turn || gone) return;
-    if (!await start(next)) { if (mine === turn && to) talking = false; return; }
+    if (!await start(next)) { if (mine === turn) { if (to) talking = spoken = false; else talk.video.classList.remove('on'); } return; }
     if (mine !== turn) return;
     talk.video.classList.toggle('on', to);
     await wait(FADE + 60);
@@ -88,6 +87,8 @@ function play(still, base) {
   async function wake() {
     if (await start(talking ? talk : idle)) idle.video.classList.add('on');
   }
+  // The talking film ends by itself, and she goes back to resting.
+  talk.video.addEventListener('ended', () => change(false));
   // If Safari wants a touch before it plays anything, the next one will do.
   document.addEventListener('visibilitychange', wake);
   document.addEventListener('pointerup', wake);
@@ -95,22 +96,11 @@ function play(still, base) {
     .catch(error => console.warn('Her picture stays still:', error));
 
   return {
-    talk(text = '') {
-      clearTimeout(ending);
-      if (!since) { since = Date.now(); letters = 0; }
-      letters += text.length;
-      change(true);
-    },
-    rest() {
-      if (!since) return;
-      const left = Math.max(0, talkFor(letters) - (Date.now() - since));
-      since = 0;
-      clearTimeout(ending);
-      ending = setTimeout(() => change(false), left);
-    },
+    // Called for every piece of a reply; only the first one that finds her ready makes her talk.
+    talk() { if (!spoken && !talking && talk.address && idle.playing) { spoken = true; change(true); } },
+    rest() { spoken = false; },
     stop() {
       gone = true;
-      clearTimeout(ending);
       document.removeEventListener('visibilitychange', wake);
       document.removeEventListener('pointerup', wake);
       for (const { video, address } of [idle, talk]) {
