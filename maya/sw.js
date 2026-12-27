@@ -1,7 +1,7 @@
 /* Keeps Maya opening offline (the models themselves are kept by the page). Bump VERSION when files change,
    Elena's shared ones included.
    Elena, Elena GF, Quill, Hush and Lab share this site, so only ever touch caches whose name starts with "maya-". */
-const VERSION = 'maya-v2';
+const VERSION = 'maya-v3';
 const FILES = ['./', 'index.html', 'src/main.js', 'src/storage.js', 'src/portrait.js', 'src/look.css', 'face/portrait.webp', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png',
   '../elena/src/style.css', '../elena/src/gemini.js', '../elena/vendor/web-llm.js'];
 
