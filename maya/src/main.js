@@ -23,16 +23,17 @@ const MODELS = {
     context: 3072
   },
   llama_abliterated: {
-  model_id: "Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC",
-  model: "https://huggingface.co/Sandoche/Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC",
-  context: 4096, // Typical context window for 1B models
-},
-deepseek_abliterated: {
-  model_id: "DeepSeek-R1-Distill-Qwen-1.5B-abliterated-q4f16_1-MLC",
-  model: "https://huggingface.co/willopcbeta/DeepSeek-R1-Distill-Qwen-1.5B-abliterated-q4f16_1-MLC",
-  model_lib: "https://huggingface.co/mitulagr2/DeepSeek-R1-Distill-Qwen-1.5B-q4f16_1-MLC/resolve/main/DeepSeek-R1-Distill-Qwen-1.5B-q4f16_1-webgpu.wasm",
-  context: 4096,
-},
+    name: 'Llama Abliterated',
+    f16: 'Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC',
+    f32: 'Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC',
+    context: 4096
+  },
+  deepseek_abliterated: {
+    name: 'DeepSeek Abliterated',
+    f16: 'DeepSeek-R1-Distill-Qwen-1.5B-abliterated-q4f16_1-MLC',
+    f32: 'DeepSeek-R1-Distill-Qwen-1.5B-abliterated-q4f16_1-MLC',
+    context: 4096
+};
   // This one answers online, with the user's own key. Everything else runs on the phone.
   gemini: { name: 'Gemini', online: true }
 };
