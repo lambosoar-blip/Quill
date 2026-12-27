@@ -22,6 +22,17 @@ const MODELS = {
     f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC',
     context: 3072
   },
+  llama_abliterated: {
+  model_id: "Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC",
+  model: "https://huggingface.co/Sandoche/Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC",
+  context: 4096, // Typical context window for 1B models
+},
+deepseek_abliterated: {
+  model_id: "DeepSeek-R1-Distill-Qwen-1.5B-abliterated-q4f16_1-MLC",
+  model: "https://huggingface.co/willopcbeta/DeepSeek-R1-Distill-Qwen-1.5B-abliterated-q4f16_1-MLC",
+  model_lib: "https://huggingface.co/mitulagr2/DeepSeek-R1-Distill-Qwen-1.5B-q4f16_1-MLC/resolve/main/DeepSeek-R1-Distill-Qwen-1.5B-q4f16_1-webgpu.wasm",
+  context: 4096,
+},
   // This one answers online, with the user's own key. Everything else runs on the phone.
   gemini: { name: 'Gemini', online: true }
 };
