@@ -51,7 +51,18 @@ const SERVICES = {
 
 const CAN_OPFS = !!(navigator.storage && navigator.storage.getDirectory && window.FileSystemFileHandle && 'createWritable' in FileSystemFileHandle.prototype);
 const MODEL_STORE = Object.assign({}, prebuiltAppConfig, CAN_OPFS ? { cacheBackend: 'opfs', opfsAccessMode: 'async' } : {});
+// Register custom abliterated models not in the official WebLLM catalog
+MODEL_STORE.model_list.push({
+  model_id: 'Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC',
+  model: 'https://huggingface.co/Sandoche/Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC',
+  model_lib: 'https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/Llama-3.2-1B-Instruct-q4f16_1-ctx4k_cs1k-webgpu.wasm'
+});
 
+MODEL_STORE.model_list.push({
+  model_id: 'DeepSeek-R1-Distill-Qwen-1.5B-abliterated-q4f16_1-MLC',
+  model: 'https://huggingface.co/willopcbeta/DeepSeek-R1-Distill-Qwen-1.5B-abliterated-q4f16_1-MLC',
+  model_lib: 'https://huggingface.co/mitulagr2/DeepSeek-R1-Distill-Qwen-1.5B-q4f16_1-MLC/resolve/main/DeepSeek-R1-Distill-Qwen-1.5B-q4f16_1-webgpu.wasm'
+});
 // Who she is comes from the user alone (Settings > Her personality). These rules hold whatever it says.
 const RULES = `ALWAYS TRUE, WHATEVER THE DESCRIPTION SAYS
 - You are an adult, and this app is for adults. If the user says or clearly shows that they are under 18, stay friendly and leave out all flirting and anything sexual, from then on.
