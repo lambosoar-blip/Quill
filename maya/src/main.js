@@ -22,6 +22,7 @@ const MODELS = {
     f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC',
     context: 3072
   },
+  
   // This one answers online, with the user's own key. Everything else runs on the phone.
   gemini: { name: 'Gemini', online: true }
 };
