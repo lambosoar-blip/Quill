@@ -22,10 +22,16 @@ const MODELS = {
     f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC',
     context: 3072
   },
-  // The only build there is needs a graphics chip with shader-f16 (iPhone 14 Pro Max has it).
+  // These two come in one build only, which needs a graphics chip with shader-f16 (iPhone 14 Pro Max has it).
   llama_abliterated: {
     name: 'Llama Abliterated',
     f16: 'Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC',
+    f32: null,
+    context: 3072
+  },
+  juniper_abliterated: {
+    name: 'Juniper Abliterated',
+    f16: 'Qwen2.5-1.5B-abliterated-q4f16_1-MLC',
     f32: null,
     context: 3072
   },
@@ -45,15 +51,18 @@ const SERVICES = {
 };
 
 const CAN_OPFS = !!(navigator.storage && navigator.storage.getDirectory && window.FileSystemFileHandle && 'createWritable' in FileSystemFileHandle.prototype);
-// A model that is not in the library's own list. It has the same shape as Willow, so it runs on Willow's engine file.
+// Models that are not in the library's own list. Each has the same shape as Willow or Juniper, so it runs on that one's engine file.
 const ABLITERATED = 'https://huggingface.co/Sandoche/Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC';
-const willowRecord = prebuiltAppConfig.model_list.find(record => record.model_id === MODELS.willow.f16);
+const JUNIPER_ABLITERATED = 'https://huggingface.co/Akatukisatuki/Qwen2.5-1.5B-abliterated-q4f16_1-MLC';
+const like = (key, model, model_id) => ({ ...prebuiltAppConfig.model_list.find(record => record.model_id === MODELS[key].f16), model, model_id });
 const MODEL_STORE = {
   ...prebuiltAppConfig,
   ...(CAN_OPFS ? { cacheBackend: 'opfs', opfsAccessMode: 'async' } : {}),
-  model_list: [...prebuiltAppConfig.model_list, { ...willowRecord, model: ABLITERATED, model_id: MODELS.llama_abliterated.f16 }]
+  model_list: [...prebuiltAppConfig.model_list,
+    like('willow', ABLITERATED, MODELS.llama_abliterated.f16),
+    like('juniper', JUNIPER_ABLITERATED, MODELS.juniper_abliterated.f16)]
 };
-// Its list of files still has the name from before the library renamed it; the contents are the same.
+// The Llama one's list of files still has the name from before the library renamed it; the contents are the same.
 const plainFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = (input, options) => {
   const url = typeof input === 'string' ? input : input?.url || String(input);
