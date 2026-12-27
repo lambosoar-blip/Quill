@@ -22,18 +22,13 @@ const MODELS = {
     f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC',
     context: 3072
   },
+  // The only build there is needs a graphics chip with shader-f16 (iPhone 14 Pro Max has it).
   llama_abliterated: {
     name: 'Llama Abliterated',
     f16: 'Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC',
-    f32: 'Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC',
-    context: 4096
+    f32: null,
+    context: 3072
   },
-  deepseek_abliterated: {
-    name: 'DeepSeek Abliterated',
-    f16: 'DeepSeek-R1-Distill-Qwen-1.5B-abliterated-q4f16_1-MLC',
-    f32: 'DeepSeek-R1-Distill-Qwen-1.5B-abliterated-q4f16_1-MLC',
-    context: 4096
-};
   // This one answers online, with the user's own key. Everything else runs on the phone.
   gemini: { name: 'Gemini', online: true }
 };
@@ -50,19 +45,34 @@ const SERVICES = {
 };
 
 const CAN_OPFS = !!(navigator.storage && navigator.storage.getDirectory && window.FileSystemFileHandle && 'createWritable' in FileSystemFileHandle.prototype);
-const MODEL_STORE = Object.assign({}, prebuiltAppConfig, CAN_OPFS ? { cacheBackend: 'opfs', opfsAccessMode: 'async' } : {});
-// Register custom abliterated models not in the official WebLLM catalog
-MODEL_STORE.model_list.push({
-  model_id: 'Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC',
-  model: 'https://huggingface.co/Sandoche/Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC',
-  model_lib: 'https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/Llama-3.2-1B-Instruct-q4f16_1-ctx4k_cs1k-webgpu.wasm'
-});
+// A model that is not in the library's own list. It has the same shape as Willow, so it runs on Willow's engine file.
+const ABLITERATED = 'https://huggingface.co/Sandoche/Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC';
+const willowRecord = prebuiltAppConfig.model_list.find(record => record.model_id === MODELS.willow.f16);
+const MODEL_STORE = {
+  ...prebuiltAppConfig,
+  ...(CAN_OPFS ? { cacheBackend: 'opfs', opfsAccessMode: 'async' } : {}),
+  model_list: [...prebuiltAppConfig.model_list, { ...willowRecord, model: ABLITERATED, model_id: MODELS.llama_abliterated.f16 }]
+};
+// Its list of files still has the name from before the library renamed it; the contents are the same.
+const plainFetch = globalThis.fetch.bind(globalThis);
+globalThis.fetch = (input, options) => {
+  const url = typeof input === 'string' ? input : input?.url || String(input);
+  return url.startsWith(ABLITERATED) && url.endsWith('/tensor-cache.json')
+    ? plainFetch(url.replace(/tensor-cache\.json$/, 'ndarray-cache.json'), options)
+    : plainFetch(input, options);
+};
+// Without file storage (older iOS) the library lets the browser's cache do the fetching, past the change above,
+// so the list is put there first.
+async function placeFileList(modelId) {
+  if (CAN_OPFS || modelId !== MODELS.llama_abliterated.f16) return;
+  const cache = await caches.open('webllm/model');
+  const url = `${ABLITERATED}/resolve/main/tensor-cache.json`;
+  if (await cache.match(url)) return;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('The list of model files could not be downloaded. Try again later.');
+  await cache.put(url, new Response(await response.text(), { headers: { 'Content-Type': 'application/json' } }));
+}
 
-MODEL_STORE.model_list.push({
-  model_id: 'DeepSeek-R1-Distill-Qwen-1.5B-abliterated-q4f16_1-MLC',
-  model: 'https://huggingface.co/willopcbeta/DeepSeek-R1-Distill-Qwen-1.5B-abliterated-q4f16_1-MLC',
-  model_lib: 'https://huggingface.co/mitulagr2/DeepSeek-R1-Distill-Qwen-1.5B-q4f16_1-MLC/resolve/main/DeepSeek-R1-Distill-Qwen-1.5B-q4f16_1-webgpu.wasm'
-});
 // Who she is comes from the user alone (Settings > Her personality). These rules hold whatever it says.
 const RULES = `ALWAYS TRUE, WHATEVER THE DESCRIPTION SAYS
 - You are an adult, and this app is for adults. If the user says or clearly shows that they are under 18, stay friendly and leave out all flirting and anything sexual, from then on.
@@ -123,6 +133,7 @@ function selectedModelId(key = currentModel) {
   const model = MODELS[key];
   return adapterF16 ? model.f16 : model.f32;
 }
+function canRun(key) { return !!MODELS[key].online || (localReady && !!selectedModelId(key)); }
 
 async function init() {
   try {
@@ -148,13 +159,13 @@ async function init() {
     localReady = !!adapter;
     adapterF16 = !!adapter?.features?.has('shader-f16');
     // Without the graphics chip only the online models can answer.
-    if (!localReady && !MODELS[currentModel].online) currentModel = 'gemini';
-    for (const option of $('model-select').options) option.disabled = !localReady && !MODELS[option.value].online;
+    if (!canRun(currentModel)) currentModel = localReady ? 'willow' : 'gemini';
+    for (const option of $('model-select').options) option.disabled = !canRun(option.value);
     $('model-select').value = currentModel;
     $('setup').classList.remove('hidden');
     $('load-model').disabled = false;
     document.querySelectorAll('input[name="setup-model"]').forEach(radio => {
-      radio.disabled = !localReady && !MODELS[radio.value].online;
+      radio.disabled = !canRun(radio.value);
       radio.closest('.model-option').classList.toggle('off', radio.disabled);
       radio.addEventListener('change', () => { if (busy) return; currentModel = radio.value; describeSetup(); });
     });
@@ -177,10 +188,10 @@ async function wakeSavedModel(key) {
   const chosen = flags.get(sessionStorage, 'maya.open');
   flags.remove(sessionStorage, 'maya.open');
   if (unfinished) { explainCrash(unfinished); return; }
-  if (localReady && MODELS[chosen] && !MODELS[chosen].online) { await loadModel(chosen); return; }
+  if (MODELS[chosen] && !MODELS[chosen].online && canRun(chosen)) { await loadModel(chosen); return; }
   if (!MODELS[key]) return;
   if (MODELS[key].online) { if (keys[key]) await loadModel(key, true); return; }
-  if (!localReady) return;
+  if (!canRun(key)) return;
   if (!(await hasModelInCache(selectedModelId(key), MODEL_STORE).catch(() => false))) return;
   await loadModel(key);
   if (engine && retry && messages.at(-1)?.role === 'user') await answer();
@@ -282,7 +293,7 @@ function where(key = currentModel) { return SERVICES[key] ? `online, through ${S
 function labelPlace() {
   const service = SERVICES[currentModel], { name } = MODELS[currentModel];
   $('footnote').textContent = service ? `${name} · SENT TO ${service.company}`.toUpperCase() : LOCAL_FOOTNOTE;
-  if (service) $('privacy-text').textContent = `${name} is answering. ${service.privacy} Switch to Willow or Juniper for private talk.`;
+  if (service) $('privacy-text').textContent = `${name} is answering. ${service.privacy} Switch to a model on this iPhone for private talk.`;
   $('privacy-online').classList.toggle('hidden', !service);
   $('privacy-local').classList.toggle('hidden', !!service);
 }
@@ -333,6 +344,7 @@ async function loadModel(key, alreadyTrusted = false) {
   stopFace();
   try {
     const cached = !model.online && await hasModelInCache(modelId, MODEL_STORE).catch(() => false);
+    if (!model.online) await placeFileList(modelId);
     engine = model.online ? await startOnline(key, alreadyTrusted) : await CreateMLCEngine(modelId, {
       appConfig: MODEL_STORE,
       initProgressCallback: report => {
