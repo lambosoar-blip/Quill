@@ -6,7 +6,7 @@
   "display": "standalone",
   "background_color": "#14191b",
   "theme_color": "#14191b",
-  "description": "A warm, observant and flirtatious AI companion.",
+  "description": "An AI companion with the personality you give her.",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }

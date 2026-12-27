@@ -28,3 +28,6 @@
 .phone-busy .maya-still{animation-play-state:paused}
 @media(min-width:600px){.has-face .stage{-webkit-mask-image:linear-gradient(#000 76%,transparent),linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);mask-image:linear-gradient(#000 76%,transparent),linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}}
 @media(max-height:520px){.has-face .conversation{margin-top:0}}
+.traits-input{width:100%;margin:18px 0 12px;padding:13px 14px;resize:vertical;border:1px solid #3f5056;border-radius:13px;background:#1d2629;color:var(--ink);font:14px/1.6 var(--sans);outline:none}.traits-input:focus{border-color:var(--accent)}.traits-input::placeholder{color:#7f8c8f}
+.quiet{border:0;background:none;color:var(--muted);font:13px var(--sans);padding:14px;margin-top:4px;cursor:pointer}
+@media(hover:none){.traits-input{font-size:16px}}
