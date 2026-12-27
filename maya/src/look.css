@@ -10,15 +10,16 @@
 .has-face .stage{-webkit-mask-image:linear-gradient(#000 76%,transparent);mask-image:linear-gradient(#000 76%,transparent)}
 .has-face .topbar{background:none}.has-face .topbar .status,.has-face .topbar .icon-button{color:#d5dfdd}
 .has-face .conversation{margin-top:calc(var(--face) * .8)}
-.maya-still,.maya-shade{position:absolute;inset:0;width:100%;height:100%;display:block}
-.maya-still{object-fit:cover;object-position:46% 0}
+.maya-still,.maya-film,.maya-shade{position:absolute;inset:0;width:100%;height:100%;display:block}
+.maya-still,.maya-film{object-fit:cover;object-position:46% 0}
+.maya-film{opacity:0;transition:opacity .8s ease}.maya-film.on{opacity:1}
 /* Dusk around her, so that a white wall does not glare in a dark page. It lies over the wall, and hardly over her. */
 .maya-shade{background:radial-gradient(ellipse 52% 62% at 48% 50%,transparent 45%,#14191bb8 100%),linear-gradient(#14191bd9 env(safe-area-inset-top),#14191b40 calc(env(safe-area-inset-top) + 74px),#14191b00 55%)}
-.maya-light{position:absolute;inset:-35%;opacity:.16;mix-blend-mode:screen;transition:opacity 1.6s ease;
+.maya-light{position:absolute;inset:-35%;opacity:.1;transition:opacity 1.6s ease;
   background:radial-gradient(ellipse 22% 9% at 30% 34%,#bfeaf0,transparent),radial-gradient(ellipse 16% 7% at 58% 27%,#a9dfe8,transparent),radial-gradient(ellipse 26% 8% at 66% 52%,#bfeaf0,transparent),radial-gradient(ellipse 18% 6% at 38% 62%,#a9dfe8,transparent),radial-gradient(ellipse 14% 6% at 50% 44%,#d8f6f6,transparent)}
-.stage[data-mood=thinking] .maya-light{opacity:.07}.stage[data-mood=speaking] .maya-light{opacity:.27}
+.stage[data-mood=thinking] .maya-light{opacity:.04}.stage[data-mood=speaking] .maya-light{opacity:.18}
 @media(prefers-reduced-motion:no-preference){
-  .maya-still{transform-origin:48% 60%;animation:maya-drift 14s ease-in-out infinite alternate}
+  .maya-still.drifting{transform-origin:48% 60%;animation:maya-drift 14s ease-in-out infinite alternate}
   .maya-light{animation:maya-water 19s ease-in-out infinite alternate}
 }
 @keyframes maya-drift{to{transform:scale(1.03) translate(-.5%,-.4%)}}
