@@ -12,7 +12,7 @@
 .has-face .conversation{margin-top:calc(var(--face) * .8)}
 .maya-still,.maya-film,.maya-shade{position:absolute;inset:0;width:100%;height:100%;display:block}
 .maya-still,.maya-film{object-fit:cover;object-position:46% 0}
-.maya-film{opacity:0;transition:opacity .8s ease}.maya-film.on{opacity:1}
+.maya-film{opacity:0;transition:opacity .32s ease}.maya-film.on{opacity:1}
 /* Dusk around her, so that a white wall does not glare in a dark page. It lies over the wall, and hardly over her. */
 .maya-shade{background:radial-gradient(ellipse 52% 62% at 48% 50%,transparent 45%,#14191bb8 100%),linear-gradient(#14191bd9 env(safe-area-inset-top),#14191b40 calc(env(safe-area-inset-top) + 74px),#14191b00 55%)}
 .maya-light{position:absolute;inset:-35%;opacity:.1;transition:opacity 1.6s ease;
