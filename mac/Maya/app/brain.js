@@ -356,10 +356,9 @@ function places(words, opt) {
     out.push({ url: 'https://www.bing.com/news/search?format=rss&q=' + q, read: readFeed, strict: w });
     out.push({ url: 'https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=' + q, read: readFeed });
     if (!opt.music) out.push({ url: 'https://en.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrlimit=3&prop=extracts&exintro=1&explaintext=1&exchars=1200&gsrsearch=' + q, read: readWikipedia, strict: w });
-    out.push({ url: 'https://www.bing.com/search?format=rss&q=' + q, read: readFeed, strict: w });
   });
   if (opt.music) {
-    if (jazz) out.unshift({ url: 'https://www.theguardian.com/music/jazz/rss', read: readFeed });
+    if (jazz) out.unshift({ url: 'https://www.theguardian.com/music/jazz/rss', read: readFeed }, { url: 'https://itunes.apple.com/us/rss/topalbums/limit=100/genre=11/json', read: readChart });
     out.unshift({ url: 'https://daily.bandcamp.com/feed', read: readFeed, strict: jazz ? 'jazz' : words[0] });
   }
   return out;
@@ -371,6 +370,13 @@ function fits(find, words) {
   if (!telling.length) return true;
   var text = ' ' + plain(find.title + ' ' + find.about) + ' ';
   return telling.filter(function (w) { return text.indexOf(' ' + w.slice(0, Math.max(3, Math.min(w.length - 1, 6)))) >= 0; }).length >= Math.floor(telling.length / 2) + 1;
+}
+function readChart(text) { // the jazz albums that sell in Apple's shop, only the new ones, as one find
+  var list, day = ymd(now() - 45 * DAY);
+  try { list = JSON.parse(text).feed.entry; } catch (e) { return []; }
+  list = (list || []).filter(function (a) { return a['im:name'] && a['im:artist'] && a['im:releaseDate'] && a['im:releaseDate'].label.slice(0, 10) >= day; }).slice(0, 25)
+    .map(function (a) { return a['im:artist'].label + ', ' + a['im:name'].label + ' (' + a['im:releaseDate'].label.slice(0, 10) + (a.rights ? ', ' + clip(a.rights.label, 50) : '') + ')'; });
+  return list.length ? [{ title: 'Newest among the best-selling jazz albums. Selling is not the same as mattering', url: 'https://music.apple.com/us/genre/music-jazz/id11', site: 'Apple Music', about: list.join('; '), at: 0, whole: true }] : [];
 }
 function readWikipedia(text) {
   var pages, out = [];
