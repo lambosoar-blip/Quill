@@ -145,6 +145,24 @@
       <p><span id="s-tav-state" class="small"></span> <button id="s-tav-off" class="link">Remove the key</button></p>
       <p><button class="button" data-open="https://app.tavily.com/">Get a key from Tavily</button></p>
 
+      <div id="s-sync">
+        <h3>Together with the iPhone</h3>
+        <div id="y-off">
+          <p class="lead">The conversation, the notebook, her personality and her days can be the same on this Mac and on your iPhone. No account is needed: one device makes a code, and the other takes it.</p>
+          <p><button id="y-start" class="button">Make a code here</button></p>
+          <div class="adder"><input id="y-code" class="field" type="text" autocomplete="off" spellcheck="false" placeholder="Or type the code from your iPhone"><button id="y-join" class="button">Use this code</button></div>
+        </div>
+        <div id="y-on">
+          <p id="y-last" class="lead"></p>
+          <p>On the iPhone, open Maya’s menu, then Sync with your Mac, and enter this code:</p>
+          <p id="y-show" class="code"></p>
+          <p class="small">Keep the code to yourself: whoever has it can read everything you share. If you lose the code and both devices, nobody can open the shared copy again.</p>
+          <p><button id="y-now" class="button">Sync now</button> <span id="y-buttons"></span></p>
+        </div>
+        <p id="y-problem" class="problem"></p>
+        <p class="small">Everything is locked on this Mac before it leaves, so the service in between keeps only text it can’t read. Your Gemini and Tavily keys are never shared. A new conversation, or something you remove, is new or removed on both. If both already have a personality, the one on the device that made the code stays.</p>
+      </div>
+
       <h3>Your name</h3>
       <div class="line"><input id="s-name" class="field" type="text" maxlength="40"></div>
 

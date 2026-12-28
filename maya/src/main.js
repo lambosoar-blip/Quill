@@ -3,6 +3,7 @@ import { CreateMLCEngine, hasModelInCache, prebuiltAppConfig } from '../../elena
 import { openDB } from './storage.js';
 import { showPortrait } from './portrait.js';
 import { clearPieces, fetchInPieces, stayAwake } from './download.js';
+import { createTogether, noteKey } from './together.js';
 import { createGemini } from '../../elena/src/gemini.js';
 
 // The library is the copy Hush uses, plus one change (see Elena's README). Read long prompts in small
@@ -49,7 +50,7 @@ const MODELS = {
 };
 
 // What the online service needs, and what she says about it.
-const FREE_USE = 'Your messages, the recent conversation, your saved notes and her personality go to';
+const FREE_USE = 'Your messages, the recent conversation, your saved notes, her personality and her days go to';
 const SERVICES = {
   gemini: {
     create: createGemini, setting: 'geminiKey', company: 'Google', link: 'https://aistudio.google.com/apikey',
@@ -114,7 +115,7 @@ function character() {
   return `You are Maya, an AI companion talking with the user.
 
 YOUR PERSONALITY, AS THE USER DESCRIBED IT
-${traits || NO_TRAITS}
+${(MODELS[currentModel].online ? traits : traits?.slice(0, 1200)) || NO_TRAITS}
 
 Let the description shape how you speak, what you notice and how you treat the user, in every reply. If earlier replies in this conversation sound different, follow the description, not them. Do not recite it.
 
@@ -173,6 +174,7 @@ async function init() {
     renderMemories();
     traits = (await db.get('settings', 'traits'))?.value ?? null;
     showTraits();
+    await startTogether();
     faceWanted = (await db.get('settings', 'face'))?.value !== false;
     labelFace();
     showTrouble();
@@ -262,15 +264,17 @@ async function saveTraits(text) {
   traits = text;
   await db.put('settings', { key: 'traits', value: text });
   showTraits();
+  if (changed) together?.sync();
   return changed;
 }
 // Earlier replies pull her back to how she used to sound, so offer a clean page. Notes stay either way.
 async function offerFreshStart() {
   if (!messages.length) return;
-  if (!confirm('Start a new conversation too? Her earlier replies can pull her back to her old manner. Your saved notes stay. Cancel keeps this conversation.')) return;
+  if (!confirm('Start a new conversation too? Her earlier replies can pull her back to her old manner. Your saved notes stay. Cancel keeps this conversation.' + onBoth())) return;
   await db.clear('messages');
   messages = [];
   renderMessages();
+  together?.sync();
 }
 function askTraits() {
   const before = ['setup', 'app'].filter(id => !$(id).classList.contains('hidden'));
@@ -444,20 +448,47 @@ function systemPrompt() {
   const [count, size] = MODELS[currentModel].online ? [80, 12000] : [12, 1800];
   const notes = memories.slice(-count).map(item => `• ${item.content}`).join('\n').slice(0, size);
   const memoryBlock = notes ? `\n\nSAVED NOTES ABOUT THE USER\n${notes}` : '\n\nSAVED NOTES\nThere are no saved notes yet. Do not infer personal facts.';
-  return character() + memoryBlock;
+  return character() + memoryBlock + herDays();
 }
 
-function renderMessages() {
+function renderMessages(down = true) {
   const root = $('messages');
   root.replaceChildren();
   $('intro').classList.toggle('hidden', messages.length > 0);
-  for (const message of messages) {
+  if (messages.length > shownMessages) {
+    const more = document.createElement('button');
+    more.type = 'button'; more.className = 'quiet'; more.textContent = 'Show earlier messages';
+    more.addEventListener('click', () => {
+      const talk = $('conversation'), below = talk.scrollHeight - talk.scrollTop;
+      shownMessages += 200; renderMessages(false); talk.scrollTop = talk.scrollHeight - below;
+    });
+    root.append(more);
+  }
+  for (const message of messages.slice(-shownMessages)) {
     const node = document.createElement('div');
     node.className = `message ${message.role}`;
-    node.textContent = message.content;
+    node.textContent = message.more ? message.content.replace(/\s?\[\d+\]/g, '') : message.content;
+    if (message.more) node.append(...extras(message));
     root.append(node);
   }
-  scrollToBottom();
+  if (down) scrollToBottom();
+}
+let shownMessages = 200;
+function webLink(url, label) {
+  if (!/^https?:\/\//i.test(url || '')) return document.createTextNode(label);
+  const a = document.createElement('a');
+  a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = label;
+  return a;
+}
+// What the Mac Maya found with her answer: albums and sources.
+function extras({ content, more }) {
+  const cited = (more.sources || []).filter((_, i) => content.includes(`[${i + 1}]`));
+  const links = [
+    ...(more.albums || []).map(a => webLink(a.url, `♪ ${a.title}, ${a.artist}`)),
+    ...(cited.length ? cited : more.sources || []).slice(0, 6).map(s => webLink(s.url, s.title)),
+    ...(more.queries || []).map(q => webLink(`https://www.google.com/search?q=${encodeURIComponent(q)}`, `Google Search: ${q}`))
+  ];
+  return links.map(link => { const line = document.createElement('span'); line.className = 'message-link'; line.append(link); return line; });
 }
 function scrollToBottom() {
   requestAnimationFrame(() => { $('conversation').scrollTop = $('conversation').scrollHeight; });
@@ -486,6 +517,7 @@ function renderMemories() {
       memories = await db.getAll('memories');
       renderMemories();
       toast('Memory removed.');
+      together?.sync();
     });
     row.append(content, remove);
     root.append(row);
@@ -542,7 +574,7 @@ function startReply(limit) {
 
 async function sendMessage(text) {
   busy = true;
-  const user = { id: uuid(), role: 'user', content: text, createdAt: Date.now() };
+  const user = { id: uuid(), role: 'user', content: text, createdAt: Date.now(), online: !!MODELS[currentModel].online };
   messages.push(user);
   await db.put('messages', user);
   renderMessages();
@@ -556,7 +588,7 @@ async function answer() {
   const onPhone = !MODELS[currentModel].online;
   if (onPhone) watch(currentModel, 'reading your message');
   $('app').classList.toggle('phone-busy', onPhone);
-  let assistant = { id: uuid(), role: 'assistant', content: '', createdAt: Date.now() };
+  let assistant = { id: uuid(), role: 'assistant', content: '', createdAt: Date.now(), online: !onPhone };
   try {
     // Reset model-side chat state and reconstruct from our own persisted transcript.
     // This avoids depending on hidden KV state between turns in Safari.
@@ -612,6 +644,8 @@ async function answer() {
     activeAssistantNode = null;
     setGenerating(false);
     busy = false;
+    if (drawLater) { drawLater = false; renderMessages(); }
+    together?.sync();
     $('message-input').disabled = false;
     $('message-input').focus();
   }
@@ -635,6 +669,8 @@ $('menu-button').addEventListener('click', () => openPanel('drawer'));
 $('close-drawer').addEventListener('click', closePanels);
 $('close-memories').addEventListener('click', closePanels);
 $('close-traits').addEventListener('click', closePanels);
+$('close-sync').addEventListener('click', closePanels);
+$('close-days').addEventListener('click', closePanels);
 $('backdrop').addEventListener('click', closePanels);
 function openPanel(id) {
   closePanels();
@@ -645,6 +681,8 @@ function closePanels() {
   $('drawer').classList.remove('open');
   $('memory-panel').classList.remove('open');
   $('traits-panel').classList.remove('open');
+  $('sync-panel').classList.remove('open');
+  $('days-panel').classList.remove('open');
   $('backdrop').classList.add('hidden');
 }
 $('show-memories').addEventListener('click', async () => {
@@ -696,6 +734,7 @@ $('memory-form').addEventListener('submit', async event => {
   input.value = '';
   renderMemories();
   toast('A note for next time.');
+  together?.sync();
 });
 // Changing the conversation while a reply is being written would put the reply in the wrong place.
 function waitForReply() {
@@ -707,7 +746,7 @@ $('switch-model').addEventListener('click', async () => {
   const next = $('model-select').value;
   if (next === currentModel) { toast('That is already the selected model.'); return; }
   if (!confirm(MODELS[next].online
-    ? `Switch to ${MODELS[next].name}? This conversation, your saved notes and her personality will go to ${SERVICES[next].company} with every reply.`
+    ? `Switch to ${MODELS[next].name}? This conversation, your saved notes, her personality and her days will go to ${SERVICES[next].company} with every reply.`
     : `Switch to ${MODELS[next].name}? The current model will be unloaded.`)) { $('model-select').value = currentModel; return; }
   busy = true;
   $('switch-model').disabled = true;
@@ -735,26 +774,29 @@ $('switch-model').addEventListener('click', async () => {
 });
 $('new-chat').addEventListener('click', async () => {
   if (waitForReply()) return;
-  if (!confirm('Start a new conversation? Saved memories will remain.')) return;
+  if (!confirm('Start a new conversation? Saved memories will remain.' + onBoth())) return;
   await db.clear('messages');
   messages = [];
   renderMessages();
   toast('A clean page.');
+  together?.sync();
 });
 $('clear-chat').addEventListener('click', async () => {
   if (waitForReply()) return;
-  if (!confirm('Delete the conversation? Saved memories will remain.')) return;
+  if (!confirm('Delete the conversation? Saved memories will remain.' + onBoth())) return;
   await db.clear('messages');
   messages = [];
   renderMessages();
   closePanels();
   toast('Conversation cleared.');
+  together?.sync();
 });
 $('clear-all').addEventListener('click', async () => {
   if (waitForReply()) return;
-  if (!confirm('Permanently erase all conversations, memories, her personality and saved model preference from this browser?')) return;
+  if (!confirm('Permanently erase all conversations, memories, her personality and saved model preference from this browser?' + (together?.state().on ? ' This iPhone also leaves the sync. Your Mac and the shared copy stay as they are.' : ''))) return;
+  together?.leave(); theirs = {}; shareAll = false; await writes;
   await Promise.all(['messages', 'memories', 'settings'].map(store => db.clear(store)));
-  messages = []; memories = []; for (const name in keys) keys[name] = ''; labelKeys();
+  messages = []; memories = []; showSync(); for (const name in keys) keys[name] = ''; labelKeys();
   flags.remove(localStorage, 'maya.trouble'); flags.remove(localStorage, 'maya.light'); showTrouble();
   renderMessages(); renderMemories(); closePanels();
   traits = null; showTraits();
@@ -788,19 +830,155 @@ $('import-data').addEventListener('change', async event => {
   try {
     const payload = JSON.parse(await file.text());
     if (!Array.isArray(payload.messages) || !Array.isArray(payload.memories)) throw new Error('This is not a backup of Maya.');
-    if (!confirm('Replace the current conversations and memories with this backup?')) return;
+    if (!confirm('Replace the current conversations and memories with this backup?' + onBoth())) return;
     await db.clear('messages'); await db.clear('memories');
     for (const item of payload.messages) if (item?.id && ['user','assistant'].includes(item.role)) await db.put('messages', item);
     for (const item of payload.memories) if (item?.id && typeof item.content === 'string') await db.put('memories', item);
-    if (typeof payload.settings?.traits === 'string' && payload.settings.traits.trim()) await saveTraits(payload.settings.traits.trim().slice(0, 1200));
+    if (typeof payload.settings?.traits === 'string' && payload.settings.traits.trim()) await saveTraits(payload.settings.traits.trim().slice(0, 4000));
     // The backup's model is left alone: a restore must never quietly change where her words go.
     messages = await db.getAll('messages'); memories = await db.getAll('memories');
     renderMessages(); renderMemories(); $('model-select').value = currentModel;
-    closePanels(); toast('Backup restored.');
+    closePanels(); toast('Backup restored.'); together?.sync();
   } catch (error) { alert(error.message || 'Could not restore that backup.'); }
   finally { event.target.value = ''; }
 });
 $('install-help').addEventListener('click', () => alert('In Safari, tap Share, then Add to Home Screen. Open Maya from the new Home Screen icon. Export a backup periodically; iOS may reclaim website storage.'));
+
+// Together with the Mac. sync.js decides what is newer; here is what this iPhone shares, and how it takes changes over.
+let together = null;
+let theirs = {}; // from the Mac, to read only: her diary, her tasks, her world and what is under way
+let shareAll = false; // also chats had with a model on this iPhone, and chats from before that was noted down
+let drawLater = false;
+let writes = Promise.resolve(), storageFailed = false;
+// One after the other. What has been shared is noted last, and never after a failure: a message that did not
+// reach the storage must not look like one that was removed.
+function write(act) { writes = writes.then(() => { if (!storageFailed) return act(); }).catch(error => { storageFailed = true; console.error('Storage:', error); }); }
+const onBoth = () => together?.state().on ? ' This counts for your Mac too.' : '';
+const EXTRAS = ['label', 'sources', 'queries', 'albums'];
+
+function shared() {
+  const out = {};
+  for (const m of messages) {
+    if (m.failed || !(m.online || shareAll)) continue;
+    out[`m:${m.id}`] = { v: { from: m.role === 'user' ? 'me' : 'maya', text: m.content, at: m.createdAt, ...m.more }, t: m.createdAt };
+  }
+  for (const note of memories) out[noteKey(note.content)] = { v: note.content, t: note.createdAt };
+  if (traits) out['p:personality'] = { v: traits };
+  return out;
+}
+function takeOver(changes) {
+  const talk = new Map(messages.map(m => [m.id, m]));
+  let talkChanged = false, notesChanged = false, daysChanged = false;
+  for (const { k, v } of changes) {
+    const kind = k.slice(0, 2), id = k.slice(2);
+    if (kind === 'm:') {
+      talkChanged = true;
+      if (!v) { talk.delete(id); write(() => db.delete('messages', id)); continue; }
+      const more = Object.fromEntries(EXTRAS.filter(name => v[name]).map(name => [name, v[name]]));
+      const message = { id, role: v.from === 'me' ? 'user' : 'assistant', content: String(v.text), createdAt: Number(v.at) || Date.now(), online: true, ...(Object.keys(more).length && { more }) };
+      talk.set(id, message); write(() => db.put('messages', message));
+    } else if (kind === 'n:') {
+      notesChanged = true;
+      const same = memories.filter(note => noteKey(note.content) === k);
+      memories = memories.filter(note => !same.includes(note));
+      for (const note of same.slice(v ? 1 : 0)) write(() => db.delete('memories', note.id));
+      if (v) { const note = { id: same[0]?.id || uuid(), content: String(v), createdAt: same[0]?.createdAt || Date.now() }; memories.push(note); write(() => db.put('memories', note)); }
+    } else if (k === 'p:personality') {
+      traits = v ? String(v) : ''; showTraits();
+      const value = traits; write(() => db.put('settings', { key: 'traits', value }));
+    } else {
+      daysChanged = true;
+      if (v) theirs[k] = v; else delete theirs[k];
+    }
+  }
+  if (talkChanged) {
+    messages = [...talk.values()].sort((a, b) => a.createdAt - b.createdAt);
+    if (busy) drawLater = true; else renderMessages();
+  }
+  if (notesChanged) { memories.sort((a, b) => a.createdAt - b.createdAt); renderMemories(); }
+  if (daysChanged) { const value = structuredClone(theirs); write(() => db.put('settings', { key: 'theirs', value })); }
+}
+async function startTogether() {
+  theirs = (await db.get('settings', 'theirs'))?.value || {};
+  shareAll = !!(await db.get('settings', 'shareAll'))?.value;
+  together = createTogether((await db.get('settings', 'sync'))?.value || null, {
+    collect: shared, apply: takeOver, changed: showSync, waits: () => busy, owns: key => /^[mn]:/.test(key) || key === 'p:personality',
+    keep: value => write(() => db.put('settings', { key: 'sync', value }))
+  });
+  showSync();
+  together.sync();
+  setInterval(() => { if (!document.hidden) together.sync(); }, 20000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) together.sync(); });
+}
+function showSync() {
+  if (!together) return;
+  const { on, code, last, busy: moving, problem, ready } = together.state();
+  $('show-sync').classList.toggle('hidden', !ready);
+  $('sync-state').textContent = on ? 'On' : 'Off';
+  $('sync-off').classList.toggle('hidden', on);
+  $('sync-on').classList.toggle('hidden', !on);
+  $('sync-code').textContent = code;
+  $('sync-all').checked = shareAll;
+  $('sync-problem').textContent = problem;
+  $('sync-last').textContent = moving && !last ? 'Syncing…' : last ? `In step since ${when(last)}.` : 'Not synced yet.';
+  $('privacy-shared').classList.toggle('hidden', !on);
+  $('show-days').classList.toggle('hidden', !Object.keys(theirs).some(key => /^[dk]:/.test(key)));
+  if ($('days-panel').classList.contains('open')) showDays();
+}
+function when(time) {
+  const day = new Date(time), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(time).setHours(0, 0, 0, 0)) / 864e5);
+  const clock = day.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return `${days === 0 ? 'today' : days === 1 ? 'yesterday' : days === -1 ? 'tomorrow' : day.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} at ${clock}`;
+}
+const pages = () => Object.keys(theirs).filter(key => key.startsWith('d:')).sort().map(key => theirs[key]);
+const sentence = s => s.charAt(0).toUpperCase() + s.slice(1);
+function piece(tag, className, content) { const node = document.createElement(tag); node.className = className; if (content) node.textContent = content; return node; }
+function showDays() {
+  const root = $('days-list');
+  root.replaceChildren();
+  const under = theirs['p:life'] || [], tasks = Object.keys(theirs).filter(key => key.startsWith('k:')).map(key => theirs[key]);
+  if (under.length) root.append(piece('h3', '', 'Under way'), ...under.map(t => piece('p', 'small', `${t.name}. ${t.state}`)));
+  if (tasks.length) root.append(piece('h3', '', 'What she does for you'), ...tasks.map(t =>
+    piece('p', 'small', `${t.title}: ${t.when}${t.paused ? '. Paused.' : t.next ? `. Next: ${t.next > Date.now() ? when(t.next) : 'soon'}.` : '.'}${t.result ? ` Last time: ${t.result}` : ''}`)));
+  if (pages().length) root.append(piece('h3', '', 'Her diary'));
+  for (const page of pages().slice(-60).reverse()) {
+    const entry = piece('div', 'day-entry'), body = piece('p', '');
+    entry.append(piece('p', 'eyebrow', `${sentence(when(new Date(page.when.replace(' ', 'T')).getTime()))}${page.mood ? ` · ${page.mood}` : ''}`), body);
+    let at = 0;
+    for (const link of page.text.matchAll(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g)) { body.append(page.text.slice(at, link.index), webLink(link[2], link[1])); at = link.index + link[0].length; }
+    body.append(page.text.slice(at));
+    root.append(entry);
+  }
+}
+// What she did on the Mac, so that she knows it here too. Too long for the models on the phone.
+function herDays() {
+  if (!MODELS[currentModel].online || !(theirs['p:world'] || pages().length)) return '';
+  const diary = pages().slice(-12).map(p => `${p.when}${p.mood ? ` (${p.mood})` : ''}: ${p.text}`).join('\n').slice(-6000);
+  return `\n\nYOUR WORLD\n${String(theirs['p:world'] || 'Not described.').slice(0, 6000)}`
+    + `\n\nUNDER WAY\n${(theirs['p:life'] || []).map(t => `- ${t.name}: ${t.state}`).join('\n') || '- Nothing in particular.'}`
+    + `\n\nYOUR DIARY, NEWEST LAST\n${diary || 'Nothing yet.'}`
+    + '\n\nThis is your own imagined life. Mention it when it fits, never as a list, and do not add large events to it. What the diary says you read, with a link, is real. You write the diary and do your tasks on the user\u2019s Mac; here you cannot look things up on the web, so say so if asked.';
+}
+$('show-sync').addEventListener('click', () => { showSync(); openPanel('sync-panel'); together.sync(); });
+$('show-days').addEventListener('click', () => { showDays(); openPanel('days-panel'); });
+$('sync-begin').addEventListener('click', () => { if (!waitForReply()) together.begin(); });
+$('sync-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (waitForReply()) return;
+  if (together.join($('sync-input').value)) $('sync-input').value = '';
+});
+$('sync-now').addEventListener('click', () => { if (!waitForReply()) together.sync(); });
+$('sync-all').addEventListener('change', async event => {
+  if (event.target.checked && !confirm('Share those chats too? They leave this iPhone, locked. On the Mac, Maya may use them when she talks with Google’s Gemini.')) { event.target.checked = false; return; }
+  shareAll = event.target.checked;
+  await db.put('settings', { key: 'shareAll', value: shareAll });
+  together.sync();
+});
+$('sync-copy').addEventListener('click', () => navigator.clipboard.writeText(together.state().code).then(() => toast('Code copied.'), () => toast('Press on the code to copy it.')));
+$('sync-leave').addEventListener('click', () => { if (confirm('Stop syncing this iPhone? Everything stays on both devices, and new things are no longer shared.')) together.leave(); });
+$('sync-erase').addEventListener('click', () => {
+  if (confirm('Erase the shared copy? Sync then ends on all devices. What is on this iPhone and on your Mac stays there.')) together.erase(done => { if (done) toast('The shared copy is gone.'); });
+});
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Service worker:', error)));

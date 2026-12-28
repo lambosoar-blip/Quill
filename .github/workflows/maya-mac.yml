@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'mac/Maya/**'
+      - 'maya/src/sync.js'
       - '.github/workflows/maya-mac.yml'
   workflow_dispatch:
 

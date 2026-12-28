@@ -4,8 +4,24 @@
 const fs = require('fs'), vm = require('vm'), path = require('path'), assert = require('assert');
 process.env.TZ = 'Indian/Antananarivo';
 const source = fs.readFileSync(path.join(__dirname, '../app/brain.js'), 'utf8');
+const together = fs.readFileSync(path.join(__dirname, '../../../maya/src/sync.js'), 'utf8');
+const { createHmac, createCipheriv, createDecipheriv, randomBytes } = require('crypto'), hex = h => Buffer.from(h, 'hex');
 const sent = [];
 
+// The same locks as in main.m and the iPhone's together.js, and a service that behaves like sync-service.
+const locks = {
+  dice: n => [...randomBytes(n)], hmac: (key, code, text) => createHmac('sha256', key ? hex(key) : code).update(text).digest('hex'),
+  lock(enc, mac, id, words) { const iv = randomBytes(16), c = createCipheriv('aes-256-cbc', hex(enc), iv), b = Buffer.concat([Buffer.from([1]), iv, c.update(words), c.final()]); return Buffer.concat([b, createHmac('sha256', hex(mac)).update(b).update(id).digest()]).toString('base64'); },
+  unlock(enc, mac, id, blob) { const b = Buffer.from(blob, 'base64').subarray(0, -32), d = createDecipheriv('aes-256-cbc', hex(enc), b.subarray(1, 17)); return Buffer.concat([d.update(b.subarray(17)), d.final()]).toString(); }
+};
+function service() {
+  const kept = new Map(); let seq = 0;
+  return q => {
+    const b = q.body; if (b.put.length) seq++;
+    b.put.forEach(p => kept.set(p.id, { id: p.id, blob: p.blob, seq, device: b.device }));
+    return { body: { seq, more: false, items: [...kept.values()].filter(x => x.seq > b.since && x.device !== b.device) } };
+  };
+}
 function mac(start, files = {}) {
   const m = { t: new Date(start).getTime(), files, said: [], notes: [], opened: [], answers: () => ({ status: 200, body: {} }) };
   const queue = [];
@@ -13,9 +29,10 @@ function mac(start, files = {}) {
     clock: () => m.t, random: () => 0.3, read: n => (n in files ? files[n] : null), write: (n, t) => { files[n] = t; },
     http: (id, method, url, headers, body, follow) => { const q = { id, method, url, headers: JSON.parse(headers), body: body && JSON.parse(body), follow }; sent.push(q); queue.push(q); },
     changed() {}, notify: (a, b) => m.notes.push([a, b]), speak: (id, w) => m.said.push(w), hush() {}, open: u => m.opened.push(u),
-    log() {}, onScreen: () => true, files() {}, login() {}, atLogin: () => false, voices: () => '[]'
+    log() {}, onScreen: () => true, files() {}, login() {}, atLogin: () => false, voices: () => '[]',
+    sync: 'http://sync', ...locks
   };
-  const box = vm.createContext({ host }); vm.runInContext(source, box);
+  const box = vm.createContext({ host }); vm.runInContext(together, box); vm.runInContext(source, box);
   m.brain = box.Brain; m.brain.start();
   m.run = () => { let n = 0; while (queue.length) { assert(n++ < 200, 'endless requests'); const q = queue.shift(), a = m.answers(q) || {}; m.brain.httpDone(q.id, a.status === undefined ? 200 : a.status, a.raw || JSON.stringify(a.body || {}), a.location || '', a.error || ''); } };
   m.do = (name, args) => { m.brain.command(name, JSON.stringify(args || {})); m.run(); };
@@ -200,6 +217,38 @@ const tests = {
     assert.equal(new Date(m.brain.inside.googleReset()).toISOString(), '2026-12-28T08:00:00.000Z');
     m.answers = () => words('a'); m.do('send', { text: 'a' }); m.t += 3 * HOUR;
     assert.equal(m.state().meter.requests, 0); assert.equal(m.state().meter.days.at(-2).count, 1);
+  },
+  'two Macs with one code: talk, notes, diary, personality, and what is removed'() {
+    const serve = service(), a = ready(), b = ready('2026-12-28T09:05:00+03:00');
+    for (const m of [a, b]) m.answers = q => /\/sync$/.test(q.url) ? serve(q) : words('Hm.');
+    a.files['diary.md'] = '## 2026-12-28 08:10 \u00b7 calm\nCold coffee again.\n\n'; a.do('personality', { text: 'Warm and dry.' }); a.do('addNote', { text: 'Likes Paul Motian' }); a.do('send', { text: 'From A' });
+    b.do('personality', { text: 'Old one.' }); b.do('addNote', { text: 'Has a cat' });
+    a.do('syncStart'); const code = a.state().sync.code; assert(/^(\w{5}-){4}\w{5}$/.test(code), code);
+    b.do('syncJoin', { code }); a.do('syncNow'); b.do('syncNow');
+    let x = a.state(), y = b.state();
+    assert.deepEqual(y.notes.slice().sort(), ['Has a cat', 'Likes Paul Motian']); assert.deepEqual(x.notes.slice().sort(), y.notes.slice().sort());
+    assert.equal(y.personality, 'Warm and dry.'); assert.equal(b.files['her personality before.md'], 'Old one.');
+    assert.equal(y.diary[0].text, 'Cold coffee again.'); assert.equal(y.diary[0].at, x.diary[0].at);
+    assert.deepEqual(x.messages.map(m => m.text).sort(), y.messages.map(m => m.text).sort()); assert(y.messages.some(m => m.text === 'From A'));
+    assert.equal(y.tasks.length, 1);
+    b.do('removeNote', { text: 'Likes Paul Motian' }); b.t = a.t = b.t + HOUR; a.tick(); assert.deepEqual(a.state().notes, ['Has a cat']);
+    a.do('clearChat'); b.t += HOUR; b.tick(); assert.equal(b.state().messages.length, 0);
+    const from = sent.length; b.t += HOUR; b.tick(); assert.equal(sent.slice(from).filter(q => q.body.put && q.body.put.length).length, 0, 'nothing to send when nothing changed');
+    assert(!/Motian|From A|"k"/.test(JSON.stringify(sent.filter(q => /sync$/.test(q.url)))));
+    // a lost file is fetched again, not removed everywhere
+    delete b.files['notebook.md']; const again = mac('2026-12-28T15:00:00+03:00', b.files); again.answers = b.answers; again.tick(); assert.deepEqual(again.state().notes, ['Has a cat']);
+    a.t = again.t + HOUR; a.tick(); assert.deepEqual(a.state().notes, ['Has a cat']);
+  },
+  'moving old talk to the archive removes nothing on the iPhone'() {
+    const serve = service(), a = ready(), b = ready();
+    for (const m of [a, b]) m.answers = q => /\/sync$/.test(q.url) ? serve(q) : words('Hm.');
+    const many = Array.from({ length: 2999 }, (_, i) => ({ id: 'x' + i, from: i % 2 ? 'maya' : 'me', text: 't' + i, at: 1e12 + i }));
+    const big = mac('2026-12-28T09:00:00+03:00', { ...a.files, 'conversation.json': JSON.stringify({ messages: many, summary: 's', summed: 2900 }) });
+    big.answers = a.answers; big.do('syncStart'); b.do('syncJoin', { code: big.state().sync.code });
+    const had = b.json('conversation.json').messages.length;
+    big.do('send', { text: 'one more' }); assert.equal(big.json('conversation.json').messages.length, 2001);
+    b.do('syncNow'); assert(b.json('conversation.json').messages.length >= Math.min(had, 2000));
+    const c = ready(); c.answers = a.answers; c.do('syncJoin', { code: big.state().sync.code }); assert(/one more/.test(c.files['older conversation.md'] + c.files['conversation.json']));
   },
   'a damaged file is kept aside'() {
     const m = mac('2026-12-28T09:00:00+03:00', { 'conversation.json': '{oops' });

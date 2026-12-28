@@ -29,6 +29,8 @@ picture 1-setup; quit
 unset MAYA_OWN_ROOTS
 echo "== The pretend Google"
 node "$HERE/google.js" 8777 & SERVER=$!
+node "$HERE/iphone.js" serve 8778 & SERVICE=$!
+export MAYA_SYNC=http://127.0.0.1:8778
 export MAYA_API=http://127.0.0.1:8777/ MAYA_MUSIC=http://127.0.0.1:8777/music
 "$APP/Contents/MacOS/Maya" & PID=$!
 expect "the window opens again" "$(text setup)" "Hello"
@@ -49,8 +51,13 @@ picture 3-settings
 click '#nav [data-view=days]'; expect "her diary" "$(text diary)" "line of dialogue"; picture 4-days
 click '#nav [data-view=tasks]'; expect "tasks" "$(text tasks)" "Morning weather"; picture 5-tasks
 click '#nav [data-view=usage]'; expect "the meter" "$(text u-numbers)" "tokens"; picture 6-usage
+click '#nav [data-view=settings]'; click '#y-start'; expect "a sync code" "$(text y-last)" "In step"
+SEEN="$(node "$HERE/iphone.js" join $MAYA_SYNC "$(ask "$(text y-show)")")"
+case "$SEEN" in *"burnt the rice"*) echo "ok   the iPhone can read the Mac's talk";; *) echo "FAIL the iPhone reads: $SEEN"; FAILED=1;; esac
+ask "document.getElementById('s-sync').scrollIntoView();0" >/dev/null; picture 6-sync
+click '#y-now'; click '#nav [data-view=talk]'; expect "the Mac can read the iPhone's" "$(text talk)" "with é and 🎷"
 ps -o rss=,pcpu= -p "$PID" | sed 's/^/memory in KB, processor %: /'
-quit; kill $SERVER
+quit; kill $SERVER $SERVICE
 
 echo "== After opening it again"
 "$APP/Contents/MacOS/Maya" & PID=$!

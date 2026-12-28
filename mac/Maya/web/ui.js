@@ -300,6 +300,10 @@ function drawSettings() {
   $('s-key-state').textContent = S.checking ? 'Checking\u2026' : S.keyProblem || (S.keyOk ? 'The key works.' : S.hasKey ? 'Google does not accept the key any more.' : 'No key yet.');
   $('s-tav-state').textContent = S.tavily.state || (S.tavily.on ? 'Tavily is on: ' + S.tavily.count + ' of 1,000 free searches this month.' : 'No Tavily key.');
   show($('s-tav-off'), S.tavily.on);
+  var y = S.sync;
+  show($('s-sync'), y.ready); show($('y-off'), !y.on); show($('y-on'), y.on);
+  $('y-show').textContent = y.code; $('y-problem').textContent = y.problem;
+  $('y-last').textContent = y.busy ? 'Syncing\u2026' : y.last ? 'In step since ' + dayName(y.last).toLowerCase().replace(/^[a-z]+(?=day )/, cap) + ', ' + clock(y.last) + '.' : 'Not synced yet.';
   once('voices', S.voices, function () {
     var s = empty($('s-voice')), groups = {}, o = el('option', '', 'Choose for me'); o.value = ''; s.appendChild(o);
     S.voices.forEach(function (v) {
@@ -383,6 +387,12 @@ $('s-login').onchange = function () { tell('login'); };
 $('s-name').onchange = function () { set('name', this.value.trim()); };
 $('s-key-go').onclick = function () { if ($('s-key').value.trim()) tell('setKey', { key: $('s-key').value }); $('s-key').value = ''; };
 $('s-tav-go').onclick = function () { if ($('s-tav').value.trim()) tell('setTavily', { key: $('s-tav').value }); $('s-tav').value = ''; };
+$('y-start').onclick = function () { tell('syncStart'); };
+$('y-join').onclick = function () { if ($('y-code').value.trim()) tell('syncJoin', { code: $('y-code').value }); };
+$('y-now').onclick = function () { tell('syncNow'); };
+$('y-buttons').appendChild(sure('Stop on this Mac', 'button', function () { $('y-code').value = ''; tell('syncStop'); }));
+$('y-buttons').appendChild(document.createTextNode(' '));
+$('y-buttons').appendChild(sure('Erase the shared copy', 'button', function () { $('y-code').value = ''; tell('syncErase'); }));
 $('s-tav-off').onclick = function () { tell('setTavily', { key: '' }); };
 $('s-files').onclick = function () { tell('files'); };
 var clear = sure('Start a new conversation', 'button', function () { tell('clearChat'); go('talk'); });

@@ -1,6 +1,6 @@
 # Maya for the Mac
 
-A companion with a life of her own, for OS X 10.11 and later, on Intel and Apple silicon, from one app. She thinks with Google's Gemini and the user's own key, and speaks with Apple's voices. She is separate from the iPhone Maya in `/maya/` and shares only the picture and the rules.
+A companion with a life of her own, for OS X 10.11 and later, on Intel and Apple silicon, from one app. She thinks with Google's Gemini and the user's own key, and speaks with Apple's voices. She shares the picture and the rules with the iPhone Maya in `/maya/`, and, if the user turns on sync, the conversation, notebook, personality and diary too.
 
 - `app/main.m`: the native side (window, menu bar, files, network, voice, notifications, open at login).
 - `app/brain.js`: what she thinks: conversation, notebook, tasks, album checks, diary, usage meter. It runs in JavaScriptCore inside the app, so it works while the window is closed. Plain ES5, because 10.11 has an old engine.
@@ -16,3 +16,4 @@ A companion with a life of her own, for OS X 10.11 and later, on Intel and Apple
 - Her diary is written when the time comes: every four hours by day, or when the Mac wakes or the window opens. She reads one real thing a day.
 - Google cannot be asked how much is left, so the meter counts here. Its day starts at midnight in California. Real daily limits are learned from refusals.
 - On the Mac: `~/Library/Application Support/Maya`. `diary.md`, `notebook.md`, `her personality.md` and `her world.md` are plain text; the key is in `settings.json`, readable only by the user; `problems.txt` lists errors.
+- Sync is optional: `maya/src/sync.js` (copied into the app by `build.sh`) decides what is newer, `brain.js` says what is shared (`shared`, `takeOver`), and `main.m` holds the locks. Keys, settings and the usage count are never shared. The Mac owns the diary and the tasks; the iPhone shows them. `sync.json` is the list of what this Mac has shared. If a file is missing or damaged, everything is fetched again instead of counting as removed. See `/sync-service/`.

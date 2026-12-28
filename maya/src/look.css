@@ -31,3 +31,9 @@
 .traits-input{width:100%;margin:18px 0 12px;padding:13px 14px;resize:vertical;border:1px solid #3f5056;border-radius:13px;background:#1d2629;color:var(--ink);font:14px/1.6 var(--sans);outline:none}.traits-input:focus{border-color:var(--accent)}.traits-input::placeholder{color:#7f8c8f}
 .quiet{border:0;background:none;color:var(--muted);font:13px var(--sans);padding:14px;margin-top:4px;cursor:pointer}
 @media(hover:none){.traits-input{font-size:16px}}
+/* Sync with the Mac, and her days. */
+.sync-code{font:17px ui-monospace,Menlo,monospace;letter-spacing:.04em;line-height:1.7;color:var(--accent-hi);-webkit-user-select:all;user-select:all;margin:8px 0}
+.sync-check{display:flex;gap:11px;align-items:flex-start;font-size:13px;line-height:1.55;margin:12px 0 18px}.sync-check input{accent-color:var(--accent);margin-top:3px}
+.sync-problem{color:var(--danger);font-size:13px;line-height:1.6}#sync-panel .quiet{display:block;padding-left:0}
+.days-list h3{font:20px var(--serif);margin:26px 0 8px}.days-list p{line-height:1.65;margin:0 0 8px}.day-entry{border-left:2px solid #35575c;padding-left:15px;margin:0 0 22px;font-size:14px}.day-entry a,.message-link a{color:var(--accent-hi)}
+.message-link{display:block;margin-top:7px;font-size:12px}

@@ -6,10 +6,63 @@
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <WebKit/WebKit.h>
 #import <Security/Security.h>
+#import <CommonCrypto/CommonCrypto.h>
 #import <UserNotifications/UserNotifications.h>
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"  // the old names are the ones 10.11 has
 
 static NSString *const kID = @"com.vibing.maya";
+
+// ------------------------------------------------------------ locks for sync.js
+// A record is AES-256-CBC, then signed with HMAC-SHA256 over everything and its number: 1 | IV | locked text | signature.
+// maya/src/together.js does the same on the iPhone.
+
+static NSData *utf8(NSString *s) { return [s dataUsingEncoding:NSUTF8StringEncoding] ?: NSData.data; }
+static NSData *bytesOf(NSString *hex) {
+    NSMutableData *d = [NSMutableData data];
+    for (NSUInteger i = 0; i + 1 < hex.length; i += 2) { unsigned char b = strtoul([hex substringWithRange:NSMakeRange(i, 2)].UTF8String, NULL, 16); [d appendBytes:&b length:1]; }
+    return d;
+}
+static NSString *hexOf(NSData *d) {
+    NSMutableString *s = [NSMutableString string];
+    for (NSUInteger i = 0; i < d.length; i++) [s appendFormat:@"%02x", ((const unsigned char *)d.bytes)[i]];
+    return s;
+}
+static NSData *sign(NSData *key, NSArray<NSData *> *parts) {
+    CCHmacContext c;
+    CCHmacInit(&c, kCCHmacAlgSHA256, key.bytes, key.length);
+    for (NSData *p in parts) CCHmacUpdate(&c, p.bytes, p.length);
+    NSMutableData *out = [NSMutableData dataWithLength:CC_SHA256_DIGEST_LENGTH];
+    CCHmacFinal(&c, out.mutableBytes);
+    return out;
+}
+static NSData *aes(CCOperation way, NSData *key, const void *iv, const void *in, size_t length) {
+    if (key.length != kCCKeySizeAES256) return nil;
+    NSMutableData *out = [NSMutableData dataWithLength:length + kCCBlockSizeAES128];
+    size_t done = 0;
+    if (CCCrypt(way, kCCAlgorithmAES, kCCOptionPKCS7Padding, key.bytes, key.length, iv, in, length, out.mutableBytes, out.length, &done) != kCCSuccess) return nil;
+    out.length = done;
+    return out;
+}
+static NSString *lockText(NSData *enc, NSData *mac, NSString *ident, NSString *words) {
+    unsigned char head[17] = {1};
+    if (SecRandomCopyBytes(kSecRandomDefault, 16, head + 1) != errSecSuccess) abort();
+    NSData *text = utf8(words), *locked = aes(kCCEncrypt, enc, head + 1, text.bytes, text.length);
+    if (!locked) abort();  // never send anything unlocked
+    NSMutableData *all = [NSMutableData dataWithBytes:head length:17];
+    [all appendData:locked];
+    [all appendData:sign(mac, @[[all copy], utf8(ident)])];
+    return [all base64EncodedStringWithOptions:0];
+}
+static NSString *unlockText(NSData *enc, NSData *mac, NSString *ident, NSString *blob) {
+    NSData *all = [[NSData alloc] initWithBase64EncodedString:blob options:0];
+    if (all.length < 17 + 16 + 32 || ((const unsigned char *)all.bytes)[0] != 1) return nil;
+    NSData *body = [all subdataWithRange:NSMakeRange(0, all.length - 32)], *mine = sign(mac, @[body, utf8(ident)]);
+    unsigned char wrong = 0;
+    for (int i = 0; i < 32; i++) wrong |= ((const unsigned char *)mine.bytes)[i] ^ ((const unsigned char *)all.bytes)[body.length + i];
+    if (wrong) return nil;
+    NSData *text = aes(kCCDecrypt, enc, (const char *)body.bytes + 1, (const char *)body.bytes + 17, body.length - 17);
+    return text ? [[NSString alloc] initWithData:text encoding:NSUTF8StringEncoding] : nil;
+}
 
 @interface Maya : NSObject <NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate, NSURLSessionDataDelegate,
                             NSSpeechSynthesizerDelegate, NSUserNotificationCenterDelegate, UNUserNotificationCenterDelegate, NSMenuDelegate>
@@ -119,13 +172,24 @@ static NSString *const kID = @"com.vibing.maya";
     host[@"files"] = ^{ [me showFiles:nil]; };
     host[@"atLogin"] = ^BOOL{ return [me opensAtLogin]; };
     host[@"login"] = ^{ [me toggleLogin]; };
+    host[@"dice"] = ^NSArray *(int n) {  // random bytes for a sync code; without them there must be no code at all
+        NSMutableArray *a = [NSMutableArray array];
+        for (unsigned char b; n > 0; n--) { if (SecRandomCopyBytes(kSecRandomDefault, 1, &b) != errSecSuccess) abort(); [a addObject:@(b)]; }
+        return a;
+    };
+    host[@"hmac"] = ^NSString *(NSString *key, NSString *code, NSString *text) { return hexOf(sign(key.length ? bytesOf(key) : utf8(code), @[utf8(text)])); };
+    host[@"lock"] = ^NSString *(NSString *enc, NSString *mac, NSString *ident, NSString *words) { return lockText(bytesOf(enc), bytesOf(mac), ident, words); };
+    host[@"unlock"] = ^id(NSString *enc, NSString *mac, NSString *ident, NSString *blob) { return unlockText(bytesOf(enc), bytesOf(mac), ident, blob) ?: (id)NSNull.null; };
 #ifdef MAYA_TEST
     NSDictionary *env = NSProcessInfo.processInfo.environment;
+    if (env[@"MAYA_SYNC"]) host[@"sync"] = env[@"MAYA_SYNC"];
     if (env[@"MAYA_API"]) { host[@"api"] = env[@"MAYA_API"]; host[@"music"] = env[@"MAYA_MUSIC"]; }
 #endif
     js[@"host"] = host;
-    NSURL *u = [NSBundle.mainBundle URLForResource:@"brain" withExtension:@"js"];
-    [js evaluateScript:[NSString stringWithContentsOfURL:u encoding:NSUTF8StringEncoding error:nil] withSourceURL:u];
+    for (NSString *name in @[@"sync", @"brain"]) {
+        NSURL *u = [NSBundle.mainBundle URLForResource:name withExtension:@"js"];
+        [js evaluateScript:[NSString stringWithContentsOfURL:u encoding:NSUTF8StringEncoding error:nil] withSourceURL:u];
+    }
     brain = js[@"Brain"];
     [brain invokeMethod:@"start" withArguments:@[]];
 }

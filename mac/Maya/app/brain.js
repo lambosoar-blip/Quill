@@ -2,7 +2,7 @@
 // JavaScript engine, without a window, so she goes on working when the window is closed.
 // OS X 10.11 has an old engine: keep to plain ES5 (no arrow functions, let, promises or template strings).
 // `host` is the native side (main.m): files, network, clock, voice, notifications.
-/* global host */
+/* global host, MayaSync */
 var Brain = (function () {
 'use strict';
 
@@ -106,6 +106,7 @@ function readJSON(name, fallback) {
     return fallback;
   }
 }
+function whole(name) { try { return !!JSON.parse(host.read(name)); } catch (e) { return false; } }
 function saveJSON(name, value) { host.write(name, JSON.stringify(value, null, 1)); }
 
 var settings, chat, tasks, life, told, usage;
@@ -113,6 +114,7 @@ var settings, chat, tasks, life, told, usage;
 function load() {
   settings = readJSON('settings.json', {});
   for (var k in DEFAULTS) if (settings[k] === undefined) settings[k] = DEFAULTS[k];
+  var lost = !!host.read('sync.json') && (!whole('conversation.json') || host.read('notebook.md') == null || host.read('diary.md') == null);
   chat = readJSON('conversation.json', { messages: [], summary: '', summed: 0 });
   tasks = readJSON('tasks.json', null);
   life = readJSON('life.json', { last: 0, threads: [], curious: '', shapes: [], lookedUp: '', wrote: [] });
@@ -122,14 +124,16 @@ function load() {
   if (host.read('her world.md') == null) host.write('her world.md', WORLD);
   if (host.read('notebook.md') == null) host.write('notebook.md', '');
   if (host.read('diary.md') == null) host.write('diary.md', '');
+  if (lost) together.refetch(dice(8)); // a missing file is not a wish to remove everything on the iPhone too
 }
 function saveSettings() { saveJSON('settings.json', settings); }
 function saveTasks() { saveJSON('tasks.json', tasks); }
 function saveLife() { saveJSON('life.json', life); }
 function saveChat() {
   if (chat.messages.length > 3000) { // the oldest go to a text file, so the conversation opens quickly
-    var old = chat.messages.splice(0, 1000);
-    chat.summed = Math.max(0, chat.summed - 1000);
+    var old = chat.messages.splice(0, chat.messages.length - 2000);
+    together.forget(old.map(function (m) { return 'm:' + m.id; }));
+    chat.summed = Math.max(0, chat.summed - old.length);
     host.write('older conversation.md', (host.read('older conversation.md') || '') + old.map(function (m) {
       return '**' + (m.from === 'me' ? 'You' : 'Maya') + '**, ' + ymd(m.at) + ' ' + hm(m.at) + '\n' + m.text + '\n\n';
     }).join(''));
@@ -609,7 +613,7 @@ function say(text, extra) {
   saveChat();
   if (settings.speak && host.onScreen()) speak(m);
   if (!visible) host.notify(m.label || 'Maya', clip(forSpeech(text), 220));
-  changed();
+  changed(); step(true);
   return m;
 }
 function forSpeech(text) {
@@ -1047,6 +1051,7 @@ function tick() {
     tasks.forEach(function (x) { x.running = false; });
     changed();
   } else if (!working && !thinking) stuck = 0;
+  step();
   if (!settings.ready || !settings.key || working) return;
   var t, i, capped = false;
   for (i = 0; i < tasks.length; i++) {
@@ -1059,6 +1064,85 @@ function tick() {
     return runTask(t);
   }
   if (!capped && !thinking && mayAct() && lifeDue()) live();
+}
+
+// ------------------------------------------------------------------ in step with the iPhone
+
+// sync.js (shared with the iPhone Maya) does the work. Here: what is shared, and how changes are taken over.
+//   m: a message   n: a note   d: a page of her diary   k: a task   p: her personality, her world, what is under way
+// Never shared: the Gemini and Tavily keys, the settings, and the usage count.
+var DAY_KEY = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/;
+function shared() {
+  var out = {}, text = personality(), world = trim(host.read('her world.md'));
+  chat.messages.forEach(function (m) {
+    var v = { from: m.from, text: m.text, at: m.at };
+    ['label', 'sources', 'queries', 'albums'].forEach(function (f) { if (m[f]) v[f] = m[f]; });
+    out['m:' + m.id] = { v: v, t: m.at };
+  });
+  notes().forEach(function (n) { out[MayaSync.noteKey(n)] = { v: n }; });
+  diary().forEach(function (e) {
+    var when = ymd(e.at) + ' ' + hm(e.at);
+    out['d:' + when + ':' + MayaSync.print(e.text)] = { v: { when: when, mood: e.mood, text: e.text }, t: e.at };
+  });
+  tasks.forEach(function (t) { out['k:' + t.id] = { v: { title: t.title, what: t.what, when: scheduleWords(t), next: t.next, last: t.last, result: t.result, paused: !!t.paused } }; });
+  if (text) out['p:personality'] = { v: text };
+  if (world) out['p:world'] = { v: world };
+  if (life.threads.length) out['p:life'] = { v: life.threads };
+  return out;
+}
+function takeOver(changes) {
+  var talk = null, list = null, pages = null, edge = chat.messages[chat.summed] || chat.messages[chat.messages.length - 1], oldNotes = notes();
+  var upTo = edge ? edge.at + (chat.messages[chat.summed] ? 0 : 1) : 0;
+  changes.forEach(function (c) {
+    var kind = c.k.slice(0, 2), id = c.k.slice(2), v = c.v;
+    if (kind === 'm:') {
+      if (!talk) { talk = {}; chat.messages.forEach(function (m) { talk[m.id] = m; }); }
+      if (!v) { delete talk[id]; return; }
+      var m = talk[id] || { id: id };
+      m.from = v.from === 'me' ? 'me' : 'maya'; m.text = String(v.text); m.at = +v.at || now();
+      ['label', 'sources', 'queries', 'albums'].forEach(function (f) { if (v[f]) m[f] = v[f]; });
+      talk[id] = m;
+    } else if (kind === 'n:') {
+      list = (list || oldNotes).filter(function (n) { return MayaSync.noteKey(n) !== c.k; });
+      if (v) { var was = -1; oldNotes.forEach(function (n, i) { if (MayaSync.noteKey(n) === c.k) was = i; }); if (was < 0) list.push(String(v)); else list.splice(was, 0, String(v)); }
+    } else if (kind === 'd:') {
+      pages = pages || diary();
+      var when = DAY_KEY.exec(id.slice(0, 16)), at = when ? stamp(when[1], when[2]) : 0, mark = id.slice(17);
+      pages = pages.filter(function (e) { return !(e.at === at && MayaSync.print(e.text) === mark); });
+      if (v && at) pages.push({ at: at, mood: v.mood || '', text: String(v.text) });
+    } else if (c.k === 'p:personality') {
+      if (c.had) host.write('her personality before.md', c.had);
+      host.write('her personality.md', v ? String(v) : '');
+    } else if (c.k === 'p:world' && v) {
+      if (c.had) host.write('her world before.md', c.had);
+      host.write('her world.md', String(v));
+    } else if (c.k === 'p:life' && v) { life.threads = v; saveLife(); }
+  });
+  if (talk) {
+    chat.messages = Object.keys(talk).map(function (k) { return talk[k]; }).sort(function (a, b) { return a.at - b.at || (a.id < b.id ? -1 : 1); });
+    chat.summed = chat.messages.filter(function (m) { return m.at < upTo; }).length;
+    if (!chat.messages.length) { chat.summary = ''; chat.summed = 0; notice = null; }
+    saveChat();
+  }
+  if (list) saveNotes(list);
+  if (pages) saveDiary(pages.sort(function (a, b) { return a.at - b.at; }));
+  changed();
+}
+var together = MayaSync.create({
+  address: host.sync, now: now, log: function (s) { host.log(s); }, changed: function () { changed(); },
+  load: function () { return readJSON('sync.json', null); }, save: function (v) { host.write('sync.json', JSON.stringify(v)); },
+  collect: shared, apply: takeOver, owns: function () { return true; }, waits: function () { return thinking; },
+  send: function (url, body, auth, done) { http('POST', url, { 'Content-Type': 'application/json', Authorization: 'Bearer ' + auth }, body, true, function (status, text) { done(status, text); }); },
+  hmac: function (key, code, text, done) { done(host.hmac(key || '', code || '', text)); },
+  lock: function (enc, mac, id, words, done) { done(host.lock(enc, mac, id, words)); },
+  unlock: function (enc, mac, id, blob, done) { done(host.unlock(enc, mac, id, blob)); }
+});
+function dice(n) { return [].slice.call(host.dice(n)); }
+var lastStep = 0;
+function step(force) { // after a change at once, otherwise every minute with the window open and every five without
+  if (!force && now() - lastStep < (visible ? 55000 : 5 * MIN - 5000)) return;
+  if (!settings.ready) return;
+  lastStep = now(); together.sync();
 }
 
 // ------------------------------------------------------------------ what the window can ask for
@@ -1136,9 +1220,15 @@ var commands = {
   tryVoice: function () { speaking = 'sample'; host.speak('sample', 'Hello, it\u2019s Maya. This is how I sound.', settings.voice, settings.rate); },
   clearChat: function () { chat = { messages: [], summary: '', summed: 0 }; notice = null; saveChat(); },
   more: function () { shown += 100; },
+  syncStart: function () { if (!together.state().on) { together.begin(dice(24), dice(8)); } },
+  syncJoin: function (a) { if (!together.state().on) together.join(a.code, dice(8)); },
+  syncNow: function () { step(true); },
+  syncStop: function () { together.leave(); },
+  syncErase: function () { together.erase(function () {}); },
   files: function () { host.files(); },
   login: function () { host.login(); }
 };
+var SHARES = /^(begin|personality|world|saveTask|pauseTask|deleteTask|addNote|editNote|removeNote|removeDiary|clearChat)$/;
 var shown = 100, taskSaved = 0;
 // A question with buttons has been answered.
 function settle(a) { var m = a.message && find(chat.messages, a.message); if (m) { delete m.actions; saveChat(); } }
@@ -1154,6 +1244,7 @@ function state() {
     notes: notes(), personality: personality(), world: host.read('her world.md') || '',
     tavily: { on: !!settings.tavily, state: tavilyState, count: usage.tavily && usage.tavily.month === ymd(now()).slice(0, 7) ? usage.tavily.count : 0 },
     settings: { name: settings.name, speak: settings.speak, voice: settings.voice, rate: settings.rate, life: settings.life, writesFirst: settings.writesFirst, mostOwn: settings.mostOwn, mode: settings.mode },
+    sync: together.state(),
     own: (rollUsage(), usage.own), meter: meterState(), login: !!host.atLogin(), voices: JSON.parse(host.voices() || '[]')
   });
 }
@@ -1171,6 +1262,7 @@ return {
   command: function (name, json) {
     if (!Object.prototype.hasOwnProperty.call(commands, name)) return;
     commands[name](JSON.parse(json || '{}'));
+    if (SHARES.test(name)) step(true);
     changed();
   },
   setVisible: function (yes) {
@@ -1179,7 +1271,7 @@ return {
     var some = false;
     chat.messages.forEach(function (m) { if (m.unread) { delete m.unread; some = true; } });
     if (some) saveChat();
-    changed(); tick();
+    changed(); tick(); step(true);
   },
   unread: function () { return chat.messages.filter(function (m) { return m.unread; }).length; },
   spoke: function (id) { if (speaking === id) { speaking = ''; changed(); } },
