@@ -9,7 +9,7 @@
 /* global globalThis */
 (function (root) {
 'use strict';
-var ADDRESS = ''; // the service of sync-service/, once it runs
+var ADDRESS = 'https://quill.lambosoar.workers.dev'; // the service of sync-service/
 var LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // without I, L, O and U, which are easy to misread
 var MOST = 100, MOST_SIZE = 1500000;
 

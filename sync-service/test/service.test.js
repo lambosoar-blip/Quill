@@ -6,7 +6,7 @@ import assert from 'node:assert';
 import '../../maya/src/sync.js';
 const { MayaSync } = globalThis, AT = 'http://127.0.0.1:8799';
 rmSync('.wrangler', { recursive: true, force: true });
-const server = spawn('npx', ['wrangler', 'dev', '--port', '8799', '--local', '--test-scheduled'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
+const server = spawn('npx', ['wrangler', 'dev', '--port', '8799', '--local'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
 let out = ''; server.stdout.on('data', d => { out += d; }); server.stderr.on('data', d => { out += d; });
 const stop = code => { try { process.kill(-server.pid); } catch {} process.exit(code); };
 for (let i = 0; ; i++) { try { if ((await fetch(AT)).ok) break; } catch {} if (i > 90) { console.log(out); stop(1); } await new Promise(r => setTimeout(r, 500)); }
@@ -91,7 +91,6 @@ const tests = {
     assert.equal(await post('/sync', '{'), 400); assert.equal(await post('/sync', { ...me, create: true }, 'mine'), 200); assert.equal(await post('/sync', me, 'other'), 403); assert.equal(await post('/erase', me, 'other'), 403);
     assert.equal(await post('/sync', { ...me, put: [{ id: "x' OR 1", blob: 'a' }] }, 'mine'), 400);
     let last; for (let i = 0; i < 12; i++) last = await post('/sync', { ...me, room: randomBytes(16).toString('hex'), create: true }); assert.equal(last, 429);
-    assert.equal((await fetch(AT + '/__scheduled')).status, 200);
   }
 };
 let bad = 0;

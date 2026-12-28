@@ -1,11 +1,9 @@
 {
-  "name": "maya-sync",
+  "name": "quill",
   "main": "src/index.js",
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
   "observability": { "enabled": false },
-  "triggers": { "crons": ["17 4 * * SUN"] },
-  "d1_databases": [
-    { "binding": "DB", "database_name": "maya-sync", "database_id": "00000000-0000-0000-0000-000000000000" }
-  ]
+  "durable_objects": { "bindings": [{ "name": "LOCKERS", "class_name": "Locker" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Locker"] }]
 }
