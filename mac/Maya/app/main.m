@@ -357,7 +357,7 @@ static NSString *const kID = @"com.vibing.maya";
     __block NSURLSessionDataTask *task = nil;
     task = [session dataTaskWithRequest:r completionHandler:^(NSData *d, NSURLResponse *resp, NSError *e) {
         NSHTTPURLResponse *hr = [resp isKindOfClass:NSHTTPURLResponse.class] ? (id)resp : nil;
-        NSString *text = d.length ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : @"";
+        NSString *text = d.length ? ([[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] ?: [[NSString alloc] initWithData:d encoding:NSISOLatin1StringEncoding]) : @"";
         NSString *where = @"";
         for (NSString *k in hr.allHeaderFields) if ([k caseInsensitiveCompare:@"Location"] == NSOrderedSame) where = hr.allHeaderFields[k];
         [self->stay removeObject:task];

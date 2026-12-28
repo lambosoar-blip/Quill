@@ -255,17 +255,20 @@ function modelName(n) { return NAMES[n] || n.split('-').map(cap).join(' ').repla
 function plural(n, w) { return number(n) + ' ' + w + (n === 1 ? '' : w === 'search' ? 'es' : 's'); }
 function drawUsage() {
   var m = S.meter;
-  once('mini', [m.requests, m.searches, m.searchFull], function () {
+  var searches = m.searches + m.web;
+  once('mini', [m.requests, searches, m.searchFull, m.googleSearch], function () {
     var b = empty($('mini'));
-    b.appendChild(document.createTextNode('Google today: ' + plural(m.requests, 'request') + ', ' + plural(m.searches, 'search')));
-    b.appendChild(bar(m.searches, m.searchLimit, m.searchFull));
+    b.appendChild(document.createTextNode('Google today: ' + plural(m.requests, 'request')));
+    b.appendChild(el('br')); b.appendChild(document.createTextNode('Web: ' + plural(searches, 'search')));
+    if (m.googleSearch) b.appendChild(bar(m.searches, m.searchLimit, m.searchFull));
   });
   $('u-reset').textContent = 'Google\u2019s day starts again ' + dayName(m.reset).toLowerCase() + ' at ' + clock(m.reset) + '.';
   once('usage', m, function () {
     var n = empty($('u-numbers')), d = empty($('u-days')), l = empty($('u-models')), most = 1, top = 13;
     function tile(value, words, more) { var t = el('div', 'tile'); t.appendChild(el('b', '', value)); t.appendChild(el('span', '', words)); if (more) t.appendChild(more); n.appendChild(t); }
     tile(number(m.requests), m.requests === 1 ? 'request today' : 'requests today');
-    tile(number(m.searches), 'of about ' + m.searchLimit + ' free searches' + (m.searchFull ? ', all used' : ''), bar(m.searches, m.searchLimit, m.searchFull));
+    if (!m.googleSearch) tile(number(searches), 'web searches, made by Maya herself: this key has no free Google Search');
+    else tile(number(m.searches), 'of about ' + m.searchLimit + ' free searches' + (m.searchFull ? ', all used' : ''), bar(m.searches, m.searchLimit, m.searchFull));
     tile(number(m.tokensIn + m.tokensOut), 'tokens, ' + number(m.tokensOut) + ' of them written');
     m.days.forEach(function (x, i) { if (x.count > most) { most = x.count; top = i; } });
     m.days.forEach(function (x, i) {

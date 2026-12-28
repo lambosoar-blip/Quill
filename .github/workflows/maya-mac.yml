@@ -17,6 +17,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: node test/brain.test.js
+      - name: Her own search on the real web
+        continue-on-error: true  # depends on other people's sites
+        run: node test/live.js
       - name: Build
         run: |
           mkdir -p "$RUNNER_TEMP/real" "$RUNNER_TEMP/test"
