@@ -22,7 +22,7 @@
       <p class="eyebrow">BEFORE YOU MEET</p>
       <h1>Who is she?</h1>
       <p class="muted">Describe Maya’s personality in your own words: traits, how she talks, what she likes, how she is with you.</p>
-      <textarea id="ask-input" class="traits-input" rows="7" aria-label="Her personality" maxlength="1200" placeholder="For example: playful and blunt, curious about people, loves old films, teases when I dodge a question, answers at length."></textarea>
+      <textarea id="ask-input" class="traits-input" rows="7" aria-label="Her personality" maxlength="4000" placeholder="For example: playful and blunt, curious about people, loves old films, teases when I dodge a question, answers at length."></textarea>
       <button class="primary" type="submit">This is Maya</button>
       <button id="ask-later" class="quiet" type="button">Decide later</button>
       <p class="fine-print">Maya is for adults, 18 or over. You can change this at any time in Settings. Whatever you write, she stays an adult and says she is an AI if you ask.</p>
@@ -96,10 +96,13 @@
     <p id="trouble" class="muted small hidden"></p>
     <button class="drawer-link" id="show-traits"><span>Her personality</span><span id="traits-state">Not set</span></button>
     <button class="drawer-link" id="show-memories"><span>Things I remember</span><span>›</span></button>
+    <button class="drawer-link hidden" id="show-days"><span>Her days</span><span>›</span></button>
+    <button class="drawer-link hidden" id="show-sync"><span>Sync with your Mac</span><span id="sync-state">Off</span></button>
     <button class="drawer-link" id="toggle-face" aria-pressed="true"><span>Show her picture</span><span id="face-state">On</span></button>
     <button class="drawer-link" id="forget-gemini"><span>Gemini key</span><span id="gemini-key-state">None</span></button>
     <div class="privacy-note hidden" id="privacy-online"><strong>Online, not private</strong><p id="privacy-text"></p></div>
     <div class="privacy-note" id="privacy-local"><strong>Private, on this device</strong><p>Your messages and memories stay in this browser. The model runs on your iPhone. The first model download needs internet; later inference does not. Safari can evict website storage, so export backups occasionally.</p></div>
+    <div class="privacy-note hidden" id="privacy-shared"><strong>Shared with your Mac</strong><p>Sync is on. Your notes, her personality and your chats through Gemini are locked on this iPhone and then shared with your Mac. There, Maya uses them when she talks with Google’s Gemini.</p></div>
     <button class="drawer-link" id="export-data"><span>Export conversations and memories</span><span>↓</span></button>
     <label class="drawer-link import-label"><span>Restore a backup</span><span>↑</span><input id="import-data" type="file" accept="application/json,.json" hidden></label>
     <button class="drawer-link" id="install-help"><span>Install on iPhone</span><span>›</span></button>
@@ -112,10 +115,37 @@
     <div class="drawer-head"><div><p class="eyebrow">ABOUT HER</p><h2>Her personality</h2></div><button id="close-traits" class="icon-button" aria-label="Close">×</button></div>
     <p class="muted small">Written by you, in your own words. A change counts from her next reply.</p>
     <form id="traits-form">
-      <textarea id="traits-input" class="traits-input" rows="10" aria-label="Her personality" maxlength="1200" placeholder="For example: playful and blunt, curious about people, loves old films, teases when I dodge a question, answers at length."></textarea>
+      <textarea id="traits-input" class="traits-input" rows="10" aria-label="Her personality" maxlength="4000" placeholder="For example: playful and blunt, curious about people, loves old films, teases when I dodge a question, answers at length."></textarea>
       <button class="primary" type="submit">Save</button>
     </form>
     <p class="fine-print">Whatever you write, she stays an adult, says she is an AI if you ask, and never holds you with guilt or jealousy.</p>
+  </section>
+
+  <section id="sync-panel" class="memory-panel">
+    <div class="drawer-head"><div><p class="eyebrow">ONE MAYA, TWO PLACES</p><h2>Sync with your Mac</h2></div><button id="close-sync" class="icon-button" aria-label="Close">×</button></div>
+    <div id="sync-off">
+      <p class="muted small">The conversation, your notes and her personality can be the same here and in Maya for the Mac. No account is needed. In the Mac app, open Settings and choose “Make a code here”, then type that code below.</p>
+      <form id="sync-form" class="memory-form"><input id="sync-input" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="The code from your Mac" aria-label="The code from your Mac" required><button class="primary" type="submit">Join</button></form>
+      <button id="sync-begin" class="quiet" type="button">Make the code on this iPhone instead</button>
+    </div>
+    <div id="sync-on" class="hidden">
+      <p id="sync-last" class="muted small"></p>
+      <p class="muted small">Your code, for the Mac or another device:</p>
+      <p id="sync-code" class="sync-code"></p>
+      <button id="sync-copy" class="quiet" type="button">Copy the code</button>
+      <label class="sync-check"><input id="sync-all" type="checkbox"><span>Also share chats had with a model on this iPhone, and older chats</span></label>
+      <button id="sync-now" class="secondary" type="button">Sync now</button>
+      <button id="sync-leave" class="quiet" type="button">Stop on this iPhone</button>
+      <button id="sync-erase" class="quiet" type="button">Erase the shared copy</button>
+    </div>
+    <p id="sync-problem" class="sync-problem" role="status"></p>
+    <p class="fine-print">Everything is locked on this iPhone before it leaves, so the service in between keeps only text it can’t read. Your Gemini key is never shared. Keep the code to yourself: whoever has it can read what you share. If you lose the code and all devices, nobody can open the shared copy again. A new conversation, or something you remove, counts for both. If both already have a personality, the one on the device that made the code stays. On the Mac, Maya talks through Google’s Gemini, so your shared notes go there too.</p>
+  </section>
+
+  <section id="days-panel" class="memory-panel">
+    <div class="drawer-head"><div><p class="eyebrow">WRITTEN ON YOUR MAC</p><h2>Her days</h2></div><button id="close-days" class="icon-button" aria-label="Close">×</button></div>
+    <p class="muted small">Her days are imagined. What she looks up and reads is real.</p>
+    <div id="days-list" class="days-list"></div>
   </section>
 
   <section id="memory-panel" class="memory-panel">

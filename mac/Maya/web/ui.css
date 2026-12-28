@@ -103,3 +103,4 @@ sup a{border:0;padding:0 1px;font-size:10px}
 ::-webkit-scrollbar{width:11px;height:11px;background:transparent}
 ::-webkit-scrollbar-thumb{background:#33454b;border-radius:6px;border:3px solid #161d1f}::-webkit-scrollbar-thumb:hover{background:#4d676d}
 ::-webkit-scrollbar-corner,::-webkit-resizer{background:transparent}
+.code { font: 16px Menlo, monospace; letter-spacing: .04em; -webkit-user-select: text; user-select: text; }
