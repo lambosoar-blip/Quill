@@ -55,8 +55,8 @@ var face = (function () {
   function play(v) { var p = v.play(); if (p && p['catch']) p['catch'](function () {}); }
   function rest() { talking = false; try { idle.currentTime = 12; } catch (e) {} play(idle); talk.classList.remove('on'); setTimeout(function () { if (!talking) talk.pause(); }, 400); }
   return {
-    start: function () {
-      if (idle || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    start: function (always) {
+      if (idle || (!always && window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
       idle = film('idle'); talk = film('talk');
       idle.addEventListener('playing', function () { idle.classList.add('on'); });
       talk.addEventListener('ended', rest);
@@ -335,7 +335,7 @@ window.Maya = {
     $('status').textContent = status();
     drawTalk(); drawDays(); drawTasks(); drawNotes(); drawUsage(); drawSettings();
   },
-  go: go, awake: face.awake
+  go: go, awake: face.awake, films: face.start // the films start by themselves unless Reduce Motion is on
 };
 function set(name, value) { tell('set', { name: name, value: value }); }
 

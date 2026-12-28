@@ -34,6 +34,11 @@ jobs:
           otool -arch x86_64 -L "$B"
           nm -arch x86_64 -u "$B"
           codesign -dvv "$RUNNER_TEMP/real/Maya.app"
+      - name: The compiled part, for assembling the same app elsewhere
+        run: |
+          cd "$RUNNER_TEMP/real/Maya.app"
+          find . -type f -exec shasum -a 256 {} \; | sed 's/^/SUM /'
+          echo "APP $(tar czf - Contents/MacOS Contents/_CodeSignature | base64 | tr -d '\n')"
       - uses: actions/upload-artifact@v4
         with: { name: Maya, path: '${{ runner.temp }}/real/Maya.zip', if-no-files-found: error }
       - uses: actions/upload-artifact@v4
@@ -44,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-15-intel, macos-14, macos-26]
+        mac: [macos-15-intel, macos-15, macos-26]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 15
     steps:
