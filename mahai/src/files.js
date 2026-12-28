@@ -7,6 +7,13 @@ const MB = 1048576, MOST = 20 * MB, MOST_TEXT = 400000, TOGETHER = 30 * MB, KEEP
 const TEXT = /\.(txt|md|csv|tsv|json|xml|html?|log|srt|vcf|ics|eml|ya?ml)$/i, OFFICE = /\.(docx?|xlsx?|xlsm|pptx?|odt|ods|odp|pages|numbers|key)$/i;
 export const ACCEPT = 'application/pdf,image/*,audio/*,text/*,.txt,.md,.csv,.tsv,.json,.xml,.eml,.ics,.vcf';
 
+async function officeText(kind, bytes) {
+  const { readExcel, readWord, readSlides, slidesText } = await import('./ooxml.js');
+  if (kind === 'docx') return readWord(bytes);
+  if (kind === 'pptx') return slidesText(await readSlides(bytes));
+  const { audit, sheetText } = await import('./audit.js'), { findingsText } = await import('./office.js'), sheets = await readExcel(bytes);
+  return `WHAT FIXED RULES FOUND, CELL BY CELL\n${findingsText(audit(sheets))}\n\nTHE SHEETS\n${sheets.map(s => sheetText(s, 120000)).join('\n')}`;
+}
 const base64 = blob => new Promise((good, bad) => { const r = new FileReader(); r.onload = () => good(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => bad(r.error); r.readAsDataURL(blob); });
 async function photo(file) { // small enough to send quickly, and in a form Gemini reads (an iPhone also makes HEIC)
   const picture = await createImageBitmap(file, { imageOrientation: 'from-image' }), less = Math.min(1, 2200 / Math.max(picture.width, picture.height));
@@ -16,9 +23,14 @@ async function photo(file) { // small enough to send quickly, and in a form Gemi
   return new Promise((good, bad) => canvas.toBlob(blob => blob ? good(blob) : bad(new Error('no picture')), 'image/jpeg', .88));
 }
 // Gives { file: { id, name, type, size }, body } or { problem }.
-export async function readFile(file, id) {
+// office: whether this device reads Office files (the PC does).
+export async function readFile(file, id, office) {
   const name = clip(file.name || 'File', 120), is = (type, size) => ({ id, name, type, size });
-  if (OFFICE.test(name)) return { problem: `${name}: she can\u2019t read Office files on this device. Save it as a PDF and attach that.` };
+  const kind = office && /\.(xls[xm]|docx|pptx)$/i.exec(name)?.[1].toLowerCase();
+  if (kind && file.size && file.size <= MOST) {
+    try { return { file: is('text/plain', file.size), body: clip(await officeText(kind, await file.arrayBuffer()), MOST_TEXT) }; } catch (error) { console.warn(error); return { problem: `${name} could not be read. It may be damaged or protected by a password.` }; }
+  }
+  if (OFFICE.test(name)) return office ? { problem: `${name}: she can\u2019t read this older or other format. Open it in Office, or save it as a PDF.` } : { problem: `${name}: she can\u2019t read Office files on this device. Save it as a PDF and attach that.` };
   if (file.size > MOST) return { problem: `${name} is larger than 20 MB, which is too much for her.` };
   if (!file.size) return { problem: `${name} is empty.` };
   try {

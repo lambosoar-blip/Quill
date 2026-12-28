@@ -1,0 +1,1 @@
+{ "identifier": "default", "description": "The page needs only MahAi's own commands", "windows": ["main"], "permissions": ["core:default"] }

@@ -21,6 +21,7 @@ export function createPush({ store, mind }) {
   return {
     // on, off, denied, or what is missing: install (the Home Screen), none
     state() {
+      if (window.__TAURI_INTERNALS__) return 'pc'; // the Windows app reminds by itself
       if (!possible()) return /iPhone|iPad/.test(navigator.userAgent) && !homeScreen() ? 'install' : 'none';
       if (Notification.permission === 'denied') return 'denied';
       return kept().on && Notification.permission === 'granted' && mind.state().sync.on ? 'on' : 'off';

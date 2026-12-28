@@ -4,9 +4,10 @@ import { MIN, HOUR, DAY, clip } from './words.js';
 const API = 'https://generativelanguage.googleapis.com/v1beta/';
 // The least silent thinking each model accepts; she should answer quickly.
 const THINK = { 'gemini-3.8-flash': 'low', 'gemini-3.6-flash': 'minimal', 'gemini-3.5-flash-lite': 'minimal', 'gemini-3.1-flash-lite': 'minimal', 'gemini-flash-latest': 'low' };
-export const THOROUGH = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+// 3.8 Flash is the sharpest, but it often keeps people waiting for minutes, so it only stands in for the others.
+export const THOROUGH = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
 export const QUICK = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
-const FIRST_WORD = 25000, BETWEEN = 25000;
+const FIRST_WORD = 25000, BETWEEN = 25000, PATIENCE = 6000; // after PATIENCE without a word, a second model is asked as well
 
 const WHY = {
   key: 'Google did not accept the Gemini key. Copy it again from Google\u2019s page and paste it once more.',
@@ -24,8 +25,7 @@ export class Trouble extends Error { constructor(kind, detail = '') { super(WHY[
 const resting = new Map(), wait = ms => new Promise(done => setTimeout(done, ms));
 export const wakeAll = () => resting.clear();
 
-async function once(key, model, body, { heard, first = FIRST_WORD }) {
-  const stop = new AbortController();
+async function once(key, model, body, { heard, first = FIRST_WORD, stop = new AbortController() }) {
   let alarm = setTimeout(() => stop.abort('slow'), first);
   const again = () => { clearTimeout(alarm); alarm = setTimeout(() => stop.abort('slow'), BETWEEN); };
   try {
@@ -47,6 +47,7 @@ async function once(key, model, body, { heard, first = FIRST_WORD }) {
         answer.stop = data.promptFeedback?.blockReason || piece?.finishReason || answer.stop;
         if (piece?.groundingMetadata) answer.grounding = { ...answer.grounding, ...piece.groundingMetadata };
         for (const part of piece?.content?.parts || []) {
+          if (!answer.parts.length) heard?.('');
           answer.parts.push(part);
           if (part.functionCall) answer.calls.push(part.functionCall);
           else if (part.text && !part.thought) { answer.text += part.text; heard?.(answer.text); }
@@ -62,6 +63,30 @@ async function once(key, model, body, { heard, first = FIRST_WORD }) {
   } finally { clearTimeout(alarm); }
 }
 
+// Asks one model and, when someone is waiting and it stays silent, one more; whoever speaks first goes on.
+function firstToSpeak(key, model, queue, bodyFor, opt, rest) {
+  return new Promise(resolve => {
+    const running = new Map();
+    let winner = '', timer;
+    const start = m => {
+      const stop = new AbortController();
+      running.set(m, stop);
+      once(key, m, bodyFor(m), { ...opt, stop, heard(text) {
+        if (!winner) { winner = m; clearTimeout(timer); for (const [other, s] of running) if (other !== m) { rest(other, 10 * MIN); s.abort('late'); } }
+        if (winner === m && text) opt.heard?.(text);
+      } }).then(result => {
+        if (winner && winner !== m) return;
+        running.delete(m);
+        if (!winner && result.status !== 200 && running.size) { rest(m, 2 * MIN); return; } // the other one may still answer
+        clearTimeout(timer); for (const s of running.values()) s.abort('late');
+        resolve({ ...result, model: m });
+      });
+    };
+    start(model);
+    if (opt.heard && !opt.search) timer = setTimeout(() => { if (queue.length) start(queue.shift()); }, PATIENCE);
+  });
+}
+
 // opt: search (its limits are counted apart), pinned (the model that made the last tool call), heard(text so far),
 // again() when a new attempt starts, first (how long to wait for the first word), used(model) for the count.
 export async function ask(key, models, body, opt = {}) {
@@ -70,12 +95,16 @@ export async function ask(key, models, body, opt = {}) {
   if (opt.pinned && queue.includes(opt.pinned)) queue.unshift(...queue.splice(queue.indexOf(opt.pinned), 1));
   let limited = false, lost = 0, thinking = true, detail = '', model = queue.shift();
   while (model) {
-    const b = structuredClone(body);
-    b.generationConfig ||= {};
-    if (thinking && THINK[model]) b.generationConfig.thinkingConfig = { thinkingLevel: THINK[model] };
-    // A tool call remembers which model made it. When another one goes on, Google asks for this word instead.
-    if (opt.pinned && opt.pinned !== model) for (const c of b.contents) for (const p of c.parts) if (p.thoughtSignature) p.thoughtSignature = 'skip_thought_signature_validator';
-    const { status, answer, why = '', lost: how } = await once(key, model, b, opt);
+    const bodyFor = m => {
+      const b = structuredClone(body);
+      b.generationConfig ||= {};
+      if (thinking && THINK[m]) b.generationConfig.thinkingConfig = { thinkingLevel: THINK[m] };
+      // A tool call remembers which model made it. When another one goes on, Google asks for this word instead.
+      if (opt.pinned && opt.pinned !== m) for (const c of b.contents) for (const p of c.parts) if (p.thoughtSignature) p.thoughtSignature = 'skip_thought_signature_validator';
+      return b;
+    };
+    const { status, answer, why = '', lost: how, model: spoke } = await firstToSpeak(key, model, queue, bodyFor, opt, (m, time) => resting.set(tag + m, Date.now() + time));
+    model = spoke;
     detail = `${model} ${status} ${clip(why, 300)}`;
     if (status === 200) {
       opt.used?.(model);
@@ -84,7 +113,7 @@ export async function ask(key, models, body, opt = {}) {
     } else if (!status) { // one lost connection is common and means little
       if (++lost > 2) throw new Trouble(how, why);
       opt.again?.();
-      if (how === 'slow') resting.set(tag + model, Date.now() + 2 * MIN); // perhaps only this one is slow
+      if (how === 'slow') resting.set(tag + model, Date.now() + 10 * MIN); // perhaps only this one is slow
       else { await wait(lost === 1 ? 1000 : 3500); continue; }
       if (!queue.length) throw new Trouble('slow', why);
     } else {
