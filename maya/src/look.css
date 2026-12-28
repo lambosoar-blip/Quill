@@ -37,3 +37,4 @@
 .sync-problem{color:var(--danger);font-size:13px;line-height:1.6}#sync-panel .quiet{display:block;padding-left:0}
 .days-list h3{font:20px var(--serif);margin:26px 0 8px}.days-list p{line-height:1.65;margin:0 0 8px}.day-entry{border-left:2px solid #35575c;padding-left:15px;margin:0 0 22px;font-size:14px}.day-entry a,.message-link a{color:var(--accent-hi)}
 .message-link{display:block;margin-top:7px;font-size:12px}
+.message-label{display:block;font-size:11px;letter-spacing:.4px;color:var(--accent-hi);margin-bottom:3px}.message-task{display:block;border-left:2px solid var(--accent-hi);padding-left:9px;line-height:1.5}.message-link .secondary{margin-top:4px}.tasks-list{margin-top:20px}

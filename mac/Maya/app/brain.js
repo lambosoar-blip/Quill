@@ -114,7 +114,7 @@ var settings, chat, tasks, life, told, usage;
 function load() {
   settings = readJSON('settings.json', {});
   for (var k in DEFAULTS) if (settings[k] === undefined) settings[k] = DEFAULTS[k];
-  var lost = !!host.read('sync.json') && (!whole('conversation.json') || host.read('notebook.md') == null || host.read('diary.md') == null);
+  var lost = !!host.read('sync.json') && (!whole('conversation.json') || host.read('notebook.md') == null || host.read('diary.md') == null || !whole('tasks.json'));
   chat = readJSON('conversation.json', { messages: [], summary: '', summed: 0 });
   tasks = readJSON('tasks.json', null);
   life = readJSON('life.json', { last: 0, threads: [], curious: '', shapes: [], lookedUp: '', wrote: [] });
@@ -872,9 +872,9 @@ function summarise() {
 
 // ------------------------------------------------------------------ tasks
 
-function scheduleWords(t) {
+function scheduleWords(t, plainDate) {
   var time = t.time || '09:00';
-  if (t.every === 'once') return 'once, ' + (t.date === ymd(now()) ? 'today' : t.date) + ' at ' + time;
+  if (t.every === 'once') return 'once, ' + (t.date === ymd(now()) && !plainDate ? 'today' : t.date) + ' at ' + time;
   if (t.every === 'hours') return t.hours === 1 ? 'every hour' : 'every ' + t.hours + ' hours';
   if (t.every === 'day') return 'every day at ' + time;
   if (t.every === 'weekdays') return 'Monday to Friday at ' + time;
@@ -937,6 +937,8 @@ function runTask(t, asked) {
   if (working) return;
   working = true;
   t.running = true; changed();
+  // The same number on every device, so that what two of them did appears once.
+  var given = 't' + t.id + '-' + (asked ? now() : t.next).toString(36);
   if (!asked && t.kind !== 'remind') countOwn();
   function done(error, result) {
     working = false; t.running = false;
@@ -951,7 +953,10 @@ function runTask(t, asked) {
     }
     saveTasks(); changed();
   }
-  if (t.kind === 'remind') { say(t.what, { label: t.title, task: t.id }); return done(null, 'Said.'); }
+  if (t.kind === 'remind') {
+    if (!find(chat.messages, given)) say(t.what, { id: given, label: t.title, task: t.id });
+    return done(null, 'Said.');
+  }
   if (t.kind === 'write') {
     return gemini(chatModels(), {
       systemInstruction: { parts: [{ text: conversationPrompt(0) }] },
@@ -959,17 +964,18 @@ function runTask(t, asked) {
       generationConfig: { temperature: 1, maxOutputTokens: 3000 }
     }, {}, function (error, answer) {
       if (error) return done(error);
-      say(answer.text, { label: t.title, task: t.id }); done(null, 'Done.');
+      say(answer.text, { id: given, label: t.title, task: t.id }); done(null, 'Done.');
     });
   }
   search(t.what + '\n\n' + (t.last ? 'This was last looked up on ' + longDate(t.last) + '; what is new since then matters most.' : '') +
     (t.kind === 'music' && told.length ? '\nAlready mentioned, so leave out: ' + told.slice(-40).join('; ') : ''), { music: t.kind === 'music' }, function (error, found) {
     if (error) return done(error);
-    report(t, found, asked, done);
+    report(t, found, asked, given, done);
   });
 }
 function finishTask(t) {
-  t.next = nextTime(t, now());
+  var next = nextTime(t, t.next || now());
+  t.next = next && next <= now() ? nextTime(t, now()) : next; // what was missed meanwhile is not made up for
   if (!t.next) t.paused = true; // a single task that is done
 }
 function earlier(t) {
@@ -983,7 +989,7 @@ var REPORT = { type: 'OBJECT', properties: {
   }, required: ['artist', 'title', 'why', 'source'] } }
 }, required: ['worth_telling', 'message'] };
 
-function report(t, found, asked, done) {
+function report(t, found, asked, given, done) {
   var music = t.kind === 'music';
   var ask = 'It is ' + longDate(now()) + '. You did your task "' + t.title + '" for the user: ' + t.what +
     '\n\nWHAT YOU FOUND\n' + found.text + '\n\nSOURCES\n' + found.sources.map(function (s, i) { return '[' + (i + 1) + '] ' + s.title; }).join('\n') +
@@ -1015,7 +1021,7 @@ function report(t, found, asked, done) {
     function deliver(text) {
       albums.forEach(function (a) { a.source = found.sources[a.source - 1] ? a.source : 0; var k = albumKey(a); if (told.indexOf(k) < 0) told.push(k); });
       told = told.slice(-200); saveJSON('told.json', told);
-      say(trim(text), tidy({ label: t.title, task: t.id, albums: albums, sources: found.sources, queries: found.queries }));
+      say(trim(text), tidy({ id: given, label: t.title, task: t.id, albums: albums, sources: found.sources, queries: found.queries }));
       done(null, music ? albums.length + (albums.length === 1 ? ' album' : ' albums') + ' found.' : 'Told you.');
     }
   });
@@ -1128,6 +1134,7 @@ function tick() {
   for (i = 0; i < tasks.length; i++) {
     t = tasks[i];
     if (t.paused || !t.next || t.next > now() || (t.retry || 0) > now()) continue;
+    if (lookFirst(t.next)) return;
     if (t.kind === 'remind') return runTask(t);
     if (!settings.keyOk) continue;
     if (!mayAct()) { capped = true; continue; }
@@ -1143,6 +1150,7 @@ function tick() {
 //   m: a message   n: a note   d: a page of her diary   k: a task   p: her personality, her world, what is under way
 // Never shared: the Gemini and Tavily keys, the settings, and the usage count.
 var DAY_KEY = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/;
+var TASK = ['title', 'what', 'kind', 'every', 'time', 'days', 'day', 'hours', 'date', 'next', 'last', 'result', 'paused']; // what is shared of a task
 function shared() {
   var out = {}, text = personality(), world = trim(host.read('her world.md'));
   chat.messages.forEach(function (m) {
@@ -1155,7 +1163,12 @@ function shared() {
     var when = ymd(e.at) + ' ' + hm(e.at);
     out['d:' + when + ':' + MayaSync.print(e.text)] = { v: { when: when, mood: e.mood, text: e.text }, t: e.at };
   });
-  tasks.forEach(function (t) { out['k:' + t.id] = { v: { title: t.title, what: t.what, when: scheduleWords(t), next: t.next, last: t.last, result: t.result, paused: !!t.paused } }; });
+  tasks.forEach(function (t) {
+    var v = { when: scheduleWords(t, true) }; // never a word like today, which would look like a change tomorrow
+    TASK.forEach(function (f) { if (t[f] !== undefined) v[f] = t[f]; });
+    out['k:' + t.id] = { v: v };
+  });
+  out['p:mac'] = { v: { tasks: 1 } }; // tells the iPhone that this Mac takes tasks from it
   if (text) out['p:personality'] = { v: text };
   if (world) out['p:world'] = { v: world };
   if (life.threads.length) out['p:life'] = { v: life.threads };
@@ -1181,6 +1194,14 @@ function takeOver(changes) {
       var when = DAY_KEY.exec(id.slice(0, 16)), at = when ? stamp(when[1], when[2]) : 0, mark = id.slice(17);
       pages = pages.filter(function (e) { return !(e.at === at && MayaSync.print(e.text) === mark); });
       if (v && at) pages.push({ at: at, mood: v.mood || '', text: String(v.text) });
+    } else if (kind === 'k:') {
+      var t = find(tasks, id);
+      if (!v) { tasks = without(tasks, id); saveTasks(); return; }
+      if (!v.every || !v.what) return; // from a Mac with an older Maya: not the whole task
+      if (!t) { t = { id: id }; tasks.push(t); }
+      if (t.next !== v.next) { t.failed = 0; t.retry = 0; }
+      TASK.forEach(function (f) { if (v[f] === undefined) delete t[f]; else t[f] = v[f]; });
+      saveTasks();
     } else if (c.k === 'p:personality') {
       if (c.had) host.write('her personality before.md', c.had);
       host.write('her personality.md', v ? String(v) : '');
@@ -1200,7 +1221,7 @@ function takeOver(changes) {
   changed();
 }
 var together = MayaSync.create({
-  address: host.sync, now: now, log: function (s) { host.log(s); }, changed: function () { changed(); },
+  address: host.sync, now: now, log: function (s) { host.log(s); }, changed: function () { changed(); synced(); },
   load: function () { return readJSON('sync.json', null); }, save: function (v) { host.write('sync.json', JSON.stringify(v)); },
   collect: shared, apply: takeOver, owns: function () { return true; }, waits: function () { return thinking; },
   send: function (url, body, auth, done) { http('POST', url, { 'Content-Type': 'application/json', Authorization: 'Bearer ' + auth }, body, true, function (status, text) { done(status, text); }); },
@@ -1208,6 +1229,47 @@ var together = MayaSync.create({
   lock: function (enc, mac, id, words, done) { done(host.lock(enc, mac, id, words)); },
   unlock: function (enc, mac, id, blob, done) { done(host.unlock(enc, mac, id, blob)); }
 });
+// The Mac may have slept while the iPhone gave a reminder or changed a task. So before a task is done, look there first.
+var looked = { at: 0, waiting: false };
+function lookFirst(at) { // true while waiting for the answer
+  if (looked.at !== at && together.state().on && together.state().last < at) {
+    looked = { at: at, waiting: true, since: now() };
+    lastStep = now(); together.sync();
+    if (!together.state().busy) looked.waiting = false;
+  }
+  return looked.waiting && now() - looked.since < MIN;
+}
+function synced() {
+  var s = together.state();
+  if (s.busy) return;
+  postTimes();
+  if (looked.waiting) { looked.waiting = false; tick(); }
+}
+// An iPhone that wants reminders while Maya is closed there is woken by the service. It keeps the times, and the words locked.
+var posted = '', posting = false;
+function postTimes() {
+  if (posting || !together.state().push) return;
+  var list = [], mark;
+  tasks.forEach(function (t) {
+    if (t.kind !== 'remind' || t.paused) return;
+    for (var at = t.next, i = 0; at && i < 20 && at < now() + 60 * DAY; i++, at = nextTime(t, at)) if (at > now()) list.push({ at: at, t: t });
+  });
+  list = list.sort(function (a, b) { return a.at - b.at; }).slice(0, 150);
+  mark = MayaSync.print(JSON.stringify(list.map(function (x) { return [x.at, x.t.id, x.t.title, x.t.what]; })));
+  if (mark === posted) return;
+  posting = true;
+  together.pass(function (pass) {
+    if (!pass) { posting = false; return; }
+    var times = list.map(function (x) {
+      var id = 't' + x.t.id + '-' + x.at.toString(36);
+      return { id: id, at: x.at, blob: host.lock(pass.enc, pass.mac, id, JSON.stringify({ title: x.t.title, text: clip(x.t.what, 300) })) };
+    });
+    http('POST', pass.address + '/push', { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pass.auth }, JSON.stringify({ room: pass.room, device: pass.device, times: times }), true, function (status) {
+      posting = false;
+      if (status === 200) posted = mark; else host.log('reminders: ' + status);
+    });
+  });
+}
 function dice(n) { return [].slice.call(host.dice(n)); }
 var lastStep = 0;
 function step(force) { // after a change at once, otherwise every minute with the window open and every five without
@@ -1326,6 +1388,7 @@ return {
     if (!tasks) {
       tasks = [];
       putTask(null, { title: 'New jazz that matters', what: JAZZ, kind: 'music', every: 'week', days: [2, 6], time: '10:00' });
+      tasks[0].id = 'jazz'; saveTasks(); // the same on every Mac, so that two in sync have it once
     }
     tasks.forEach(function (t) { t.running = false; });
   },

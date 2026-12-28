@@ -4,6 +4,8 @@ import { openDB } from './storage.js';
 import { showPortrait } from './portrait.js';
 import { clearPieces, fetchInPieces, stayAwake } from './download.js';
 import { createTogether, noteKey } from './together.js';
+import { given, givenId, putTask, reminds, taskTools, taskWords } from './tasks.js';
+import { createReminders } from './reminders.js';
 import { createGemini } from '../../elena/src/gemini.js';
 
 // The library is the copy Hush uses, plus one change (see Elena's README). Read long prompts in small
@@ -448,7 +450,8 @@ function systemPrompt() {
   const [count, size] = MODELS[currentModel].online ? [80, 12000] : [12, 1800];
   const notes = memories.slice(-count).map(item => `• ${item.content}`).join('\n').slice(0, size);
   const memoryBlock = notes ? `\n\nSAVED NOTES ABOUT THE USER\n${notes}` : '\n\nSAVED NOTES\nThere are no saved notes yet. Do not infer personal facts.';
-  return character() + memoryBlock + herDays() + (MODELS[currentModel].online ? clocks() : '');
+  return character() + memoryBlock + herDays() + (MODELS[currentModel].online ? taskWords(tasks(), macTakes()) + clocks()
+    : '\n\nYou cannot set reminders or do tasks with this model. If asked, say that it works when Gemini is chosen in Settings.');
 }
 // Without this she guesses the time. Only Gemini gets it; it would fill too much of a phone model's reading space.
 function clocks() {
@@ -473,6 +476,7 @@ function renderMessages(down = true) {
     const node = document.createElement('div');
     node.className = `message ${message.role}`;
     node.textContent = message.more ? message.content.replace(/\s?\[\d+\]/g, '') : message.content;
+    if (message.more?.label) node.prepend(piece('span', 'message-label', message.more.label));
     if (message.more) node.append(...extras(message));
     root.append(node);
   }
@@ -489,6 +493,8 @@ function webLink(url, label) {
 function extras({ content, more }) {
   const cited = (more.sources || []).filter((_, i) => content.includes(`[${i + 1}]`));
   const links = [
+    ...(more.saved || []).map(t => piece('span', 'message-task', `${t.title} · ${t.when}`)),
+    ...(more.saved && reminders?.state() === 'off' ? [remindButton()] : []),
     ...(more.albums || []).map(a => webLink(a.url, `♪ ${a.title}, ${a.artist}`)),
     ...(cited.length ? cited : more.sources || []).slice(0, 6).map(s => webLink(s.url, s.title)),
     ...(more.queries || []).map(q => webLink(`https://www.google.com/search?q=${encodeURIComponent(q)}`, `Google Search: ${q}`))
@@ -573,6 +579,7 @@ function startReply(limit) {
     top_p: 0.92,
     max_tokens: MODELS[currentModel].online ? 420 : 320,
     stream: true,
+    ...(MODELS[currentModel].online && { tools: taskTools(macTakes()), use: useTool }),
     ...(MODELS[currentModel].thinks && { extra_body: { enable_thinking: false } })
   });
 }
@@ -594,6 +601,7 @@ async function answer() {
   if (onPhone) watch(currentModel, 'reading your message');
   $('app').classList.toggle('phone-busy', onPhone);
   let assistant = { id: uuid(), role: 'assistant', content: '', createdAt: Date.now(), online: !onPhone };
+  savedNow = [];
   try {
     // Reset model-side chat state and reconstruct from our own persisted transcript.
     // This avoids depending on hidden KV state between turns in Safari.
@@ -619,8 +627,10 @@ async function answer() {
       scrollToBottom();
     }
     if (!received) assistant.content = 'I lost that one. Say it again?';
+    if (savedNow.length) assistant.more = { saved: savedNow };
     messages.push(assistant);
     await db.put('messages', assistant);
+    if (assistant.more) drawLater = true;
     flags.remove(sessionStorage, 'maya.restarted');
   } catch (error) {
     console.error(error);
@@ -676,6 +686,7 @@ $('close-memories').addEventListener('click', closePanels);
 $('close-traits').addEventListener('click', closePanels);
 $('close-sync').addEventListener('click', closePanels);
 $('close-days').addEventListener('click', closePanels);
+$('close-tasks').addEventListener('click', closePanels);
 $('backdrop').addEventListener('click', closePanels);
 function openPanel(id) {
   closePanels();
@@ -688,6 +699,7 @@ function closePanels() {
   $('traits-panel').classList.remove('open');
   $('sync-panel').classList.remove('open');
   $('days-panel').classList.remove('open');
+  $('tasks-panel').classList.remove('open');
   $('backdrop').classList.add('hidden');
 }
 $('show-memories').addEventListener('click', async () => {
@@ -799,6 +811,7 @@ $('clear-chat').addEventListener('click', async () => {
 $('clear-all').addEventListener('click', async () => {
   if (waitForReply()) return;
   if (!confirm('Permanently erase all conversations, memories, her personality and saved model preference from this browser?' + (together?.state().on ? ' This iPhone also leaves the sync. Your Mac and the shared copy stay as they are.' : ''))) return;
+  await reminders?.stop();
   together?.leave(); theirs = {}; shareAll = false; await writes;
   await Promise.all(['messages', 'memories', 'settings'].map(store => db.clear(store)));
   messages = []; memories = []; showSync(); for (const name in keys) keys[name] = ''; labelKeys();
@@ -868,6 +881,7 @@ function shared() {
     out[`m:${m.id}`] = { v: { from: m.role === 'user' ? 'me' : 'maya', text: m.content, at: m.createdAt, ...m.more }, t: m.createdAt };
   }
   for (const note of memories) out[noteKey(note.content)] = { v: note.content, t: note.createdAt };
+  for (const t in theirs) if (t.startsWith('k:')) out[t] = { v: theirs[t] };
   if (traits) out['p:personality'] = { v: traits };
   return out;
 }
@@ -893,6 +907,8 @@ function takeOver(changes) {
       const value = traits; write(() => db.put('settings', { key: 'traits', value }));
     } else {
       daysChanged = true;
+      // A Mac that takes tasks has arrived: an older one may have passed over these, so they are sent again.
+      if (k === 'p:mac' && v && !theirs[k]) for (const t in theirs) if (t.startsWith('k:') && theirs[t].every) theirs[t] = { ...theirs[t], again: (theirs[t].again || 0) + 1 };
       if (v) theirs[k] = v; else delete theirs[k];
     }
   }
@@ -901,17 +917,24 @@ function takeOver(changes) {
     if (busy) drawLater = true; else renderMessages();
   }
   if (notesChanged) { memories.sort((a, b) => a.createdAt - b.createdAt); renderMemories(); }
-  if (daysChanged) { const value = structuredClone(theirs); write(() => db.put('settings', { key: 'theirs', value })); }
+  if (daysChanged) keepTheirs();
 }
 async function startTogether() {
   theirs = (await db.get('settings', 'theirs'))?.value || {};
   shareAll = !!(await db.get('settings', 'shareAll'))?.value;
   together = createTogether((await db.get('settings', 'sync'))?.value || null, {
-    collect: shared, apply: takeOver, changed: showSync, waits: () => busy, owns: key => /^[mn]:/.test(key) || key === 'p:personality',
+    collect: shared, apply: takeOver, changed: () => { showSync(); reminders?.post(); }, waits: () => busy, owns: key => /^[mnk]:/.test(key) || key === 'p:personality',
     keep: value => write(() => db.put('settings', { key: 'sync', value }))
   });
+  reminders = await createReminders({
+    get: async key => (await db.get('settings', key))?.value, set: (key, value) => db.put('settings', { key, value }), inStep, together: () => together, tasks
+  });
   showSync();
+  renderMessages();
   together.sync();
+  remind();
+  setInterval(() => { if (!document.hidden) remind(); }, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) remind(); });
   setInterval(() => { if (!document.hidden) together.sync(); }, 20000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) together.sync(); });
 }
@@ -927,7 +950,9 @@ function showSync() {
   $('sync-problem').textContent = problem;
   $('sync-last').textContent = moving && !last ? 'Syncing…' : last ? `In step since ${when(last)}.` : 'Not synced yet.';
   $('privacy-shared').classList.toggle('hidden', !on);
-  $('show-days').classList.toggle('hidden', !Object.keys(theirs).some(key => /^[dk]:/.test(key)));
+  $('show-days').classList.toggle('hidden', !Object.keys(theirs).some(key => /^d:/.test(key)));
+  $('tasks-state').textContent = tasks().filter(t => !t.paused).length || 'None';
+  if ($('tasks-panel').classList.contains('open')) showTasks();
   if ($('days-panel').classList.contains('open')) showDays();
 }
 function when(time) {
@@ -941,10 +966,8 @@ function piece(tag, className, content) { const node = document.createElement(ta
 function showDays() {
   const root = $('days-list');
   root.replaceChildren();
-  const under = theirs['p:life'] || [], tasks = Object.keys(theirs).filter(key => key.startsWith('k:')).map(key => theirs[key]);
+  const under = theirs['p:life'] || [];
   if (under.length) root.append(piece('h3', '', 'Under way'), ...under.map(t => piece('p', 'small', `${t.name}. ${t.state}`)));
-  if (tasks.length) root.append(piece('h3', '', 'What she does for you'), ...tasks.map(t =>
-    piece('p', 'small', `${t.title}: ${t.when}${t.paused ? '. Paused.' : t.next ? `. Next: ${t.next > Date.now() ? when(t.next) : 'soon'}.` : '.'}${t.result ? ` Last time: ${t.result}` : ''}`)));
   if (pages().length) root.append(piece('h3', '', 'Her diary'));
   for (const page of pages().slice(-60).reverse()) {
     const entry = piece('div', 'day-entry'), body = piece('p', '');
@@ -962,9 +985,92 @@ function herDays() {
   return `\n\nYOUR WORLD\n${String(theirs['p:world'] || 'Not described.').slice(0, 6000)}`
     + `\n\nUNDER WAY\n${(theirs['p:life'] || []).map(t => `- ${t.name}: ${t.state}`).join('\n') || '- Nothing in particular.'}`
     + `\n\nYOUR DIARY, NEWEST LAST\n${diary || 'Nothing yet.'}`
-    + '\n\nThis is your own imagined life. Mention it when it fits, never as a list, and do not add large events to it. What the diary says you read, with a link, is real. You write the diary and do your tasks on the user\u2019s Mac; here you cannot look things up on the web, so say so if asked.';
+    + '\n\nThis is your own imagined life. Mention it when it fits, never as a list, and do not add large events to it. What the diary says you read, with a link, is real. You write the diary and look things up on the user\u2019s Mac; here you cannot look things up on the web, so say so if asked.';
 }
 $('show-sync').addEventListener('click', () => { showSync(); openPanel('sync-panel'); together.sync(); });
+// ---- Tasks and reminders (tasks.js, reminders.js). They live in `theirs`, next to what came from the Mac.
+let reminders = null, savedNow = [], reminding = false;
+function keepTheirs() { const value = structuredClone(theirs); write(() => db.put('settings', { key: 'theirs', value })); }
+function tasks() { return Object.keys(theirs).filter(key => key.startsWith('k:')).map(key => ({ ...theirs[key], id: key.slice(2) })).sort((a, b) => !!a.paused - !!b.paused || a.next - b.next); }
+function macTakes() { return !!(together?.state().on && theirs['p:mac']); }
+function tasksChanged() { keepTheirs(); showSync(); together.sync(); reminders?.post(); }
+async function inStep(ms) { // looks what the other devices have, but not for ever
+  together.sync();
+  for (const stop = Date.now() + ms; together.state().busy && Date.now() < stop;) await new Promise(done => setTimeout(done, 100));
+}
+async function useTool(name, asked) {
+  const old = asked.id && theirs[`k:${asked.id}`];
+  if (name === 'save_task') {
+    const { id, task, problem } = putTask(theirs, asked.id, asked, macTakes());
+    if (problem) return `Not saved: ${problem}`;
+    theirs[`k:${id}`] = task; tasksChanged();
+    const next = task.paused ? 'paused' : when(task.next);
+    savedNow = savedNow.filter(t => t.id !== id).concat({ id, title: task.title, when: task.every === 'once' ? next : `${task.when}, next ${next}` });
+    return `Saved: ${task.when}. Next time: ${next}.${task.kind === 'remind' && reminders.state() !== 'on' ? ' While Maya is closed this iPhone stays silent until the user allows reminders, with the button under your answer or in Settings, Tasks and reminders. Mention that briefly.' : ''}`;
+  }
+  if (name === 'delete_task') {
+    if (!old) return 'There is no task with that id.';
+    return removeTask(asked.id) ? 'Deleted.' : 'The user chose to keep it.';
+  }
+  return 'There is no such tool.';
+}
+function removeTask(id) {
+  if (!confirm(`Delete \u201c${theirs[`k:${id}`].title}\u201d?${onBoth()}`)) return false;
+  delete theirs[`k:${id}`]; tasksChanged();
+  return true;
+}
+// Gives the reminders that are due while Maya is open. The Mac may have given one already, so look there first.
+async function remind() {
+  const late = () => tasks().filter(t => reminds(t) && t.next <= Date.now());
+  if (reminding || !late().length) return;
+  reminding = true;
+  try {
+    if (together.state().on && together.state().last < Math.max(...late().map(t => t.next))) await inStep(8000);
+    for (const { id, ...t } of late()) {
+      const message = { id: givenId(id, t.next), role: 'assistant', content: t.what, createdAt: Date.now(), online: true, more: { label: Date.now() - t.next > 120000 ? `${t.title}, due ${when(t.next)}` : t.title } };
+      if (!messages.some(m => m.id === message.id)) { messages.push(message); write(() => db.put('messages', message)); }
+      theirs[`k:${id}`] = given(t, Date.now());
+      if (busy) drawLater = true; else renderMessages();
+    }
+    tasksChanged();
+  } finally { reminding = false; }
+}
+async function allowReminders() {
+  toast('One moment…');
+  const problem = await reminders.start();
+  toast(problem || 'This iPhone now reminds you, also when Maya is closed.');
+  if (!busy) renderMessages(false);
+  showSync();
+}
+function remindButton() {
+  const node = piece('button', 'secondary', 'Remind me also when Maya is closed');
+  node.type = 'button'; node.addEventListener('click', allowReminders);
+  return node;
+}
+const REMINDING = {
+  on: 'This iPhone reminds you, also when Maya is closed.', off: 'Reminders now appear only while Maya is open.',
+  denied: 'Notifications are not allowed for Maya. You can change that in the iPhone\u2019s Settings, under Notifications.',
+  install: 'To be reminded while Maya is closed, add her to the Home Screen and open her from there.', none: 'This browser can only show reminders while Maya is open.'
+};
+function showTasks() {
+  const root = $('tasks-list'), state = reminders?.state() || 'none';
+  root.replaceChildren();
+  $('tasks-reminding').textContent = REMINDING[state];
+  $('tasks-allow').classList.toggle('hidden', state !== 'off');
+  $('tasks-stop').classList.toggle('hidden', state !== 'on');
+  if (!tasks().length) root.append(piece('p', 'empty', 'None yet. Ask her: “Remind me tomorrow at nine to call Hery.”'));
+  for (const t of tasks()) {
+    const row = piece('div', 'memory-item'), words = piece('span', ''), remove = piece('button', '', '×');
+    const time = t.paused ? t.every === 'once' ? 'Done.' : 'Paused.' : t.next > Date.now() ? `Next: ${when(t.next)}.` : 'Due now.';
+    words.append(piece('b', '', t.title), document.createElement('br'), `${sentence(t.every === 'once' ? '' : `${t.when}. `)}${time}${t.kind === 'remind' || !t.result ? '' : ` Last time: ${t.result}`}`);
+    remove.type = 'button'; remove.setAttribute('aria-label', `Delete ${t.title}`); remove.addEventListener('click', () => removeTask(t.id));
+    row.append(words); if (t.every) row.append(remove);
+    root.append(row);
+  }
+}
+$('show-tasks').addEventListener('click', () => { showTasks(); openPanel('tasks-panel'); });
+$('tasks-allow').addEventListener('click', allowReminders);
+$('tasks-stop').addEventListener('click', async () => { await reminders.stop(); showSync(); });
 $('show-days').addEventListener('click', () => { showDays(); openPanel('days-panel'); });
 $('sync-begin').addEventListener('click', () => { if (!waitForReply()) together.begin(); });
 $('sync-form').addEventListener('submit', event => {
@@ -986,7 +1092,7 @@ $('sync-erase').addEventListener('click', () => {
 });
 
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Service worker:', error)));
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js', { type: 'module' }).catch(error => console.warn('Service worker:', error)));
 }
 
 init();

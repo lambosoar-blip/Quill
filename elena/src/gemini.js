@@ -36,7 +36,7 @@ async function reason(response) {
 }
 const badKey = (status, why) => status === 401 || status === 403 || (status === 400 && /api.?key/i.test(why));
 
-function request({ messages, temperature, top_p }, thinking) {
+function request({ messages, temperature, top_p, tools, more = [], last }, thinking, model) {
   const contents = [];
   for (const { role, content } of messages) {
     if (role === 'system') continue;
@@ -47,14 +47,16 @@ function request({ messages, temperature, top_p }, thinking) {
   }
   return {
     systemInstruction: { parts: [{ text: messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n') }] },
-    contents,
+    // A tool call remembers which model made it. When another one goes on, Google asks for this word instead.
+    contents: [...contents, ...more.map(turn => ({ ...turn, parts: turn.parts.map(part => part.thoughtSignature && turn.by !== model ? { ...part, thoughtSignature: 'skip_thought_signature_validator' } : part) })).map(({ by, ...turn }) => turn)],
+    ...(tools && { tools: [{ functionDeclarations: tools }], ...(last && { toolConfig: { functionCallingConfig: { mode: 'NONE' } } }) }),
     // The limit counts her silent thinking too, so it is well above the length of a reply.
     generationConfig: { temperature, topP: top_p, maxOutputTokens: 3000, ...(thinking && { thinkingConfig: { thinkingLevel: thinking } }) }
   };
 }
 
 // Google sends the reply as lines that start with "data:"; a line can arrive in pieces.
-async function* pieces(response) {
+async function* pieces(response, model) {
   const reader = response.body.getReader(), decoder = new TextDecoder();
   let rest = '', spoke = false, why = '';
   for (;;) {
@@ -71,9 +73,10 @@ async function* pieces(response) {
       const answer = data.candidates?.[0];
       why = data.promptFeedback?.blockReason || (/SAFETY|PROHIBITED|BLOCKLIST|SPII|RECITATION/.test(answer?.finishReason) ? answer.finishReason : why);
       for (const part of answer?.content?.parts || []) {
-        if (part.thought || !part.text) continue;
+        if (part.functionCall) spoke = true;
+        else if (part.thought || !part.text) { if (part.thoughtSignature) yield { part, model }; continue; }
         spoke = true;
-        yield { choices: [{ delta: { content: part.text } }] };
+        yield { choices: [{ delta: { content: part.functionCall ? '' : part.text } }], part, model };
       }
     }
     if (step.done) break;
@@ -88,14 +91,14 @@ export function createGemini(key) {
   // Resolves once the model has said its first words.
   async function open(model, options, signal) {
     const path = `models/${model}:streamGenerateContent?alt=sse`;
-    let response = await ask(path, key, request(options, MODELS[model]), signal);
+    let response = await ask(path, key, request(options, MODELS[model], model), signal);
     let why = response.ok ? '' : await reason(response);
     if (response.status === 400 && /thinking/i.test(why)) {
-      response = await ask(path, key, request(options, ''), signal);
+      response = await ask(path, key, request(options, '', model), signal);
       why = response.ok ? '' : await reason(response);
     }
     if (response.ok) {
-      const stream = pieces(response), first = await stream.next();
+      const stream = pieces(response, model), first = await stream.next();
       return (async function* () { if (!first.done) { yield first.value; yield* stream; } })();
     }
     const { status } = response, detail = `${status} ${why}`;
@@ -107,7 +110,26 @@ export function createGemini(key) {
     throw error;
   }
 
-  function create(options) {
+  // With tools (and use, which does what she asks for and gives the result), she goes on until she has said something.
+  async function* talk(options) {
+    const more = [];
+    for (let round = 0; ; round++) {
+      const parts = [], last = round >= 4;
+      let by = '';
+      for await (const piece of await answer({ ...options, more, last })) {
+        by = piece.model; parts.push(piece.part);
+        if (piece.choices?.[0].delta.content) yield piece;
+      }
+      const calls = parts.filter(part => part.functionCall).map(part => part.functionCall);
+      if (!calls.length || last) return;
+      const results = [];
+      for (const call of calls) results.push({ functionResponse: { ...(call.id && { id: call.id }), name: call.name, response: { result: await options.use(call.name, call.args || {}) } } });
+      more.push({ role: 'model', parts, by }, { role: 'user', parts: results });
+    }
+  }
+  const create = async options => options.tools ? talk(options) : answer(options);
+
+  function answer(options) {
     const all = Object.keys(MODELS), ready = all.filter(model => (resting.get(model) || 0) < Date.now());
     const queue = ready.length ? ready : all;
     const asked = new Map();

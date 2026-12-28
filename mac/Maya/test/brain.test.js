@@ -270,6 +270,32 @@ const tests = {
     delete b.files['notebook.md']; const again = mac('2026-12-28T15:00:00+03:00', b.files); again.answers = b.answers; again.tick(); assert.deepEqual(again.state().notes, ['Has a cat']);
     a.t = again.t + HOUR; a.tick(); assert.deepEqual(a.state().notes, ['Has a cat']);
   },
+  'tasks are shared: set on one device, given once, changed and deleted on the other'() {
+    const serve = service(), a = ready(), b = ready(), pushed = []; let push = false;
+    const answers = q => /\/sync$/.test(q.url) ? { body: { ...serve(q).body, push } } : /\/push$/.test(q.url) ? (pushed.push(q.body), { body: { key: 'k' } }) : words('Hm.');
+    for (const m of [a, b]) m.answers = answers;
+    a.do('syncStart'); b.do('syncJoin', { code: a.state().sync.code });
+    a.do('saveTask', { title: 'Call Hery', what: 'Call Hery about the van.', kind: 'remind', every: 'once', date: '2026-12-28', time: '10:00' });
+    b.do('syncNow'); const id = b.state().tasks.find(t => t.title === 'Call Hery').id, at = new Date('2026-12-28T10:00:00+03:00').getTime();
+    const given = m => m.state().messages.filter(x => x.text === 'Call Hery about the van.');
+    // both Macs are awake at that time; whoever is second finds it done
+    a.t = b.t = at + 5000; a.tick(); b.tick(); a.do('syncNow');
+    assert.deepEqual(given(a).map(m => m.id), [`t${id}-${at.toString(36)}`]); assert.equal(given(b).length, 1); assert(b.state().tasks.find(t => t.id === id).paused);
+    // without a connection both give it, and it still appears once
+    a.do('saveTask', { title: 'Tea', what: 'Tea.', kind: 'remind', every: 'day', time: '11:00' }); b.do('syncNow');
+    for (const m of [a, b]) m.answers = q => /\/sync$/.test(q.url) ? { status: 0 } : words('Hm.');
+    a.t = b.t = at + HOUR + 4000; a.tick(); b.tick(); for (const m of [a, b]) m.answers = answers;
+    a.do('syncNow'); b.do('syncNow'); a.do('syncNow'); for (const m of [a, b]) assert.equal(m.state().messages.filter(x => x.text === 'Tea.').length, 1);
+    // a day later nothing is sent just because the day changed
+    a.do('saveTask', { title: 'Later', what: 'Later.', kind: 'remind', every: 'once', date: '2026-12-31', time: '10:00' }); a.t += 16 * HOUR; const from = sent.length; a.do('syncNow'); assert.equal(sent.slice(from).filter(q => q.body.put && q.body.put.length).length, 0);
+    // a changed and a deleted task; what an older Maya sends does not spoil a task; an iPhone with reminders on gets the times
+    b.t = a.t; b.do('syncNow'); const tea = a.state().tasks.find(t => t.title === 'Tea').id; b.t += 60000; b.do('saveTask', { id: tea, time: '12:30' }); push = true; a.do('syncNow'); assert.equal(a.state().tasks.find(t => t.id === tea).time, '12:30');
+    a.t = b.t; const last = pushed.at(-1); assert(last.times.length > 5 && last.times.every(t => /^t\w+-\w+$/.test(t.id) && t.at > a.t && !/Tea/.test(JSON.stringify(t))));
+    a.do('deleteTask', { id: tea }); b.do('syncNow'); assert(!b.state().tasks.some(t => t.id === tea)); assert(b.state().tasks.some(t => t.title === 'Later'));
+    // a lost file is fetched again
+    delete b.files['tasks.json']; const again = mac(new Date(b.t).toISOString(), b.files); again.answers = answers; again.tick(); a.t = again.t += 60000; a.do('syncNow'); again.do('syncNow');
+    assert(a.state().tasks.some(t => t.title === 'Later')); assert(again.state().tasks.some(t => t.title === 'Later'));
+  },
   'moving old talk to the archive removes nothing on the iPhone'() {
     const serve = service(), a = ready(), b = ready();
     for (const m of [a, b]) m.answers = q => /\/sync$/.test(q.url) ? serve(q) : words('Hm.');

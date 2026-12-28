@@ -9,5 +9,5 @@ She grew out of Maya, but has no face, no private life and no phone models. She 
 - `src/files.js`: attached PDFs, photos, recordings and text files. They stay on the device that got them.
 - `src/schedule.js`: when tasks are due. A reminder has the same number on every device, so it never appears twice.
 - `src/sync.js`, `src/locks.js`: several devices in step, through `sync-service/`.
-- `src/push.js`, `sw.js`: reminders while she is closed, and opening without a connection. Bump `VERSION` in `sw.js` when files change.
+- `src/push.js`, `sw.js`: reminders while she is closed, and opening without a connection. Bump `VERSION` in `sw.js` when files change; Maya uses `schedule.js`, `words.js` and `locks.js` as well, so bump hers too when those change.
 - `node mahai/test/app.test.mjs [folder for pictures]` tries everything in a real browser with a pretend Google. Run `npm install` in `sync-service` first.
