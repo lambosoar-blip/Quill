@@ -298,7 +298,7 @@ function drawSettings() {
   $('s-own').textContent = '(' + S.own + ' so far today)';
   $('s-live').disabled = S.working;
   $('s-key-state').textContent = S.checking ? 'Checking\u2026' : S.keyProblem || (S.keyOk ? 'The key works.' : S.hasKey ? 'Google does not accept the key any more.' : 'No key yet.');
-  $('s-tav-state').textContent = S.tavily.state || (S.tavily.on ? 'Tavily is on: ' + S.tavily.count + ' of 1,000 free searches this month.' : 'No Tavily key.');
+  $('s-tav-state').textContent = S.tavily.state || (S.tavily.on ? 'Tavily is on: ' + S.tavily.count + ' of 1,000 free searches this month.' : 'Searching without a key.');
   show($('s-tav-off'), S.tavily.on);
   var y = S.sync;
   show($('s-sync'), y.ready); show($('y-off'), !y.on); show($('y-on'), y.on);

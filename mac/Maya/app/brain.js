@@ -433,17 +433,21 @@ function all(list, start, done) { // starts everything at once, and goes on when
   if (!left) return done(out);
   list.forEach(function (x, i) { start(x, function (value) { out[i] = value; if (--left === 0) done(out); }); });
 }
-function fetchText(url, done) { http('GET', url, { 'User-Agent': 'Mozilla/5.0 (Macintosh) Maya/1.1', 'Accept-Language': 'en,*;q=0.5' }, '', true, function (status, text) { done(status === 200 ? text : ''); }); }
-// Tavily, a search engine for assistants, with a key of the user's own. It gives the text of the pages as well.
+function fetchText(url, done) { http('GET', url, { 'User-Agent': 'Mozilla/5.0 (Macintosh) Maya/1.2', 'Accept-Language': 'en,*;q=0.5' }, '', true, function (status, text) { done(status === 200 ? text : ''); }); }
+// Tavily, a search engine for assistants. It gives the text of the pages as well. Light use needs no key and no account;
+// with a key of the user's own there are 1,000 searches a month.
 function tavily(key, words, music, done) { // done(status, finds)
-  http('POST', 'https://api.tavily.com/search', { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+  if (!key && (resting.tavily || 0) > now()) return done(0, []);
+  http('POST', 'https://api.tavily.com/search', key ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key } : { 'Content-Type': 'application/json', 'X-Tavily-Access-Mode': 'keyless' },
     JSON.stringify(music ? { query: words, max_results: 6, search_depth: 'basic', time_range: 'month' } : { query: words, max_results: 6, search_depth: 'basic' }), true, function (status, text) {
-      var list = [];
-      try { list = JSON.parse(text).results || []; } catch (e) { list = []; }
-      if (status === 200) {
+      var list = null;
+      try { list = JSON.parse(text).results; } catch (e) { list = null; }
+      if (!key && (status !== 200 || !list)) rest('tavily', status ? 2 * HOUR : 5 * MIN); // enough for now; the free places take over
+      list = list || [];
+      if (status === 200 && key) {
         var month = ymd(now()).slice(0, 7), t = usage.tavily && usage.tavily.month === month ? usage.tavily : { month: month, count: 0 };
         t.count++; usage.tavily = t; saveJSON('usage.json', usage);
-      } else host.log('tavily: ' + status + ' ' + clip(text, 200));
+      } else if (status !== 200) host.log('tavily: ' + status + ' ' + clip(text, 200));
       done(status, list.filter(function (r) { return r && webAddress(r.url); }).map(function (r) {
         return { title: clip(letters(r.title), 200), url: r.url, about: clip(letters(r.content), 2500), at: Date.parse(r.published_date) || 0, whole: true };
       }));
@@ -472,7 +476,6 @@ function ownSearch(question, opt, done) {
   }
   function look(words, sky) {
     words = words.map(function (w) { return clip(trim(w), 120); }).filter(Boolean).slice(0, 3);
-    if (!settings.tavily) return gather([]);
     all(words.slice(0, 2), function (w, next) { tavily(settings.tavily, w, opt.music, function (status, finds) { next(finds); }); }, gather);
 
     function gather(first) { // what Tavily found; when that is nothing, all the free places are asked
