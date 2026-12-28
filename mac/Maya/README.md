@@ -10,7 +10,7 @@ A companion with a life of her own, for OS X 10.11 and later, on Intel and Apple
 
 ## Good to know
 
-- Google Search inside Gemini is free only with the 2.5 models, and Google no longer gives those to new keys. Maya tries it once a day; when it is refused she searches by herself: public feeds from Bing, Google News and Wikipedia, two review feeds for albums, Open-Meteo for the weather, and then the pages themselves, which Gemini reads. Tavily is asked first: without a key (its keyless mode, for light use), or with the user's own. When it refuses, she leaves it alone for two hours. An answer without sources is not used. `test/live.js` tries this on the real web.
+- Google Search inside Gemini is free only with the 2.5 models, and Google no longer gives those to new keys. Maya tries it once a day; when it is refused she searches by herself: public feeds from Bing, Google News and Wikipedia, two review feeds for albums, Open-Meteo for the weather, and then the pages themselves, which Gemini reads. Tavily is asked first: without a key (its keyless mode, for light use), or with the user's own. When it refuses, she leaves it alone for twenty minutes. The limit is counted by internet address, so shared addresses such as GitHub's are often refused. An answer without sources is not used. `test/live.js` tries this on the real web.
 - Albums are checked in Apple's catalogue. One that turns out to be older than 200 days is dropped and the message is written again.
 - `app/roots.pem` is Mozilla's list of certificate authorities (from certifi, MPL 2.0), for Macs too old to know today's.
 - Her diary is written when the time comes: every four hours by day, or when the Mac wakes or the window opens. She reads one real thing a day.

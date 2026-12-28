@@ -442,7 +442,7 @@ function tavily(key, words, music, done) { // done(status, finds)
     JSON.stringify(music ? { query: words, max_results: 6, search_depth: 'basic', time_range: 'month' } : { query: words, max_results: 6, search_depth: 'basic' }), true, function (status, text) {
       var list = null;
       try { list = JSON.parse(text).results; } catch (e) { list = null; }
-      if (!key && (status !== 200 || !list)) rest('tavily', status ? 2 * HOUR : 5 * MIN); // enough for now; the free places take over
+      if (!key && (status !== 200 || !list)) rest('tavily', 20 * MIN); // enough for now; the free places take over
       list = list || [];
       if (status === 200 && key) {
         var month = ymd(now()).slice(0, 7), t = usage.tavily && usage.tavily.month === month ? usage.tavily : { month: month, count: 0 };
