@@ -5,5 +5,7 @@
   "workers_dev": true,
   "observability": { "enabled": false },
   "durable_objects": { "bindings": [{ "name": "LOCKERS", "class_name": "Locker" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Locker"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Locker"] }],
+  // A trial copy for each pull request, with empty lockers of its own.
+  "previews": { "durable_objects": { "bindings": [{ "name": "LOCKERS", "class_name": "Locker" }] } }
 }
