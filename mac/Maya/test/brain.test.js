@@ -115,8 +115,8 @@ const tests = {
       /news\.google/.test(q.url) ? { raw: '<item><title>Headline - Paper</title><link>https://news.google.com/rss/a</link><source url="x">Paper</source></item>' } : isSearch(q) ? { status: 404 } : /generate/.test(q.url) ? (turn++ % 2 ? words('Yes [1].') : call('search_web', { question: 'new?', phrases: ['nala sinephro'] })) : {};
     const from = asked(); m.do('send', { text: 'News?' });
     assert.equal(m.state().messages.at(-1).sources[0].url, 'https://e.org/r'); assert.equal(asked(), from + 1);
-    const h = sent.filter(q => /tavily/.test(q.url)).at(-1).headers; assert.equal(h['X-Tavily-Access-Mode'], 'keyless'); assert(!h.Authorization); assert.equal(m.state().tavily.count, 0);
-    ok = false; m.do('send', { text: 'More?' }); assert.equal(m.state().messages.at(-1).sources[0].title, 'Paper');
+    const h = sent.filter(q => /tavily/.test(q.url)).at(-1).headers; assert.equal(h['X-Tavily-Access-Mode'], 'keyless'); assert(!h.Authorization); assert.equal(m.state().tavily.count, 0); assert.equal(m.state().tavily.keyless, 'yes');
+    ok = false; m.do('send', { text: 'More?' }); assert.equal(m.state().messages.at(-1).sources[0].title, 'Paper'); assert.equal(m.state().tavily.keyless, 'no');
     const n = asked(); m.do('send', { text: 'And?' }); assert.equal(asked(), n); m.t += 3 * HOUR; m.do('send', { text: 'Now?' }); assert.equal(asked(), n + 1);
   },
   'an answer that did not really search is not trusted'() {

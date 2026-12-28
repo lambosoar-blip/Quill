@@ -442,6 +442,7 @@ function tavily(key, words, music, done) { // done(status, finds)
     JSON.stringify(music ? { query: words, max_results: 6, search_depth: 'basic', time_range: 'month' } : { query: words, max_results: 6, search_depth: 'basic' }), true, function (status, text) {
       var list = null;
       try { list = JSON.parse(text).results; } catch (e) { list = null; }
+      if (!key) keyless = status === 200 && list ? 'yes' : status ? 'no' : '';
       if (!key && (status !== 200 || !list)) rest('tavily', 20 * MIN); // enough for now; the free places take over
       list = list || [];
       if (status === 200 && key) {
@@ -1157,7 +1158,7 @@ function checkKey(key, done) {
     done(status === 429 ? 'limit' : /location is not supported/i.test(text) ? 'place' : status >= 500 ? 'other' : 'key');
   });
 }
-var tavilyState = '', checking = false, keyProblem = '', taskProblem = '';
+var keyless = '', tavilyState = '', checking = false, keyProblem = '', taskProblem = '';
 var commands = {
   send: function (a) {
     var text = clip(trim(a.text), 12000);
@@ -1245,7 +1246,7 @@ function state() {
     working: working, diary: diary().slice(-120), underWay: life.threads, nextLife: settings.life,
     tasks: tasks.map(function (t) { var c = {}; for (var k in t) c[k] = t[k]; c.when = scheduleWords(t); return c; }), taskProblem: taskProblem, taskSaved: taskSaved,
     notes: notes(), personality: personality(), world: host.read('her world.md') || '',
-    tavily: { on: !!settings.tavily, state: tavilyState, count: usage.tavily && usage.tavily.month === ymd(now()).slice(0, 7) ? usage.tavily.count : 0 },
+    tavily: { on: !!settings.tavily, keyless: keyless, state: tavilyState, count: usage.tavily && usage.tavily.month === ymd(now()).slice(0, 7) ? usage.tavily.count : 0 },
     settings: { name: settings.name, speak: settings.speak, voice: settings.voice, rate: settings.rate, life: settings.life, writesFirst: settings.writesFirst, mostOwn: settings.mostOwn, mode: settings.mode },
     sync: together.state(),
     own: (rollUsage(), usage.own), meter: meterState(), login: !!host.atLogin(), voices: JSON.parse(host.voices() || '[]')
