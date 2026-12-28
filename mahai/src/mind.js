@@ -94,7 +94,7 @@ After a fact from a search, put the number of its source, such as [2].
 Use remember for lasting facts, without announcing it each time. Use save_task whenever the user wants something at a set time, then confirm the day and time.
 
 NOW
-It is ${longDate(Date.now())} where the user is. Elsewhere: ${elsewhere(Date.now())}. Work out other places from these; never search for the time.
+It is ${longDate(Date.now())} where the user is. Exact clocks elsewhere, summer and winter time included: ${elsewhere(Date.now())}. Copy these as they stand and work out other places from them; never search for the time.
 ${gap ? `The last message before this one was ${span(gap)} ago.` : 'This is the first conversation.'}
 
 YOUR NOTES ABOUT THE USER
