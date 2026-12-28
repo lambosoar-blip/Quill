@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Maya</title>
+<script>window.onerror = function (what, file, line) { try { window.webkit.messageHandlers.maya.postMessage({ name: 'oops', args: what + ', line ' + line }); } catch (e) {} };</script>
 <link rel="stylesheet" href="ui.css">
 </head>
 <body class="loading">

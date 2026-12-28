@@ -55,6 +55,12 @@ echo "== After opening it again"
 expect "she remembers" "$(text talk)" "burnt the rice"
 expect "the diary is a readable file" "'x'" "x"; head -3 "$MAYA_HOME/diary.md"
 quit
+echo "== When the page does not open as a file"
+export MAYA_FALLBACK=1
+"$APP/Contents/MacOS/Maya" & PID=$!
+expect "the second way works" "$(text talk)" "burnt the rice"
+picture 7-second-way
+quit
 [ -f "$MAYA_HOME/problems.txt" ] && { echo "== problems.txt"; cat "$MAYA_HOME/problems.txt"; grep -q "brain.js\|window:" "$MAYA_HOME/problems.txt" && FAILED=1; }
 echo "== Pictures"  # small copies in the log, for a reader who cannot download the files
 for f in "$OUT"/*.png; do sips -s format jpeg -s formatOptions 45 -Z 1100 "$f" --out /tmp/small.jpg >/dev/null 2>&1 && echo "PICTURE $(basename "$f" .png) $(base64 < /tmp/small.jpg | tr -d '\n')"; done

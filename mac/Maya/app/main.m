@@ -29,6 +29,8 @@ static NSString *const kID = @"com.vibing.maya";
     NSString *voiceID;           // which message is being spoken
     NSArray *voiceList;
     BOOL loaded, pending, unreadShown;
+    int attempt;                 // ways tried to open her page
+    NSTextField *cover;          // over the window until her page has something to show
     id activity;
 }
 
@@ -149,25 +151,61 @@ static NSString *const kID = @"com.vibing.maya";
     web = [[WKWebView alloc] initWithFrame:[window.contentView bounds] configuration:c];
     web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     web.navigationDelegate = self;
-    web.hidden = YES;  // until it has something to show, so there is no white flash
     [window.contentView addSubview:web];
+    cover = [[NSTextField alloc] initWithFrame:[window.contentView bounds]];
+    cover.autoresizingMask = web.autoresizingMask;
+    cover.editable = NO; cover.bezeled = NO; cover.drawsBackground = YES;
+    cover.backgroundColor = window.backgroundColor;
+    cover.textColor = [NSColor colorWithSRGBRed:.72 green:.77 blue:.77 alpha:1];
+    cover.font = [NSFont systemFontOfSize:14];
+    [window.contentView addSubview:cover positioned:NSWindowAbove relativeTo:web];
     [self loadPage];
 }
+// First as a file. If that shows nothing, as one piece of text with everything inside. If that fails too, say so.
 - (void)loadPage {
-    NSURL *dir = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"web" isDirectory:YES];
-    [web loadFileURL:[dir URLByAppendingPathComponent:@"index.html"] allowingReadAccessToURL:dir];
+    attempt++;
+    // Full paths matter: NSBundle's own URLs are relative ones, and WebKit on 10.11 quietly refuses to open those.
+    NSString *dir = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"web"];
+    int mine = attempt;
+#ifdef MAYA_TEST
+    if (attempt == 1 && NSProcessInfo.processInfo.environment[@"MAYA_FALLBACK"]) attempt = mine = 2;
+#endif
+    if (mine == 1) {
+        [web loadFileURL:[NSURL fileURLWithPath:[dir stringByAppendingPathComponent:@"index.html"]] allowingReadAccessToURL:[NSURL fileURLWithPath:dir isDirectory:YES]];
+    } else if (mine == 2) {
+        NSString *(^text)(NSString *) = ^(NSString *name) { return [NSString stringWithContentsOfFile:[dir stringByAppendingPathComponent:name] encoding:NSUTF8StringEncoding error:nil] ?: @""; };
+        NSString *face = [[NSData dataWithContentsOfFile:[dir stringByAppendingPathComponent:@"face/portrait.jpg"]] base64EncodedStringWithOptions:0] ?: @"";
+        NSString *css = [text(@"ui.css") stringByReplacingOccurrencesOfString:@"face/portrait.jpg" withString:[@"data:image/jpeg;base64," stringByAppendingString:face]];
+        NSString *page = [text(@"index.html") stringByReplacingOccurrencesOfString:@"<link rel=\"stylesheet\" href=\"ui.css\">" withString:[NSString stringWithFormat:@"<style>%@</style>", css]];
+        page = [page stringByReplacingOccurrencesOfString:@"<script src=\"ui.js\"></script>" withString:[NSString stringWithFormat:@"<script>%@</script>", text(@"ui.js")]];
+        [web loadHTMLString:page baseURL:nil];
+    } else return [self cannotShow:@"her page does not open"];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (self->loaded || self->attempt != mine) return;
+        [self log:[NSString stringWithFormat:@"window: way %d of opening the page showed nothing", mine]];
+        [self loadPage];
+    });
+}
+- (void)cannotShow:(NSString *)why {
+    if (!cover) return;
+    NSString *log = [NSString stringWithContentsOfFile:[self path:@"problems.txt"] encoding:NSUTF8StringEncoding error:nil] ?: @"";
+    if (log.length > 1500) log = [log substringFromIndex:log.length - 1500];
+    cover.selectable = YES;
+    cover.stringValue = [NSString stringWithFormat:@"\n   Maya could not open her window: %@.\n   Please send Claude a picture of this.\n\n   macOS %@, Maya %@\n\n%@", why,
+        NSProcessInfo.processInfo.operatingSystemVersionString, NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"], log];
 }
 // Only her own page is ever shown here; every link goes to the browser.
 - (void)webView:(WKWebView *)w decidePolicyForNavigationAction:(WKNavigationAction *)a decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
-    decide(a.request.URL.isFileURL ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+    decide(a.request.URL.isFileURL || [a.request.URL.absoluteString isEqualToString:@"about:blank"] ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 - (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)e { [self log:[@"page: " stringByAppendingString:e.localizedDescription]]; }
-- (void)webViewWebContentProcessDidTerminate:(WKWebView *)w { loaded = NO; [self loadPage]; }
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)w { [self log:@"window: the page stopped and was opened again"]; if (loaded) attempt = 0; loaded = NO; [self loadPage]; }
 
 - (void)userContentController:(WKUserContentController *)c didReceiveScriptMessage:(WKScriptMessage *)m {
     NSDictionary *d = m.body;
     if (![d isKindOfClass:NSDictionary.class] || ![d[@"name"] isKindOfClass:NSString.class] || ![d[@"args"] isKindOfClass:NSString.class]) return;
     if ([d[@"name"] isEqualToString:@"loaded"]) { loaded = YES; [self stateChanged]; return; }
+    if ([d[@"name"] isEqualToString:@"oops"]) return [self log:[@"window: " stringByAppendingString:d[@"args"]]];
     [brain invokeMethod:@"command" withArguments:@[d[@"name"], d[@"args"]]];
 }
 
@@ -182,11 +220,11 @@ static NSString *const kID = @"com.vibing.maya";
         [self updateMenuBar];
         if (!self->loaded || ![self onScreen]) return;
         NSString *s = [[self->brain invokeMethod:@"state" withArguments:@[]] toString];
-        if (![s hasPrefix:@"{"]) return;
+        if (![s hasPrefix:@"{"]) { [self log:@"window: brain.js gave no state"]; return [self cannotShow:@"her mind did not start"]; }
         s = [[s stringByReplacingOccurrencesOfString:@"\u2028" withString:@"\\u2028"] stringByReplacingOccurrencesOfString:@"\u2029" withString:@"\\u2029"];
         [self->web evaluateJavaScript:[NSString stringWithFormat:@"Maya.show(%@);0", s] completionHandler:^(id r, NSError *e) {
-            if (e) [self log:[NSString stringWithFormat:@"window: %@ %@", e.localizedDescription, e.userInfo]];
-            self->web.hidden = NO;
+            if (e) { [self log:[NSString stringWithFormat:@"window: %@ %@", e.localizedDescription, e.userInfo]]; return [self cannotShow:@"her page has a fault"]; }
+            [self->cover removeFromSuperview]; self->cover = nil;
         }];
     });
 }

@@ -5,8 +5,8 @@
 	<key>CFBundleName</key><string>Maya</string>
 	<key>CFBundleDisplayName</key><string>Maya</string>
 	<key>CFBundleIdentifier</key><string>com.vibing.maya</string>
-	<key>CFBundleVersion</key><string>1.0</string>
-	<key>CFBundleShortVersionString</key><string>1.0</string>
+	<key>CFBundleVersion</key><string>1.0.1</string>
+	<key>CFBundleShortVersionString</key><string>1.0.1</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleExecutable</key><string>Maya</string>
 	<key>CFBundleIconFile</key><string>Maya</string>
