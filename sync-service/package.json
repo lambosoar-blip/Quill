@@ -3,7 +3,13 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "deploy": "wrangler deploy", "dev": "wrangler dev", "test": "node test/service.test.js" },
-  "devDependencies": { "wrangler": "4.177.0" },
-  "cloudflare": { "bindings": { "DB": { "description": "Holds the locked records. It is created for you." } } }
+  "packageManager": "npm@10.9.9",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "test": "node test/service.test.js"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
 }
