@@ -11,6 +11,14 @@ permissions:
   contents: read
 
 jobs:
+  web:
+    runs-on: ubuntu-latest
+    continue-on-error: true  # depends on other people's sites
+    defaults: { run: { working-directory: mac/Maya } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: node test/live.js
+
   build:
     runs-on: macos-15-intel
     defaults: { run: { working-directory: mac/Maya } }

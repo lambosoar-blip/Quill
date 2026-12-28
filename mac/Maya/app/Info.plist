@@ -5,8 +5,8 @@
 	<key>CFBundleName</key><string>Maya</string>
 	<key>CFBundleDisplayName</key><string>Maya</string>
 	<key>CFBundleIdentifier</key><string>com.vibing.maya</string>
-	<key>CFBundleVersion</key><string>1.0.1</string>
-	<key>CFBundleShortVersionString</key><string>1.0.1</string>
+	<key>CFBundleVersion</key><string>1.1</string>
+	<key>CFBundleShortVersionString</key><string>1.1</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleExecutable</key><string>Maya</string>
 	<key>CFBundleIconFile</key><string>Maya</string>
@@ -18,14 +18,8 @@
 	<key>NSAppSleepDisabled</key><true/>
 	<key>NSSupportsAutomaticGraphicsSwitching</key><true/>
 	<key>NSUserNotificationAlertStyle</key><string>banner</string>
+	<!-- Lets main.m check certificates itself, because an old Mac does not know today's authorities. The check is never skipped. -->
 	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSExceptionDomains</key>
-		<dict>
-			<!-- Always https. This only lets main.m do the checking itself, because an old Mac does not know Google's newer certificates. -->
-			<key>googleapis.com</key>
-			<dict><key>NSIncludesSubdomains</key><true/><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict>
-		</dict>
-	</dict>
+	<dict><key>NSAllowsArbitraryLoads</key><true/></dict>
 </dict>
 </plist>

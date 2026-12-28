@@ -255,17 +255,20 @@ function modelName(n) { return NAMES[n] || n.split('-').map(cap).join(' ').repla
 function plural(n, w) { return number(n) + ' ' + w + (n === 1 ? '' : w === 'search' ? 'es' : 's'); }
 function drawUsage() {
   var m = S.meter;
-  once('mini', [m.requests, m.searches, m.searchFull], function () {
+  var searches = m.searches + m.web;
+  once('mini', [m.requests, searches, m.searchFull, m.googleSearch], function () {
     var b = empty($('mini'));
-    b.appendChild(document.createTextNode('Google today: ' + plural(m.requests, 'request') + ', ' + plural(m.searches, 'search')));
-    b.appendChild(bar(m.searches, m.searchLimit, m.searchFull));
+    b.appendChild(document.createTextNode('Google today: ' + plural(m.requests, 'request')));
+    b.appendChild(el('br')); b.appendChild(document.createTextNode('Web: ' + plural(searches, 'search')));
+    if (m.googleSearch) b.appendChild(bar(m.searches, m.searchLimit, m.searchFull));
   });
   $('u-reset').textContent = 'Google\u2019s day starts again ' + dayName(m.reset).toLowerCase() + ' at ' + clock(m.reset) + '.';
   once('usage', m, function () {
     var n = empty($('u-numbers')), d = empty($('u-days')), l = empty($('u-models')), most = 1, top = 13;
     function tile(value, words, more) { var t = el('div', 'tile'); t.appendChild(el('b', '', value)); t.appendChild(el('span', '', words)); if (more) t.appendChild(more); n.appendChild(t); }
     tile(number(m.requests), m.requests === 1 ? 'request today' : 'requests today');
-    tile(number(m.searches), 'of about ' + m.searchLimit + ' free searches' + (m.searchFull ? ', all used' : ''), bar(m.searches, m.searchLimit, m.searchFull));
+    if (!m.googleSearch) tile(number(searches), 'web searches, made by Maya herself: this key has no free Google Search');
+    else tile(number(m.searches), 'of about ' + m.searchLimit + ' free searches' + (m.searchFull ? ', all used' : ''), bar(m.searches, m.searchLimit, m.searchFull));
     tile(number(m.tokensIn + m.tokensOut), 'tokens, ' + number(m.tokensOut) + ' of them written');
     m.days.forEach(function (x, i) { if (x.count > most) { most = x.count; top = i; } });
     m.days.forEach(function (x, i) {
@@ -295,6 +298,8 @@ function drawSettings() {
   $('s-own').textContent = '(' + S.own + ' so far today)';
   $('s-live').disabled = S.working;
   $('s-key-state').textContent = S.checking ? 'Checking\u2026' : S.keyProblem || (S.keyOk ? 'The key works.' : S.hasKey ? 'Google does not accept the key any more.' : 'No key yet.');
+  $('s-tav-state').textContent = S.tavily.state || (S.tavily.on ? 'Tavily is on: ' + S.tavily.count + ' of 1,000 free searches this month.' : 'No Tavily key.');
+  show($('s-tav-off'), S.tavily.on);
   once('voices', S.voices, function () {
     var s = empty($('s-voice')), groups = {}, o = el('option', '', 'Choose for me'); o.value = ''; s.appendChild(o);
     S.voices.forEach(function (v) {
@@ -377,6 +382,8 @@ $('s-live').onclick = function () { tell('liveNow'); go('days'); };
 $('s-login').onchange = function () { tell('login'); };
 $('s-name').onchange = function () { set('name', this.value.trim()); };
 $('s-key-go').onclick = function () { if ($('s-key').value.trim()) tell('setKey', { key: $('s-key').value }); $('s-key').value = ''; };
+$('s-tav-go').onclick = function () { if ($('s-tav').value.trim()) tell('setTavily', { key: $('s-tav').value }); $('s-tav').value = ''; };
+$('s-tav-off').onclick = function () { tell('setTavily', { key: '' }); };
 $('s-files').onclick = function () { tell('files'); };
 var clear = sure('Start a new conversation', 'button', function () { tell('clearChat'); go('talk'); });
 $('s-clear').parentNode.replaceChild(clear, $('s-clear'));
