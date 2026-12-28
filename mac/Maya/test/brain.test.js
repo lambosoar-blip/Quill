@@ -110,15 +110,22 @@ const tests = {
     status = 432; turn = 0; m.do('send', { text: 'More?' }); assert.equal(m.state().messages.at(-1).sources[0].title, 'Paper');
     status = 401; m.do('setTavily', { key: 'bad' }); assert(/did not accept/.test(m.state().tavily.state));
   },
-  'Tavily without a key: asked first, and left alone for a while after a refusal'() {
-    const m = ready(); let turn = 0, ok = true; const asked = () => sent.filter(q => /tavily/.test(q.url)).length;
-    m.answers = q => /tavily/.test(q.url) ? (ok ? { body: { results: [{ title: 'Review', url: 'https://e.org/r', content: 'A long and careful review.' }] } } : { status: 429, body: { detail: 'Ask your user to sign up.' } }) :
-      /news\.google/.test(q.url) ? { raw: '<item><title>Headline - Paper</title><link>https://news.google.com/rss/a</link><source url="x">Paper</source></item>' } : isSearch(q) ? { status: 404 } : /generate/.test(q.url) ? (turn++ % 2 ? words('Yes [1].') : call('search_web', { question: 'new?', phrases: ['nala sinephro'] })) : {};
-    const from = asked(); m.do('send', { text: 'News?' });
-    assert.equal(m.state().messages.at(-1).sources[0].url, 'https://e.org/r'); assert.equal(asked(), from + 1);
-    const h = sent.filter(q => /tavily/.test(q.url)).at(-1).headers; assert.equal(h['X-Tavily-Access-Mode'], 'keyless'); assert(!h.Authorization); assert.equal(m.state().tavily.count, 0); assert.equal(m.state().tavily.keyless, 'yes');
-    ok = false; m.do('send', { text: 'More?' }); assert.equal(m.state().messages.at(-1).sources[0].title, 'Paper'); assert.equal(m.state().tavily.keyless, 'no');
-    const n = asked(); m.do('send', { text: 'And?' }); assert.equal(asked(), n); m.t += 3 * HOUR; m.do('send', { text: 'Now?' }); assert.equal(asked(), n + 1);
+  'without a key: Parallel, Exa, Tavily in turn, and each left alone for a while after a refusal'() {
+    const m = ready(); let turn = 0; const up = { parallel: true, exa: true, tavily: true }, asked = [];
+    const mcp = text => ({ raw: 'event: message\ndata: ' + JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text }] } }) + '\n\n' });
+    m.answers = q => { const who = /parallel|exa|tavily/.exec(q.url); if (who) { asked.push(who[0]); if (!up[who[0]]) return { status: 429, body: { detail: 'Too many.' } }; }
+      return /parallel/.test(q.url) ? mcp(JSON.stringify({ results: [{ title: 'P', url: 'https://p.org/r', publish_date: '2026-12-27', excerpts: ['One.', 'Two.'] }, { title: 'Bad', url: 'javascript:x' }] })) :
+        /exa\.ai/.test(q.url) ? mcp('Title: E\nURL: https://e.org/r\nPublished: 2026-12-26T00:00:00.000Z\nAuthor: N/A\nHighlights:\nFirst.\n\n---\n\nmore of it\n\n---\n\nTitle: E2\nURL: https://e.org/2\nPublished: N/A\nAuthor: N/A\nHighlights:\nSecond.') :
+        /tavily/.test(q.url) ? { body: { results: [{ title: 'T', url: 'https://t.org/r', content: 'A long and careful review.' }] } } :
+        /news\.google/.test(q.url) ? { raw: '<item><title>Headline - Paper</title><link>https://news.google.com/rss/a</link><source url="x">Paper</source></item>' } : isSearch(q) ? { status: 404 } : /generate/.test(q.url) ? (turn++ % 2 ? words('Yes [1].') : call('search_web', { question: 'new?', phrases: ['nala sinephro', 'new jazz'] })) : {}; };
+    const go = () => { asked.length = 0; m.do('send', { text: 'News?' }); return [asked.join(), m.state().messages.at(-1).sources.map(s => s.url), m.state().tavily.answered]; };
+    let r = go(); assert.equal(r[0], 'parallel'); assert.equal(r[1][0], 'https://p.org/r'); assert(!r[1].some(u => /javascript/.test(u))); assert.equal(r[2], 'Parallel');
+    assert.deepEqual(sent.filter(q => /parallel/.test(q.url)).at(-1).body.params.arguments, { objective: 'new?', search_queries: ['nala sinephro', 'new jazz'] });
+    up.parallel = false; r = go(); assert.equal(r[0], 'parallel,exa'); assert.deepEqual(r[1].slice(0, 2), ['https://e.org/r', 'https://e.org/2']); assert.equal(r[2], 'Exa');
+    up.exa = false; r = go(); assert.equal(r[0], 'exa,tavily'); assert.equal(r[1][0], 'https://t.org/r'); assert.equal(r[2], 'Tavily');
+    const h = sent.filter(q => /tavily/.test(q.url)).at(-1).headers; assert.equal(h['X-Tavily-Access-Mode'], 'keyless'); assert(!h.Authorization);
+    up.tavily = false; r = go(); assert.equal(r[0], 'tavily'); assert.equal(m.state().messages.at(-1).sources[0].title, 'Paper'); assert.equal(r[2], 'none');
+    assert.equal(go()[0], ''); m.t += 3 * HOUR; up.parallel = true; assert.equal(go()[0], 'parallel');
   },
   'an answer that did not really search is not trusted'() {
     const m = ready(); let turn = 0;

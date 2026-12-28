@@ -10,5 +10,5 @@ const box = vm.createContext({ host }); vm.runInContext(fs.readFileSync(path.joi
 const B = box.Brain; B.start();
 const look = (words, music, place) => new Promise(done => B.inside.ownSearch('', { words, music, place }, (error, f) => { console.log('\n==', words.join(' | '), error || f.sources.length + ' sources, ' + f.text.length + ' letters'); if (f) console.log(f.text.split('\n\n').map(p => p.slice(0, 330)).join('\n\n')); done(!error); }));
 (async () => { const a = await look(['best new jazz albums December 2026', 'contemporary jazz album review'], true), b = await look(['weather'], false, 'Antananarivo, Madagascar'), c = await look(['first double bass maker history', 'origin of the double bass']); await new Promise(done => B.inside.tavily('tvly-not-a-key', 'jazz', false, (status, list) => { console.log('\n== Tavily with a false key:', status, list.length); done(); }));
-  await new Promise(done => B.inside.tavily('', 'new contemporary jazz albums review', true, (status, list) => { console.log('\n== Tavily without a key:', status, list.length, list.slice(0, 3).map(x => x.title + ' ' + x.url + ' ' + x.about.length + ' letters')); done(); }));
+  console.log('\n== Answered without an account:', JSON.parse(B.state()).tavily.answered);
   process.exit(a && b && c ? 0 : 1); })();

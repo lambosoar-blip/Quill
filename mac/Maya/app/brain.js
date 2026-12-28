@@ -458,13 +458,10 @@ function fetchText(url, done) { http('GET', url, { 'User-Agent': 'Mozilla/5.0 (M
 // Tavily, a search engine for assistants. It gives the text of the pages as well. Light use needs no key and no account;
 // with a key of the user's own there are 1,000 searches a month.
 function tavily(key, words, music, done) { // done(status, finds)
-  if (!key && (resting.tavily || 0) > now()) return done(0, []);
   http('POST', 'https://api.tavily.com/search', key ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key } : { 'Content-Type': 'application/json', 'X-Tavily-Access-Mode': 'keyless' },
     JSON.stringify(music ? { query: words, max_results: 6, search_depth: 'basic', time_range: 'month' } : { query: words, max_results: 6, search_depth: 'basic' }), true, function (status, text, location, error) {
       var list = null;
       try { list = JSON.parse(text).results; } catch (e) { list = null; }
-      if (!key) keyless = status === 200 && list ? 'yes' : status ? 'no' : 'lost';
-      if (!key && (status !== 200 || !list)) rest('tavily', 20 * MIN); // enough for now; the free places take over
       list = list || [];
       if (status === 200 && key) {
         var month = ymd(now()).slice(0, 7), t = usage.tavily && usage.tavily.month === month ? usage.tavily : { month: month, count: 0 };
@@ -477,6 +474,54 @@ function tavily(key, words, music, done) { // done(status, finds)
 }
 var WORDS = { type: 'OBJECT', properties: { searches: { type: 'ARRAY', items: { type: 'STRING' } }, weather_place: { type: 'STRING' } }, required: ['searches'] };
 
+// Services for assistants that need no account for light use, asked in this order until one has something.
+// Each counts by internet address, so one may refuse where another answers. One request holds the whole search.
+var FREE = [
+  { name: 'Parallel', ask: function (words, about, done) {
+    tool('https://mcp.parallel.ai/mcp', 'web_search', { objective: about, search_queries: words }, function (status, text) {
+      var list = null;
+      try { list = JSON.parse(text).results; } catch (e) { list = null; }
+      done(status, (list || []).map(function (r) { return { title: r.title, url: r.url, about: [].concat(r.excerpts || []).join('\n'), at: r.publish_date }; }));
+    });
+  } },
+  { name: 'Exa', ask: function (words, about, done) {
+    tool('https://mcp.exa.ai/mcp', 'web_search_exa', { query: words.join('; '), objective: about, numResults: 8 }, function (status, text) {
+      done(status, ('\n\n---\n\n' + text).split(/\n+---\n+(?=Title: )/).slice(1).map(function (piece) {
+        function line(name) { return trim((new RegExp('^' + name + ': (.*)$', 'm').exec(piece) || [])[1]); }
+        return { title: line('Title'), url: line('URL'), about: piece.replace(/^[\s\S]*?\n(?:Highlights|Text):\s*/, ''), at: line('Published') };
+      }));
+    });
+  } },
+  { name: 'Tavily', ask: function (words, about, done) { tavily('', words[0], false, done); } }
+];
+// Calls a tool of an MCP server. The answer comes as JSON, or as an event with JSON in it.
+function tool(url, name, args, done) {
+  http('POST', url, { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+    JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: name, arguments: args } }), false, function (status, text, location, error) {
+      var r = null, data = /^data: ?(.*)$/m.exec(text || '');
+      try { r = JSON.parse(data ? data[1] : text).result; } catch (e) { r = null; }
+      if (status === 200 && r && !r.isError && r.content && r.content[0]) return done(200, String(r.content[0].text || ''));
+      host.log(name + ': ' + status + ' ' + clip(text || error, 200));
+      done(status === 200 ? 502 : status, '');
+    });
+}
+function freeSearch(words, about, done) {
+  var i = 0, reached = false;
+  (function next() {
+    var s = FREE[i++];
+    if (!s) { answered = reached ? 'none' : 'lost'; return done([]); }
+    if ((resting[s.name] || 0) > now()) { reached = true; return next(); }
+    s.ask(words, about, function (status, finds) {
+      if (status) reached = true;
+      if (status !== 200) rest(s.name, status ? 20 * MIN : 2 * MIN);
+      finds = finds.filter(function (f) { return f && webAddress(f.url); }).map(function (f) {
+        return { title: clip(letters(f.title), 200), url: f.url, about: clip(letters(f.about), 2500), at: typeof f.at === 'number' ? f.at : Date.parse(f.at) || 0, whole: true };
+      });
+      if (!finds.length) return next();
+      answered = s.name; done(finds);
+    });
+  })();
+}
 function ownSearch(question, opt, done) {
   opt.about = question;
   if (opt.place) return forecast(opt.place, opt.words || []);
@@ -498,9 +543,10 @@ function ownSearch(question, opt, done) {
   }
   function look(words, sky) {
     words = words.map(function (w) { return clip(trim(w), 120); }).filter(Boolean).slice(0, 3);
-    all(words.slice(0, 2), function (w, next) { tavily(settings.tavily, w, opt.music, function (status, finds) { next(finds); }); }, gather);
+    if (settings.tavily) all(words.slice(0, 2), function (w, next) { tavily(settings.tavily, w, opt.music, function (status, finds) { next(finds); }); }, gather);
+    else freeSearch(words, clip(trim(question) || words.join('; '), 1000) + (opt.music ? ' Only what was published in the last two months.' : ''), function (finds) { gather([finds]); });
 
-    function gather(first) { // what Tavily found; when that is nothing, all the free places are asked
+    function gather(first) { // what the search service found; when that is nothing, all the free places are asked
     var got = first.some(function (f) { return f.length; }), where = places(words, opt).filter(function (p) { return !got || !p.common; });
     today().web = (today().web || 0) + words.length; saveJSON('usage.json', usage);
     all(where, function (p, next) { fetchText(p.url, next); }, function (texts) {
@@ -1179,7 +1225,7 @@ function checkKey(key, done) {
     done(status === 429 ? 'limit' : /location is not supported/i.test(text) ? 'place' : status >= 500 ? 'other' : 'key');
   });
 }
-var keyless = '', tavilyState = '', checking = false, keyProblem = '', taskProblem = '';
+var answered = '', tavilyState = '', checking = false, keyProblem = '', taskProblem = '';
 var commands = {
   send: function (a) {
     var text = clip(trim(a.text), 12000);
@@ -1267,7 +1313,7 @@ function state() {
     working: working, diary: diary().slice(-120), underWay: life.threads, nextLife: settings.life,
     tasks: tasks.map(function (t) { var c = {}; for (var k in t) c[k] = t[k]; c.when = scheduleWords(t); return c; }), taskProblem: taskProblem, taskSaved: taskSaved,
     notes: notes(), personality: personality(), world: host.read('her world.md') || '',
-    tavily: { on: !!settings.tavily, keyless: keyless, state: tavilyState, count: usage.tavily && usage.tavily.month === ymd(now()).slice(0, 7) ? usage.tavily.count : 0 },
+    tavily: { on: !!settings.tavily, answered: answered, state: tavilyState, count: usage.tavily && usage.tavily.month === ymd(now()).slice(0, 7) ? usage.tavily.count : 0 },
     settings: { name: settings.name, speak: settings.speak, voice: settings.voice, rate: settings.rate, life: settings.life, writesFirst: settings.writesFirst, mostOwn: settings.mostOwn, mode: settings.mode },
     sync: together.state(),
     own: (rollUsage(), usage.own), meter: meterState(), login: !!host.atLogin(), voices: JSON.parse(host.voices() || '[]')
@@ -1301,6 +1347,6 @@ return {
   unread: function () { return chat.messages.filter(function (m) { return m.unread; }).length; },
   spoke: function (id) { if (speaking === id) { speaking = ''; changed(); } },
   // only for the tests
-  inside: { nextTime: nextTime, forSpeech: forSpeech, live: live, search: search, ownSearch: ownSearch, tavily: tavily, readPage: readPage, googleDay: googleDay, googleReset: googleReset }
+  inside: { nextTime: nextTime, forSpeech: forSpeech, live: live, search: search, ownSearch: ownSearch, freeSearch: freeSearch, tavily: tavily, readPage: readPage, googleDay: googleDay, googleReset: googleReset }
 };
 })();
