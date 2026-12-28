@@ -25,7 +25,7 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: mahai/windows/package-lock.json }
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: mahai/windows/src-tauri }
+        with: { workspaces: mahai/windows/src-tauri, cache-on-failure: true }
       - run: npm ci
         env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' }
       - name: Build the installer

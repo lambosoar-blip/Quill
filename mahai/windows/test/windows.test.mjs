@@ -56,9 +56,9 @@ try {
   assert.equal(JSON.parse(await use('read_calendar', { from: '2026-12-29', to: '2026-12-29' }))[0].start, '2026-12-29 10:00'); console.log(log().split('\n').find(l => /restrict/.test(l)));
   await use('add_appointment', { subject: 'Dentist', start: '2027-01-05 14:30', end: '2027-01-05 15:00', where: 'Ivandry' }); assert(!/calendar Dentist/.test(log())); await press('Do it', 'Done'); assert.match(log(), /calendar Dentist 2027-01-05T14:30:00 2027-01-05T15:00:00 Ivandry/); assert(!/SENT/.test(log()));
   await p.screenshot({ path: 'pictures/3-outlook.png' });
-  // Windows itself: a notification, starting with Windows, and staying when the window closes
+  // Windows itself (this machine's user is an administrator, for whom the start entry goes under HKLM): a notification, starting with Windows, and staying when the window closes
   assert.equal(await p.evaluate(() => window.__TAURI_INTERNALS__.invoke('notify', { title: 'Airport', body: 'Leave now' }).then(() => 'shown', e => String(e))), 'shown');
-  await p.click('#nav [data-view=settings]'); await p.evaluate(() => document.querySelector('#s-start').click()); await until('the start entry', async () => /MahAi|mahai/.test(execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run']).toString())); await p.evaluate(() => document.querySelector('#s-start').click());
+  await p.click('#nav [data-view=settings]'); await p.evaluate(() => document.querySelector('#s-start').click()); await until('the start entry', async () => /mahai\.exe.*--quiet/i.test(execFileSync('powershell', ['-Command', `'HKCU:', 'HKLM:' | ForEach-Object { (Get-ItemProperty "$_\\Software\\Microsoft\\Windows\\CurrentVersion\\Run").PSObject.Properties.Value }`]).toString())); await p.evaluate(() => document.querySelector('#s-start').click());
   await p.screenshot({ path: 'pictures/4-settings.png' });
   await p.evaluate(() => { const tick = window.mahaiTick; window.ticks = 0; window.mahaiTick = () => { window.ticks++; tick(); }; });
   execFileSync('powershell', ['-Command', `(Get-Process -Id ${app.pid}).CloseMainWindow()`]); await sleep(1500);

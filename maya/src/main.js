@@ -448,7 +448,12 @@ function systemPrompt() {
   const [count, size] = MODELS[currentModel].online ? [80, 12000] : [12, 1800];
   const notes = memories.slice(-count).map(item => `• ${item.content}`).join('\n').slice(0, size);
   const memoryBlock = notes ? `\n\nSAVED NOTES ABOUT THE USER\n${notes}` : '\n\nSAVED NOTES\nThere are no saved notes yet. Do not infer personal facts.';
-  return character() + memoryBlock + herDays();
+  return character() + memoryBlock + herDays() + (MODELS[currentModel].online ? clocks() : '');
+}
+// Without this she guesses the time. Only Gemini gets it; it would fill too much of a phone model's reading space.
+function clocks() {
+  const cities = { 'New York': 'America/New_York', 'Los Angeles': 'America/Los_Angeles', 'S\u00e3o Paulo': 'America/Sao_Paulo', London: 'Europe/London', Paris: 'Europe/Paris', Johannesburg: 'Africa/Johannesburg', Antananarivo: 'Indian/Antananarivo', Mauritius: 'Indian/Mauritius', Dubai: 'Asia/Dubai', Mumbai: 'Asia/Kolkata', Singapore: 'Asia/Singapore', Beijing: 'Asia/Shanghai', Tokyo: 'Asia/Tokyo', Sydney: 'Australia/Sydney' }, at = (timeZone, more) => new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'long', hour: '2-digit', minute: '2-digit', ...more }).format(new Date());
+  return `\n\nNOW\nWhere the user is: ${at(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}. Elsewhere: ${Object.entries(cities).map(([city, zone]) => `${city} ${at(zone)}`).join(', ')}. Work out other places from these. Don\u2019t mention the time unless it matters.\nWhen the user asks a plain question, whatever your mood, your first sentence answers it exactly, for example with the hour and minutes. Tease afterwards if you like, never instead. If you don\u2019t know, say so in a few words.`;
 }
 
 function renderMessages(down = true) {

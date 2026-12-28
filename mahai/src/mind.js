@@ -6,7 +6,7 @@ import { search, checkSearchKey } from './search.js';
 import { create as createSync, noteKey, plain } from './sync.js';
 import { dice, hmac, lock, unlock } from './locks.js';
 import { due, makeTask, nextTime, scheduleWords } from './schedule.js';
-import { MIN, clip, dayName, hm, longDate, span, spoken, trim, ymd } from './words.js';
+import { MIN, clip, dayName, hm, longDate, elsewhere, span, spoken, trim, ymd } from './words.js';
 
 export const KEPT = ['settings', 'chat', 'tasks', 'notes', 'sync', 'memo', 'push', 'pass'];
 
@@ -94,7 +94,8 @@ After a fact from a search, put the number of its source, such as [2].
 Use remember for lasting facts, without announcing it each time. Use save_task whenever the user wants something at a set time, then confirm the day and time.
 
 NOW
-It is ${longDate(Date.now())}. ${gap ? `The last message before this one was ${span(gap)} ago.` : 'This is the first conversation.'}
+It is ${longDate(Date.now())} where the user is. Elsewhere: ${elsewhere(Date.now())}. Work out other places from these; never search for the time.
+${gap ? `The last message before this one was ${span(gap)} ago.` : 'This is the first conversation.'}
 
 YOUR NOTES ABOUT THE USER
 ${notesText()}
