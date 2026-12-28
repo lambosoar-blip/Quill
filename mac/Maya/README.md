@@ -1,0 +1,17 @@
+# Maya for the Mac
+
+A companion with a life of her own, for OS X 10.11 and later, on Intel and Apple silicon, from one app. She thinks with Google's Gemini and the user's own key, and speaks with Apple's voices. She is separate from the iPhone Maya in `/maya/` and shares only the picture and the rules.
+
+- `app/main.m`: the native side (window, menu bar, files, network, voice, notifications, open at login).
+- `app/brain.js`: what she thinks: conversation, notebook, tasks, album checks, diary, usage meter. It runs in JavaScriptCore inside the app, so it works while the window is closed. Plain ES5, because 10.11 has an old engine.
+- `web/`: what the window shows. Also ES5, and CSS without variables, grid or `gap`.
+- `build.sh`: builds `Maya.app` on a Mac. The compiler refuses anything newer than 10.11 that is not behind a check. Python is not used, because Apple removed it in macOS 12.3.
+- `test/brain.test.js`: her mind with a pretend Mac (`node test/brain.test.js`; `REAL=1` also lets Google check the form of each request, without a key). `test/mac.sh`: the real app against a pretend Google; `.github/workflows/maya-mac.yml` runs it on several Macs.
+
+## Good to know
+
+- Google Search is free only with the Gemini 2.5 models (500 a day), so they do the searching and a newer model does the talking. An answer without sources is not used.
+- Albums are checked in Apple's catalogue. One that turns out to be older than 200 days is dropped and the message is written again.
+- Her diary is written when the time comes: every four hours by day, or when the Mac wakes or the window opens. She reads one real thing a day.
+- Google cannot be asked how much is left, so the meter counts here. Its day starts at midnight in California. Real daily limits are learned from refusals.
+- On the Mac: `~/Library/Application Support/Maya`. `diary.md`, `notebook.md`, `her personality.md` and `her world.md` are plain text; the key is in `settings.json`, readable only by the user; `problems.txt` lists errors.

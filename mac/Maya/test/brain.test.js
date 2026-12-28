@@ -1,0 +1,206 @@
+// Runs Maya's mind with a pretend Mac and a pretend Google. `node test/brain.test.js`
+// With REAL=1 every request is also sent to Google with a false key: Google checks the shape of a request
+// before the key, so "API key not valid" means that the request itself is well formed.
+const fs = require('fs'), vm = require('vm'), path = require('path'), assert = require('assert');
+process.env.TZ = 'Indian/Antananarivo';
+const source = fs.readFileSync(path.join(__dirname, '../app/brain.js'), 'utf8');
+const sent = [];
+
+function mac(start, files = {}) {
+  const m = { t: new Date(start).getTime(), files, said: [], notes: [], opened: [], answers: () => ({ status: 200, body: {} }) };
+  const queue = [];
+  const host = {
+    clock: () => m.t, random: () => 0.3, read: n => (n in files ? files[n] : null), write: (n, t) => { files[n] = t; },
+    http: (id, method, url, headers, body, follow) => { const q = { id, method, url, headers: JSON.parse(headers), body: body && JSON.parse(body), follow }; sent.push(q); queue.push(q); },
+    changed() {}, notify: (a, b) => m.notes.push([a, b]), speak: (id, w) => m.said.push(w), hush() {}, open: u => m.opened.push(u),
+    log() {}, onScreen: () => true, files() {}, login() {}, atLogin: () => false, voices: () => '[]'
+  };
+  const box = vm.createContext({ host }); vm.runInContext(source, box);
+  m.brain = box.Brain; m.brain.start();
+  m.run = () => { let n = 0; while (queue.length) { assert(n++ < 200, 'endless requests'); const q = queue.shift(), a = m.answers(q) || {}; m.brain.httpDone(q.id, a.status === undefined ? 200 : a.status, JSON.stringify(a.body || {}), a.location || '', a.error || ''); } };
+  m.do = (name, args) => { m.brain.command(name, JSON.stringify(args || {})); m.run(); };
+  m.tick = ms => { m.t += ms || 0; m.brain.tick(); m.run(); };
+  m.state = () => JSON.parse(m.brain.state());
+  m.json = n => JSON.parse(files[n]);
+  return m;
+}
+const words = (text, more) => ({ body: { candidates: [{ content: { role: 'model', parts: [{ text }] }, ...more }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20, thoughtsTokenCount: 5 } } });
+const call = (name, args) => ({ body: { candidates: [{ content: { role: 'model', parts: [{ functionCall: { name, args }, thoughtSignature: 'YWJj' }] } }] } });
+const found = words('Nala Sinephro released Endlessness.', { groundingMetadata: { webSearchQueries: ['new jazz'], groundingChunks: [{ web: { uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc', title: 'theguardian.com' } }], groundingSupports: [{ segment: { text: 'Nala Sinephro released Endlessness.' }, groundingChunkIndices: [0] }] } });
+const lifeAnswer = (e, tell = '') => words(JSON.stringify({ entries: e, under_way: [{ name: 'Bass line', state: 'four bars' }], curious_about: 'Who built the first double bass?', tell }));
+const isSearch = q => q.body && q.body.tools && q.body.tools[0].google_search;
+const isLife = q => q.body && /writing the diary/.test(JSON.stringify(q.body.contents));
+const isReport = q => q.body && /You did your task/.test(JSON.stringify(q.body.contents));
+const HOUR = 3600e3;
+
+function ready(start = '2026-12-28T09:00:00+03:00') {
+  const m = mac(start);
+  m.answers = () => ({ status: 200 });
+  m.do('setKey', { key: 'k' });
+  m.do('set', { name: 'life', value: false });
+  m.do('pauseTask', { id: m.state().tasks[0].id });
+  m.do('begin', { name: 'Lam', personality: 'Dry.' });
+  m.tick();
+  return m;
+}
+const tests = {
+  'a wrong key is refused and not kept'() {
+    const m = mac('2026-12-28T09:00:00+03:00');
+    m.answers = () => ({ status: 400, body: { error: { message: 'API key not valid' } } });
+    m.do('setKey', { key: 'bad' });
+    assert(!m.state().hasKey); assert(/did not accept/.test(m.state().keyProblem));
+  },
+  'she answers, and the meter counts'() {
+    const m = ready(); m.brain.setVisible(true);
+    m.answers = () => words('Morning.');
+    m.do('send', { text: 'Hi' });
+    const s = m.state();
+    assert.equal(s.messages.at(-1).text, 'Morning.'); assert(!s.thinking);
+    assert.equal(s.meter.requests, 1); assert.equal(s.meter.tokensIn, 100); assert.equal(s.meter.tokensOut, 25);
+  },
+  'search inside a conversation keeps real addresses and the thought signature'() {
+    const m = ready(); let turn = 0;
+    m.answers = q => /redirect/.test(q.url) ? { status: 302, location: 'https://www.theguardian.com/x' } : isSearch(q) ? found : turn++ ? words('She did [1].') : call('search_web', { question: 'new?' });
+    m.do('send', { text: 'News?' });
+    const last = m.state().messages.at(-1);
+    assert.equal(last.sources[0].url, 'https://www.theguardian.com/x'); assert.equal(m.state().meter.searches, 1);
+    const q = sent.filter(x => x.body && x.body.contents.length > 2).at(-1);
+    assert.equal(q.body.contents.at(-2).parts[0].thoughtSignature, 'YWJj');
+    assert(/Endlessness\.\[1\]/.test(q.body.contents.at(-1).parts[0].functionResponse.response.result));
+  },
+  'an answer that did not really search is not trusted'() {
+    const m = ready(); let turn = 0;
+    m.answers = q => isSearch(q) ? words('From memory.') : turn++ ? words('ok') : call('search_web', { question: 'x' });
+    m.do('send', { text: 'News?' });
+    assert(/search failed/.test(JSON.stringify(sent.at(-1).body.contents)));
+  },
+  'a full model gives way to the next, and its limit is learned'() {
+    const m = ready();
+    m.answers = q => /3\.6-flash:/.test(q.url) ? { status: 429, body: { error: { message: 'quota', details: [{ violations: [{ quotaMetric: 'generate_content_free_tier_requests', quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', quotaValue: '20' }] }] } } } : words('Here.');
+    m.do('send', { text: 'Hi' });
+    assert.equal(m.state().messages.at(-1).text, 'Here.');
+    const full = m.state().meter.models.find(x => x.name === 'gemini-3.6-flash');
+    assert(full.full); assert.equal(full.limit, 20); assert.equal(full.count, 0);
+  },
+  'offline: the question stays and can be tried again'() {
+    const m = ready();
+    m.answers = () => ({ status: 0, error: 'offline' });
+    m.do('send', { text: 'Hi' });
+    assert(m.state().notice.retry); assert(m.state().unanswered);
+    m.answers = () => words('Back.'); m.do('retry');
+    assert.equal(m.state().messages.at(-1).text, 'Back.');
+  },
+  'tasks from conversation: made, late after sleep, never twice'() {
+    const m = ready(); let turn = 0;
+    m.answers = () => turn++ ? words('Every morning, then.') : call('save_task', { title: 'Water', what: 'Drink water.', kind: 'remind', every: 'day', time: '8:00' });
+    m.do('send', { text: 'Remind me' });
+    const t = m.state().tasks.at(-1); assert.equal(t.time, '08:00');
+    assert.equal(new Date(t.next).toISOString(), '2026-12-29T05:00:00.000Z');
+    m.tick(50 * HOUR); m.tick(60e3);
+    assert.equal(m.state().messages.filter(x => x.text === 'Drink water.').length, 1);
+    assert.equal(m.notes.at(-1)[0], 'Water');
+  },
+  'bad schedules are refused with a reason'() {
+    const m = ready();
+    m.do('saveTask', { what: 'x', kind: 'write', every: 'week', days: [] }); assert(/at least one day/.test(m.state().taskProblem));
+    m.do('saveTask', { what: 'x', kind: 'write', every: 'once', date: '2020-01-01', time: '10:00' }); assert(/passed/.test(m.state().taskProblem));
+    m.do('saveTask', { what: 'x', kind: 'write', every: 'day', time: '25:00' }); assert(m.state().taskProblem);
+    assert.equal(m.state().tasks.length, 1);
+  },
+  'schedules'() {
+    const n = ready().brain.inside.nextTime, at = s => new Date(s + '+03:00').getTime();
+    assert.equal(n({ every: 'month', day: 31, time: '09:00' }, at('2027-02-01T00:00:00')), at('2027-02-28T09:00:00'));
+    assert.equal(n({ every: 'weekdays', time: '09:00' }, at('2027-01-01T10:00:00')), at('2027-01-04T09:00:00'));
+    assert.equal(n({ every: 'week', days: [1], time: '09:00' }, at('2026-12-28T09:00:00')), at('2027-01-04T09:00:00'));
+  },
+  'deleting asks first'() {
+    const m = ready(); let turn = 0; const id = m.state().tasks[0].id;
+    m.answers = () => turn++ ? words('Sure?') : call('delete_task', { id });
+    m.do('send', { text: 'Delete it' });
+    assert.equal(m.state().tasks.length, 1);
+    const q = m.state().messages.at(-1); m.do(q.actions[0].name, { ...q.actions[0].args, message: q.id });
+    assert.equal(m.state().tasks.length, 0); assert(!m.state().messages.at(-1).actions);
+  },
+  'jazz: an old album is dropped and the message written again'() {
+    const m = ready(), id = m.state().tasks[0].id; let reports = 0;
+    const album = (artist, title) => ({ artist, title, why: 'w', source: 1 });
+    m.answers = q => isSearch(q) ? found : /itunes/.test(q.url) ? { body: { results: [
+      { collectionName: 'Endlessness', artistName: 'Nala Sinephro', releaseDate: '2026-12-01T00:00:00Z', collectionViewUrl: 'https://music.apple.com/a', artworkUrl100: 'https://a.mzstatic.com/100x100bb.jpg' },
+      { collectionName: 'Kind of Blue (Legacy)', artistName: 'Miles Davis', releaseDate: '1959-08-17T00:00:00Z' }] } } :
+      isReport(q) ? (reports++, words(JSON.stringify({ worth_telling: true, message: reports > 1 ? 'Only one.' : 'Two.', albums: [album('Nala Sinephro', 'Endlessness'), album('Miles Davis', 'Kind of Blue')] }))) : {};
+    m.do('runTask', { id });
+    const last = m.state().messages.at(-1);
+    assert.equal(last.text, 'Only one.'); assert.equal(last.albums.length, 1); assert.equal(last.albums[0].checked, 'found');
+    assert(/200x200/.test(last.albums[0].cover));
+    assert.deepEqual(m.json('told.json'), ['nala sinephro / endlessness']);
+  },
+  'her life: a day passes, times stay inside it, reading keeps its source'() {
+    const m = ready(); m.do('set', { name: 'life', value: true });
+    m.answers = q => isLife(q) ? lifeAnswer([{ date: '2026-12-28', time: '07:40', text: 'Burnt the rice.' }, { date: '2031-01-01', time: '07:40', text: 'The future.' }]) : {};
+    m.tick();
+    let d = m.state().diary; assert.equal(d.length, 2); assert(d.every(e => e.at <= m.t));
+    assert(/must|Do not mention any real album/.test(JSON.stringify(sent.at(-1).body)));
+    m.tick(60e3); assert.equal(m.state().diary.length, 2, 'not again so soon');
+    m.answers = q => isSearch(q) ? found : isLife(q) ? lifeAnswer([{ date: '2026-12-28', time: '16:00', text: 'I read about Endlessness [1].' }], 'I read something.') : {};
+    m.tick(8 * HOUR);
+    d = m.state().diary; assert(/\(\[theguardian\.com\]\(https:/.test(d.at(-1).text)); assert.equal(m.state().messages.at(-1).text, 'I read something.');
+  },
+  'she does not live at night, nor write a third unanswered message'() {
+    const m = ready(); m.do('set', { name: 'life', value: true });
+    m.answers = q => isSearch(q) ? found : isLife(q) ? lifeAnswer([{ date: '2026-12-28', time: '08:00', text: 'A.' }], 'Hm.') : {};
+    m.tick(); const n = m.state().diary.length;
+    m.t = new Date('2026-12-29T02:00:00+03:00').getTime(); m.tick(); assert.equal(m.state().diary.length, n);
+    for (let i = 0; i < 10; i++) m.tick(24 * HOUR + (i ? 0 : 7 * HOUR));
+    assert(m.state().messages.filter(x => x.text === 'Hm.').length <= 2);
+  },
+  'the limit on what she does alone holds'() {
+    const m = ready(); m.do('set', { name: 'mostOwn', value: 3 });
+    m.do('saveTask', { what: 'x', title: 'x', kind: 'write', every: 'hours', hours: 1 });
+    m.answers = () => words('Hm.');
+    for (let i = 0; i < 9; i++) m.tick(HOUR);
+    assert.equal(m.state().messages.filter(x => x.label === 'x').length, 3);
+  },
+  'a failing task waits, then gives up until next time'() {
+    const m = ready(); m.do('saveTask', { what: 'x', title: 'x', kind: 'write', every: 'day', time: '10:00' });
+    m.answers = () => ({ status: 0 }); m.tick(HOUR + 60e3);
+    assert(/try again/.test(m.state().tasks.at(-1).result));
+    m.answers = () => words('Late.'); m.tick(16 * 60e3);
+    assert.equal(m.state().messages.at(-1).text, 'Late.');
+  },
+  'speech leaves out addresses, marks and pictures'() {
+    assert.equal(ready().brain.inside.forSpeech('**Yes** [1], see [this](https://a.b/c) \u{1F600} https://x.y .'), 'Yes, see this.');
+  },
+  'Google\u2019s day is the Californian one'() {
+    const m = ready(); // 09:00 in Antananarivo is 22:00 the day before in California
+    assert.equal(m.brain.inside.googleDay(m.t), '2026-12-27');
+    assert.equal(new Date(m.brain.inside.googleReset()).toISOString(), '2026-12-28T08:00:00.000Z');
+    m.answers = () => words('a'); m.do('send', { text: 'a' }); m.t += 3 * HOUR;
+    assert.equal(m.state().meter.requests, 0); assert.equal(m.state().meter.days.at(-2).count, 1);
+  },
+  'a damaged file is kept aside'() {
+    const m = mac('2026-12-28T09:00:00+03:00', { 'conversation.json': '{oops' });
+    assert.equal(m.files['conversation.json.damaged'], '{oops'); assert.equal(m.state().messages.length, 0);
+  },
+  'long conversations are summarised, and turns alternate'() {
+    const m = ready(); m.answers = q => /short memory/.test(JSON.stringify(q.body)) ? words('SUMMARY') : words('ok');
+    for (let i = 0; i < 40; i++) m.do('send', { text: 'n' + i });
+    assert.equal(m.json('conversation.json').summary, 'SUMMARY');
+    for (const q of sent) if (q.body && q.body.contents) q.body.contents.forEach((c, i, all) => assert(!i || c.role !== all[i - 1].role));
+  }
+};
+(async () => {
+  let bad = 0;
+  for (const [name, test] of Object.entries(tests)) { try { test(); console.log('ok   ' + name); } catch (e) { bad++; console.log('FAIL ' + name + '\n' + e.stack); } }
+  if (process.env.REAL) {
+    const seen = new Set();
+    for (const q of sent.filter(x => /generateContent/.test(x.url))) {
+      const shape = q.url + Object.keys(q.body) + JSON.stringify(q.body.generationConfig) + q.body.contents.map(c => Object.keys(c.parts[0])) .slice(-3);
+      if (seen.has(shape)) continue; seen.add(shape);
+      const { execFileSync } = require('child_process');
+      const out = execFileSync('curl', ['-s', '-m', '30', '-H', 'Content-Type: application/json', '-H', 'x-goog-api-key: AIzaSyFAKEfakeFAKEfakeFAKEfakeFAKEfake123', '--data-binary', '@-', q.url], { input: JSON.stringify(q.body) }).toString();
+      if (!/API key not valid/.test(out)) { bad++; console.log('REFUSED ' + shape.slice(0, 300) + '\n' + out.slice(0, 600)); }
+    }
+    console.log(seen.size + ' kinds of request checked by Google');
+  }
+  process.exit(bad ? 1 : 0);
+})();
