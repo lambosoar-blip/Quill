@@ -81,6 +81,7 @@ details { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 14px
 .set svg { width: 24px; height: 24px; flex: none; color: var(--link); } .set b { display: block; font-weight: 650; } .set span span { color: var(--soft); }
 .under { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 13.5px; color: var(--soft); margin-top: 6px; align-items: center; }
 .under a, .under button { color: var(--soft); min-height: 32px; display: inline-flex; align-items: center; } .under button { border: 0; background: none; padding: 0; font-weight: 600; } .under :is(a, button):hover { color: var(--ink); }
+.plan { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 6px; margin-top: 12px; } .plan h3 { margin: 0 0 6px; font-size: 16px; font-weight: 650; } .plan ul { margin: 0; padding: 0; list-style: none; max-height: 340px; overflow-y: auto; } .plan li { border-top: 1px solid var(--line); padding: 7px 0; font-size: 14.5px; line-height: 1.4; white-space: pre-wrap; } .plan p { margin: 6px 0 10px; font-size: 15px; } .button.tiny.plain { color: var(--link); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .dots i { display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--gold); animation: dot 1.1s infinite ease-in-out; } .dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; } .dots span { color: var(--soft); font-size: 14.5px; margin-left: 5px; }
 @keyframes dot { 50% { opacity: .25; } }

@@ -1,6 +1,7 @@
 // What the screen shows. All thinking happens in mind.js; this draws its state and passes taps back.
 import { createMind, KEPT, PERSONALITY } from './mind.js';
 import { openStore } from './store.js';
+import { createOffice } from './office.js';
 import { createPush } from './push.js';
 import { ACCEPT } from './files.js';
 import { rich } from './rich.js';
@@ -45,10 +46,13 @@ function readAloud(m) {
   }
   draw();
 }
-const NAME = /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Android/.test(navigator.userAgent) ? 'phone' : 'computer';
+const pc = window.__TAURI_INTERNALS__; // the Windows app
+const NAME = pc ? 'PC' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Android/.test(navigator.userAgent) ? 'phone' : 'computer';
+const DESK = NAME === 'PC' || NAME === 'computer';
 const device = {
-  name: NAME, patience: NAME === 'computer' ? 0 : 90000, visible: () => document.visibilityState === 'visible', ring, said: readAloud,
+  name: NAME, patience: DESK ? 0 : 90000, visible: () => document.visibilityState === 'visible' && (!pc || document.hasFocus()), ring, said: readAloud, office: pc && createOffice(pc.invoke),
   async notify(title, body, tag) { // while MahAi is open in the background; when she is closed, sw.js does it
+    if (pc) return pc.invoke('notify', { title, body }).catch(error => console.warn(error));
     if (window.Notification?.permission === 'granted' && push.state() !== 'on') (await navigator.serviceWorker?.ready)?.showNotification(title, { body, tag, icon: 'icons/icon-192.png' });
   }
 };
@@ -70,6 +74,18 @@ function draft(text) {
   if (navigator.share) row.append(button('Share', 'button tiny plain', () => navigator.share({ text }).catch(() => {})));
   return el('div', 'draft', el('div', '', text), row);
 }
+// What she proposes to change in Office. Nothing happens before the user says yes.
+function planCard(m, p) {
+  const words = { '': '', no: 'Left as it was.', undone: 'Taken back.', done: p.said, failed: p.said }[p.state], few = p.lines.length > 6 && p.state === '';
+  const lines = el('ul', '', ...(p.state && p.state !== 'failed' ? [] : p.lines.slice(0, 6)).map(l => el('li', '', l))), box = el('section', 'plan', el('h3', '', p.title), lines);
+  if (few) { const more = button(`Show all ${p.lines.length}`, 'button tiny plain', () => { lines.replaceChildren(...p.lines.map(l => el('li', '', l))); more.remove(); }); box.append(more); }
+  if (words) box.append(el('p', p.state === 'failed' ? 'problem' : '', words));
+  const say = answer => () => mind.do.plan(m.id, p.id, answer);
+  if (p.busy) box.append(el('p', 'small', 'One moment\u2026'));
+  else if (!p.state || p.state === 'failed') box.append(el('p', 'row', button(p.state ? 'Try again' : 'Do it', 'button tiny main', say('yes')), button('No', 'button tiny', say('no'))));
+  else if (p.undo) box.append(el('p', 'row', button('Take it back', 'button tiny', say('undo'))));
+  return box;
+}
 const chip = name => el('div', 'chip', icon(CLIP), el('span', '', name));
 function message(m) {
   if (m.from === 'me') return el('div', 'msg me', ...(m.files || []).map(f => chip(f.name)), m.text ? el('div', 'words', m.text) : null);
@@ -82,6 +98,7 @@ function message(m) {
     box.append(row);
   }
   if (m.actions) box.append(el('div', 'actions', ...m.actions.map(a => button(a.label, 'button tiny', () => { mind.do[a.name]?.(...a.args); mind.do.settle(m.id); }))));
+  for (const p of m.plans || []) box.append(planCard(m, p));
   const under = el('div', 'under'), used = (m.sources || []).map((s, i) => ({ ...s, n: i + 1 })), cited = used.filter(s => m.text.includes(`[${s.n}]`));
   for (const s of (cited.length ? cited : used).slice(0, 6)) if (isWeb(s.url)) { const a = el('a', '', `${s.n} ${s.title}`); a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; under.append(a); }
   for (const q of m.queries || []) { const a = el('a', '', `Google: ${q}`); a.href = `https://www.google.com/search?q=${encodeURIComponent(q)}`; a.target = '_blank'; a.rel = 'noopener noreferrer'; under.append(a); } // Google asks for its searches to be shown
@@ -161,8 +178,9 @@ const fill = (id, value) => { const n = $(id); if (document.activeElement !== n 
 function paintSettings() {
   const s = S.settings, y = S.sync, p = push.state();
   fill('s-name', s.name); fill('s-manner', s.personality || PERSONALITY); fill('s-mode', s.mode); $('s-aloud').checked = s.aloud;
-  $('push-text').textContent = { on: `Reminders reach this ${NAME}, also when MahAi is closed.`, off: `Reminders can reach this ${NAME} when MahAi is closed. Their words stay locked on the way; the service only sees the times. This makes a sync code as well, if you have none.`, install: 'First put MahAi on your Home Screen: in Safari tap Share, then Add to Home Screen, and open her from there. An iPhone allows this only for apps on the Home Screen.', denied: 'Notifications are switched off for MahAi. You can allow them in the Settings app of this device, under Notifications.', none: 'This browser can\u2019t show reminders while MahAi is closed.' }[p];
+  $('push-text').textContent = { on: `Reminders reach this ${NAME}, also when MahAi is closed.`, pc: 'On this PC reminders come as Windows notifications while MahAi is running. Closing the window leaves her by the clock; only Quit there stops her.', off: `Reminders can reach this ${NAME} when MahAi is closed. Their words stay locked on the way; the service only sees the times. This makes a sync code as well, if you have none.`, install: 'First put MahAi on your Home Screen: in Safari tap Share, then Add to Home Screen, and open her from there. An iPhone allows this only for apps on the Home Screen.', denied: 'Notifications are switched off for MahAi. You can allow them in the Settings app of this device, under Notifications.', none: 'This browser can\u2019t show reminders while MahAi is closed.' }[p];
   $('push-go').hidden = !['on', 'off'].includes(p); if (!$('push-go').disabled) $('push-go').textContent = p === 'on' ? 'Switch off here' : 'Switch on';
+  $('pc-only').hidden = !pc; $('s-office').checked = s.office;
   $('s-search-text').textContent = s.serviceKey ? `She searches with your ${s.service} key.` : `She asks Google where your Gemini key allows it, and otherwise Parallel and Exa, which need no account for light use.${S.memo.answered ? ` Last answer: ${S.memo.answered}.` : ''}`;
   $('s-search-off').hidden = !s.serviceKey;
   $('sync-off').hidden = y.on; $('sync-on').hidden = !y.on; $('sync-show').textContent = y.code; $('sync-problem').textContent = y.problem;
@@ -181,7 +199,7 @@ function go(name) {
   view = name;
   for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === `view-${name}`);
   for (const b of $('nav').querySelectorAll('[data-view]')) if (b.dataset.view === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
-  if (name === 'talk') { newest = null; if (NAME === 'computer') $('say').focus(); }
+  if (name === 'talk') { newest = null; if (DESK) $('say').focus(); }
   draw();
 }
 
@@ -199,7 +217,7 @@ let attached = [], opening = 0;
 function ready() { $('send').disabled = S?.thinking || opening > 0 || !($('say').value.trim() || attached.length); }
 const grow = () => { const t = $('say'); t.style.height = '38px'; t.style.height = `${Math.min(170, t.scrollHeight)}px`; ready(); };
 $('say').oninput = grow;
-$('say').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && NAME === 'computer') { e.preventDefault(); $('composer').requestSubmit(); } };
+$('say').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && DESK) { e.preventDefault(); $('composer').requestSubmit(); } };
 submit('composer', () => { const t = $('say'); if ($('send').disabled) return; mind.do.send(t.value, attached); attached = []; tray(); t.value = ''; grow(); });
 function tray(problems = []) { // what will go with the next message
   $('tray').hidden = !(attached.length || opening || problems.length);
@@ -220,7 +238,7 @@ async function attach(files) {
   }
   opening--; tray(problems);
 }
-$('pick').accept = ACCEPT; $('add').onclick = () => $('pick').click();
+$('pick').accept = pc ? `${ACCEPT},.xlsx,.xlsm,.docx,.pptx` : ACCEPT; $('add').onclick = () => $('pick').click();
 $('pick').onchange = e => { const files = [...e.target.files]; e.target.value = ''; attach(files); };
 $('say').onpaste = e => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); attach(files); } };
 $('view-talk').ondragover = e => e.preventDefault();
@@ -260,6 +278,8 @@ submit('manner-form', () => {
 });
 $('s-original').onclick = () => { $('s-manner').value = PERSONALITY; $('s-manner').dataset.changed = 1; $('s-saved').textContent = 'Not saved yet'; };
 $('s-aloud').onchange = e => mind.do.set('aloud', e.target.checked);
+$('s-office').onchange = e => mind.do.set('office', e.target.checked);
+$('s-start').onchange = async e => { e.target.checked = await pc.invoke('autostart', { on: e.target.checked }).catch(() => !e.target.checked); };
 $('s-mode').onchange = e => mind.do.set('mode', e.target.value);
 submit('s-key-form', async form => { if (!$('s-key').value.trim()) return; const problem = await busy(form, () => mind.do.setKey($('s-key').value)); $('s-key-state').textContent = problem || 'The new key works.'; if (!problem) $('s-key').value = ''; });
 submit('s-search-form', async form => { if (!$('s-search-key').value.trim()) return; const problem = await busy(form, () => mind.do.setSearch($('s-service').value, $('s-search-key').value)); $('s-search-state').textContent = problem || 'The key works.'; if (!problem) $('s-search-key').value = ''; });
@@ -283,7 +303,11 @@ window.visualViewport?.addEventListener('resize', fit);
 navigator.locks ? navigator.locks.request('mahai', { ifAvailable: true }, mine => mine ? (start(), new Promise(() => {})) : other()) : start();
 function other() { document.body.replaceChildren(el('main', 'setup', el('h1', '', 'MahAi'), el('p', 'lead', 'She is already open in another tab or window. Close that one, then open this again.'), button('Open here', 'button main', () => location.reload()))); }
 function start() {
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { type: 'module' }).catch(error => console.warn(error));
+  if (pc) {
+    pc.invoke('autostart', { on: null }).then(on => { $('s-start').checked = on; }, () => {});
+    window.mahaiTick = () => { mind.tick(); draw(); }; // the app calls this, also while the window is closed
+    addEventListener('click', e => { const a = e.target.closest?.('a[href]'); if (a) { e.preventDefault(); pc.invoke('open_page', { url: a.href }); } });
+  } else if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { type: 'module' }).catch(error => console.warn(error));
   navigator.storage?.persist?.();
   const wake = () => { if (document.visibilityState === 'visible') { mind.tick(); mind.do.syncNow(); draw(); } };
   document.addEventListener('visibilitychange', wake); addEventListener('online', wake);

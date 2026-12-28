@@ -1,0 +1,64 @@
+name: MahAi for Windows
+
+on:
+  push:
+    paths: ['mahai/**', '.github/workflows/mahai-windows.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mahai-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: mahai/windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: mahai/windows/package-lock.json }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: mahai/windows/src-tauri }
+      - run: npm ci
+        env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' }
+      - name: Build the installer
+        run: npm run build
+      - name: Install it the way a person would, and make the pretend Office
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis -Filter '*-setup.exe' | Select-Object -First 1
+          Copy-Item $setup.FullName "$env:RUNNER_TEMP/MahAi-Setup.exe"
+          Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\MahAi" -Filter '*.exe' | Where-Object Name -notmatch 'uninstall' | Select-Object -First 1
+          "MAHAI_EXE=$($exe.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "OFFICE_LOG=$env:RUNNER_TEMP\office.log" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:"$env:RUNNER_TEMP\PretendOffice.exe" test\PretendOffice.cs
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Try the installed app
+        shell: pwsh
+        run: |
+          $office = Start-Process "$env:RUNNER_TEMP\PretendOffice.exe" -ArgumentList $env:OFFICE_LOG -PassThru
+          for ($i = 0; $i -lt 40 -and -not ((Test-Path $env:OFFICE_LOG) -and (Get-Content $env:OFFICE_LOG)); $i++) { Start-Sleep -Milliseconds 250 }
+          node test/windows.test.mjs
+          $code = $LASTEXITCODE; Stop-Process -Id $office.Id -ErrorAction SilentlyContinue; exit $code
+      - name: The installer, for fetching it elsewhere
+        shell: bash
+        run: |
+          echo "SUM $(sha256sum "$RUNNER_TEMP/MahAi-Setup.exe" | cut -c1-64)"
+          base64 -w 30000 "$RUNNER_TEMP/MahAi-Setup.exe" | sed 's/^/EXE /'
+      - uses: actions/upload-artifact@v4
+        with: { name: MahAi-Setup, path: '${{ runner.temp }}/MahAi-Setup.exe', compression-level: 0, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: mahai/windows/pictures/, if-no-files-found: ignore }
+      - name: Pictures, to look at elsewhere
+        if: always()
+        shell: bash
+        run: for f in pictures/*.png; do [ -f "$f" ] && { echo "PIC $(basename "$f")"; base64 -w 30000 "$f" | sed 's/^/P64 /'; }; done; true
