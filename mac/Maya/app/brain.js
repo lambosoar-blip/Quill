@@ -185,7 +185,7 @@ function rest(name, ms) { resting[name] = now() + ms; }
 
 function explain(kind) {
   return {
-    key: 'Google did not accept the Gemini key. Check it in Settings.',
+    key: 'Google did not accept the Gemini key. Copy it again from Google\u2019s page and paste it once more.',
     limit: 'Gemini has reached its free limit for now. It usually comes back within a minute, or the next day.',
     offline: 'I can\u2019t reach Google. Check the internet connection.',
     blocked: 'Google would not let me answer that.',
