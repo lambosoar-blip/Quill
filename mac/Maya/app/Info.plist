@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key><string>Maya</string>
+	<key>CFBundleDisplayName</key><string>Maya</string>
+	<key>CFBundleIdentifier</key><string>com.vibing.maya</string>
+	<key>CFBundleVersion</key><string>1.0.1</string>
+	<key>CFBundleShortVersionString</key><string>1.0.1</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleExecutable</key><string>Maya</string>
+	<key>CFBundleIconFile</key><string>Maya</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<key>LSMinimumSystemVersion</key><string>10.11</string>
+	<key>LSUIElement</key><true/>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSAppSleepDisabled</key><true/>
+	<key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+	<key>NSUserNotificationAlertStyle</key><string>banner</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<!-- Always https. This only lets main.m do the checking itself, because an old Mac does not know Google's newer certificates. -->
+			<key>googleapis.com</key>
+			<dict><key>NSIncludesSubdomains</key><true/><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict>
+		</dict>
+	</dict>
+</dict>
+</plist>

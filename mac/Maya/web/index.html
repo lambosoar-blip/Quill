@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Maya</title>
+<script>window.onerror = function (what, file, line) { try { window.webkit.messageHandlers.maya.postMessage({ name: 'oops', args: what + ', line ' + line }); } catch (e) {} };</script>
+<link rel="stylesheet" href="ui.css">
+</head>
+<body class="loading">
+
+<div id="setup" class="hidden">
+  <div class="setup-card">
+    <div class="setup-face"></div>
+    <div id="setup-key">
+      <h1>Hello, I’m Maya.</h1>
+      <p>I think with Google’s Gemini, so I need a key of your own. It is free, and takes a minute to make.</p>
+      <p><button class="button quiet-line" data-open="https://aistudio.google.com/apikey">Get a key from Google</button></p>
+      <input id="key" class="field secret" type="text" autocomplete="off" spellcheck="false" placeholder="Paste the key here" aria-label="Gemini key">
+      <p id="key-problem" class="problem"></p>
+      <button id="key-go" class="button main">Continue</button>
+      <p class="small">What you write, your notes and my diary go to Google with each request. On the free plan Google may use them, and its reviewers may read them. This app is for adults.</p>
+    </div>
+    <div id="setup-who" class="hidden">
+      <h1>Who shall I be?</h1>
+      <p>Describe my character in your own words, or paste what you wrote for me on the iPhone. You can leave it empty and change it later.</p>
+      <input id="your-name" class="field" type="text" maxlength="40" placeholder="Your name, if you like" aria-label="Your name">
+      <textarea id="first-traits" class="field" rows="6" maxlength="4000" placeholder="For example: dry humour, curious about everything, says what she thinks, hates small talk…" aria-label="Her personality"></textarea>
+      <button id="who-go" class="button main">Meet Maya</button>
+    </div>
+  </div>
+</div>
+
+<div id="main" class="hidden">
+  <div id="side">
+    <div id="stage"><div class="still"></div><div class="shade"></div></div>
+    <div class="who"><h2>Maya</h2><p id="status"></p></div>
+    <div id="nav" role="tablist">
+      <button data-view="talk" role="tab">Talk</button>
+      <button data-view="days" role="tab">Her days</button>
+      <button data-view="tasks" role="tab">Tasks</button>
+      <button data-view="notes" role="tab">Notebook</button>
+      <button data-view="usage" role="tab">Google usage</button>
+      <button data-view="settings" role="tab">Settings</button>
+    </div>
+    <button id="mini" data-view="usage" title="Google usage today"></button>
+  </div>
+
+  <div id="content">
+    <div class="view" id="view-talk">
+      <div id="talk-scroll"><div id="talk"></div></div>
+      <div id="notice" class="hidden"></div>
+      <div id="composer">
+        <textarea id="say" rows="1" placeholder="Write to Maya" aria-label="Message"></textarea>
+        <button id="always" title="Say her answers aloud" aria-label="Say her answers aloud"></button>
+        <button id="send" aria-label="Send">Send</button>
+      </div>
+    </div>
+
+    <div class="view page" id="view-days"><div class="inner">
+      <h1>Her days</h1>
+      <p class="lead">Her days are imagined. What she looks up and reads is real.</p>
+      <div id="underway"></div>
+      <div id="diary"></div>
+    </div></div>
+
+    <div class="view page" id="view-tasks"><div class="inner">
+      <h1>Tasks</h1>
+      <p class="lead">What she does for you by herself. You can also just tell her, for example “every morning at eight, give me the weather”.</p>
+      <div id="task-form" class="card hidden">
+        <label>What should she do?<textarea id="t-what" class="field" rows="4" maxlength="1500"></textarea></label>
+        <label>Short name<input id="t-title" class="field" type="text" maxlength="60"></label>
+        <div class="row">
+          <label>How<select id="t-kind">
+            <option value="search">Look it up on the web</option><option value="music">Look for albums</option>
+            <option value="write">Write or ask me something</option><option value="remind">Remind me, in these words</option>
+          </select></label>
+          <label>How often<select id="t-every">
+            <option value="day">Every day</option><option value="weekdays">Monday to Friday</option><option value="week">On certain days</option>
+            <option value="month">Every month</option><option value="hours">Every few hours</option><option value="once">Once</option>
+          </select></label>
+        </div>
+        <div id="t-days" class="days"></div>
+        <div class="row">
+          <label id="t-day-row">Day of the month<input id="t-day" class="field short" type="text" maxlength="2" value="1"></label>
+          <label id="t-hours-row">Hours between<input id="t-hours" class="field short" type="text" maxlength="3" value="4"></label>
+          <label id="t-date-row">Date<input id="t-date" class="field short" type="text" maxlength="10" placeholder="2027-01-31"></label>
+          <label id="t-time-row">Time<input id="t-time" class="field short" type="text" maxlength="5" value="09:00"></label>
+        </div>
+        <p id="t-problem" class="problem"></p>
+        <button id="t-save" class="button main">Save</button> <button id="t-cancel" class="button">Cancel</button>
+      </div>
+      <button id="t-new" class="button">New task</button>
+      <div id="tasks"></div>
+    </div></div>
+
+    <div class="view page" id="view-notes"><div class="inner">
+      <h1>Notebook</h1>
+      <p class="lead">What she has written down about you and your taste. She reads it before every answer.</p>
+      <div class="adder"><input id="n-text" class="field" type="text" maxlength="400" placeholder="Something she should know"><button id="n-add" class="button">Add</button></div>
+      <div id="notes"></div>
+    </div></div>
+
+    <div class="view page" id="view-usage"><div class="inner">
+      <h1>Google usage</h1>
+      <p class="lead" id="u-reset"></p>
+      <div id="u-numbers"></div>
+      <h3>Requests in the last 14 days</h3>
+      <div id="u-days"></div>
+      <h3>By model, today</h3>
+      <div id="u-models"></div>
+      <p class="small">Google has no way to ask how much is left, so this is Maya’s own count, on this Mac only. Other apps with the same key are not in it. She learns a model’s daily limit when Google first turns her away.</p>
+      <p><button class="button" data-open="https://aistudio.google.com/usage">Open Google’s own usage page</button></p>
+    </div></div>
+
+    <div class="view page" id="view-settings"><div class="inner">
+      <h1>Settings</h1>
+      <h3>Her personality</h3>
+      <textarea id="s-personality" class="field" rows="6" maxlength="4000" placeholder="Not described yet"></textarea>
+      <h3>Her world</h3>
+      <p class="lead">Her flat, her friends, her habits. Rewrite it as you like; her days follow it. Empty brings the first version back.</p>
+      <textarea id="s-world" class="field" rows="10" maxlength="6000"></textarea>
+      <p><button id="s-save" class="button main">Save both</button> <span id="s-saved" class="small"></span></p>
+
+      <h3>Her voice</h3>
+      <div class="line"><label class="check"><input type="checkbox" id="s-speak"> Say her answers aloud</label></div>
+      <div class="line"><select id="s-voice" aria-label="Voice"></select> <button id="s-try" class="button">Listen</button></div>
+      <div class="line"><span class="small">Slower</span> <input type="range" id="s-rate" min="120" max="260" step="10" aria-label="Speed"> <span class="small">Faster</span></div>
+      <p class="small" id="s-voice-tip">Apple has better voices to download: System Preferences, Dictation &amp; Speech, Text to Speech, System Voice, Customize. On newer Macs they are under Accessibility, Spoken Content.</p>
+
+      <h3>Her own time</h3>
+      <div class="line"><label class="check"><input type="checkbox" id="s-life"> She has a life of her own</label></div>
+      <div class="line"><label class="check"><input type="checkbox" id="s-first"> She may write to me first, twice a day at most</label></div>
+      <div class="line">At most <select id="s-most"><option>5</option><option>10</option><option>20</option><option>40</option></select> things a day on her own <span class="small" id="s-own"></span></div>
+      <div class="line"><button id="s-live" class="button">Catch up with her day now</button></div>
+      <div class="line"><label class="check"><input type="checkbox" id="s-login"> Open Maya when I log in</label></div>
+
+      <h3>Gemini</h3>
+      <div class="line">Answers <select id="s-mode"><option value="thoughtful">Thoughtful</option><option value="quick">Quick</option></select></div>
+      <div class="adder"><input id="s-key" class="field secret" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a new key"><button id="s-key-go" class="button">Check and save</button></div>
+      <p id="s-key-state" class="small"></p>
+
+      <h3>Your name</h3>
+      <div class="line"><input id="s-name" class="field" type="text" maxlength="40"></div>
+
+      <h3>Her files</h3>
+      <p class="lead">Her diary and notebook are plain text on this Mac. You can read and change them there too.</p>
+      <p><button id="s-files" class="button">Show her files</button> <button id="s-clear" class="button">Start a new conversation</button></p>
+      <p class="small">Her picture was made with KlingAI. Album covers and dates come from Apple’s music catalogue.</p>
+    </div></div>
+  </div>
+</div>
+<script src="ui.js"></script>
+</body>
+</html>
