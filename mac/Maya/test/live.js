@@ -1,7 +1,7 @@
 // Tries her own search on the real web, without Gemini. `node test/live.js`
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const files = {}; let pending = 0;
-const host = { read: n => files[n] ?? null, write: (n, t) => { files[n] = t; }, changed() {}, notify() {}, speak() {}, hush() {}, open() {}, log: console.log, onScreen: () => false, atLogin: () => false, voices: () => '[]',
+const host = { read: n => files[n] ?? null, write: (n, t) => { files[n] = t; }, wait: (id, ms) => setTimeout(() => box.Brain.httpDone(id), ms), changed() {}, notify() {}, speak() {}, hush() {}, open() {}, log: console.log, onScreen: () => false, atLogin: () => false, voices: () => '[]',
   http(id, method, url, headers, body) {
     fetch(url, { method, body: body || undefined, headers: JSON.parse(headers), signal: AbortSignal.timeout(15000) }).then(async r => { const t = await r.text(); console.log(r.status, t.length, url.slice(0, 110)); B.httpDone(id, r.status, t, '', ''); })
       .catch(e => { console.log('---', String(e).slice(0, 60), url.slice(0, 110)); B.httpDone(id, 0, '', '', String(e)); });

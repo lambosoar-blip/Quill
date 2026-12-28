@@ -28,13 +28,14 @@ function mac(start, files = {}) {
   const host = {
     clock: () => m.t, random: () => 0.3, read: n => (n in files ? files[n] : null), write: (n, t) => { files[n] = t; },
     http: (id, method, url, headers, body, follow) => { const q = { id, method, url, headers: JSON.parse(headers), body: body && JSON.parse(body), follow }; sent.push(q); queue.push(q); },
+    wait: (id, ms) => queue.push({ id, wait: ms }),
     changed() {}, notify: (a, b) => m.notes.push([a, b]), speak: (id, w) => m.said.push(w), hush() {}, open: u => m.opened.push(u),
     log() {}, onScreen: () => true, files() {}, login() {}, atLogin: () => false, voices: () => '[]',
     sync: 'http://sync', ...locks
   };
   const box = vm.createContext({ host }); vm.runInContext(together, box); vm.runInContext(source, box);
   m.brain = box.Brain; m.brain.start();
-  m.run = () => { let n = 0; while (queue.length) { assert(n++ < 200, 'endless requests'); const q = queue.shift(), a = m.answers(q) || {}; m.brain.httpDone(q.id, a.status === undefined ? 200 : a.status, a.raw || JSON.stringify(a.body || {}), a.location || '', a.error || ''); } };
+  m.run = () => { let n = 0; while (queue.length) { assert(n++ < 200, 'endless requests'); const q = queue.shift(); if (q.wait) { m.brain.httpDone(q.id); continue; } const a = m.answers(q) || {}; m.brain.httpDone(q.id, a.status === undefined ? 200 : a.status, a.raw || JSON.stringify(a.body || {}), a.location || '', a.error || ''); } };
   m.do = (name, args) => { m.brain.command(name, JSON.stringify(args || {})); m.run(); };
   m.tick = ms => { m.t += ms || 0; m.brain.tick(); m.run(); };
   m.state = () => JSON.parse(m.brain.state());
@@ -140,6 +141,19 @@ const tests = {
     assert(m.state().notice.retry); assert(m.state().unanswered);
     m.answers = () => words('Back.'); m.do('retry');
     assert.equal(m.state().messages.at(-1).text, 'Back.');
+  },
+  'a lost connection is tried again before she complains'() {
+    const m = ready(); let n = 0;
+    m.answers = () => n++ < 2 ? { status: 0, error: 'The network connection was lost. (-1005)' } : words('Here.');
+    m.do('send', { text: 'Hi' });
+    assert.equal(n, 3); assert.equal(m.state().messages.at(-1).text, 'Here.'); assert(!m.state().notice);
+    n = -9; m.do('send', { text: 'Again' });
+    assert.equal(n, -6); assert(/broke off/.test(m.state().notice.text));
+    const asked = []; m.answers = q => { asked.push(q.url); return { status: 0, error: 'Timed out. (-1001)' }; };
+    m.do('retry');
+    assert.equal(asked.length, 2); assert.notEqual(asked[0], asked[1]); assert(/too long/.test(m.state().notice.text));
+    m.answers = () => ({ status: 0, error: 'An SSL error. (-1200)' }); m.do('retry');
+    assert(/secure connection/.test(m.state().notice.text));
   },
   'tasks from conversation: made, late after sleep, never twice'() {
     const m = ready(); let turn = 0;

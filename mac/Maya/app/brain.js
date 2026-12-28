@@ -185,6 +185,17 @@ function httpDone(id, status, text, location, error) {
   if (done) done(status, text, location, error);
 }
 
+function later(ms, then) { var id = newId(); waiting[id] = then; host.wait(id, ms); }
+
+// Why there was no answer at all. main.m ends its words with the Mac's number for the problem, such as (-1005).
+function broken(error) {
+  var n = +(/\((-?\d+)\)$/.exec(error || '') || [])[1] || 0;
+  if (n === -1009) return 'offline';
+  if (n === -1001) return 'slow';
+  if (n === -999 || (n <= -1200 && n >= -1206)) return 'unsafe';
+  return 'cut';
+}
+
 var resting = {};
 function rest(name, ms) { resting[name] = now() + ms; }
 
@@ -192,7 +203,10 @@ function explain(kind) {
   return {
     key: 'Google did not accept the Gemini key. Copy it again from Google\u2019s page and paste it once more.',
     limit: 'Gemini has reached its free limit for now. It usually comes back within a minute, or the next day.',
-    offline: 'I can\u2019t reach Google. Check the internet connection.',
+    offline: 'This Mac says it is not connected to the internet.',
+    slow: 'Google took too long to answer. The connection may be slow just now.',
+    unsafe: 'This Mac could not make a secure connection to Google. Check its date and time.',
+    cut: 'The connection to Google broke off, and trying again did not help.',
     blocked: 'Google would not let me answer that.',
     place: 'Google says Gemini is not available from where you are.',
     nosearch: 'The web search gave nothing I can rely on.',
@@ -204,7 +218,7 @@ function gemini(models, body, opt, done) {
   // opt.search keeps the search limits apart from the ordinary ones. done(errorKind, answer)
   var tag = opt.search ? 'search ' : '';
   var ready = models.filter(function (m) { return (resting[tag + m] || 0) < now(); });
-  var queue = (ready.length ? ready : models).slice(), limited = false, detail = '';
+  var queue = (ready.length ? ready : models).slice(), limited = false, detail = '', lost = 0;
   if (opt.pinned && queue.indexOf(opt.pinned) >= 0) { queue.splice(queue.indexOf(opt.pinned), 1); queue.unshift(opt.pinned); }
 
   function next() {
@@ -221,7 +235,14 @@ function gemini(models, body, opt, done) {
     });
     http('POST', API + 'models/' + model + ':generateContent', { 'Content-Type': 'application/json', 'x-goog-api-key': settings.key },
       JSON.stringify(b), true, function (status, text, location, error) {
-        if (!status) { host.log('network: ' + error); return done('offline'); }
+        if (!status) { // one lost connection is common and means little, so she tries again before she complains
+          var why0 = broken(error);
+          host.log('network, ' + model + ': ' + error);
+          lost++;
+          if (why0 === 'unsafe' || lost > (why0 === 'slow' ? 1 : 2)) return done(why0);
+          if (why0 === 'slow' && queue.length) model = queue.shift(); // perhaps only this one is slow
+          return later(lost === 1 ? 1000 : 4000, function () { send(model, true); });
+        }
         var data = null;
         try { data = JSON.parse(text); } catch (e) { data = null; }
         meter(model, !!opt.search, status, data);
@@ -347,8 +368,8 @@ function search(question, opt, done) {
   googleSearch(question, function (error, found) {
     if (!error) return done(null, found);
     if (error === 'limit' || error === 'other') { usage.google.noSearch = now(); saveJSON('usage.json', usage); }
-    if (error === 'limit' || error === 'other' || error === 'nosearch' || error === 'blocked') return own();
-    done(error);
+    if (error === 'key' || error === 'place') return done(error);
+    own();
   });
 }
 
@@ -439,16 +460,16 @@ function fetchText(url, done) { http('GET', url, { 'User-Agent': 'Mozilla/5.0 (M
 function tavily(key, words, music, done) { // done(status, finds)
   if (!key && (resting.tavily || 0) > now()) return done(0, []);
   http('POST', 'https://api.tavily.com/search', key ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key } : { 'Content-Type': 'application/json', 'X-Tavily-Access-Mode': 'keyless' },
-    JSON.stringify(music ? { query: words, max_results: 6, search_depth: 'basic', time_range: 'month' } : { query: words, max_results: 6, search_depth: 'basic' }), true, function (status, text) {
+    JSON.stringify(music ? { query: words, max_results: 6, search_depth: 'basic', time_range: 'month' } : { query: words, max_results: 6, search_depth: 'basic' }), true, function (status, text, location, error) {
       var list = null;
       try { list = JSON.parse(text).results; } catch (e) { list = null; }
-      if (!key) keyless = status === 200 && list ? 'yes' : status ? 'no' : '';
+      if (!key) keyless = status === 200 && list ? 'yes' : status ? 'no' : 'lost';
       if (!key && (status !== 200 || !list)) rest('tavily', 20 * MIN); // enough for now; the free places take over
       list = list || [];
       if (status === 200 && key) {
         var month = ymd(now()).slice(0, 7), t = usage.tavily && usage.tavily.month === month ? usage.tavily : { month: month, count: 0 };
         t.count++; usage.tavily = t; saveJSON('usage.json', usage);
-      } else if (status !== 200) host.log('tavily: ' + status + ' ' + clip(text, 200));
+      } else if (status !== 200) host.log('tavily: ' + status + ' ' + clip(text || error, 200));
       done(status, list.filter(function (r) { return r && webAddress(r.url); }).map(function (r) {
         return { title: clip(letters(r.title), 200), url: r.url, about: clip(letters(r.content), 2500), at: Date.parse(r.published_date) || 0, whole: true };
       }));
@@ -1152,9 +1173,9 @@ function step(force) { // after a change at once, otherwise every minute with th
 // ------------------------------------------------------------------ what the window can ask for
 
 function checkKey(key, done) {
-  http('GET', API + 'models?pageSize=1', { 'x-goog-api-key': key }, '', true, function (status, text) {
+  http('GET', API + 'models?pageSize=1', { 'x-goog-api-key': key }, '', true, function (status, text, location, error) {
     if (status === 200) return done('');
-    if (!status) return done('offline');
+    if (!status) return done(broken(error));
     done(status === 429 ? 'limit' : /location is not supported/i.test(text) ? 'place' : status >= 500 ? 'other' : 'key');
   });
 }
@@ -1175,7 +1196,7 @@ var commands = {
     checkKey(key, function (problem) {
       checking = false;
       if (problem === 'key' || problem === 'place') keyProblem = explain(problem);
-      else if (problem === 'offline' || problem === 'other') keyProblem = explain(problem) + ' The key was not saved yet.';
+      else if (problem && problem !== 'limit') keyProblem = explain(problem) + ' The key was not saved yet.';
       else { settings.key = key; settings.keyOk = true; resting = {}; notice = null; usage.google.noSearch = 0; saveSettings(); }
       changed();
     });
