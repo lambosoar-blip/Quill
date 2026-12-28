@@ -6,6 +6,8 @@ import assert from 'node:assert';
 const EXE = process.env.MAHAI_EXE, LOG = process.env.OFFICE_LOG, sleep = ms => new Promise(r => setTimeout(r, ms)), log = () => readFileSync(LOG, 'utf8');
 mkdirSync('pictures', { recursive: true });
 const until = async (what, test, ms = 20000) => { for (const stop = Date.now() + ms; Date.now() < stop; await sleep(120)) { const x = await test().catch(() => null); if (x) return x; } throw new Error(`waited in vain: ${what}`); };
+// Whether her window can be seen; close presses its X.
+const seen = close => /True/.test(execFileSync('powershell', ['-Command', `Add-Type -Name W -Namespace U -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'; $h = [U.W]::FindWindow([NullString]::Value, 'MahAi'); [U.W]::IsWindowVisible($h); ${close ? '[void][U.W]::PostMessage($h, 16, 0, 0)' : ''}`]).toString());
 const app = spawn(EXE, [], { env: { ...process.env, MAHAI_DEBUG_PORT: '9444' }, stdio: 'ignore' });
 let left = 0; app.on('exit', () => { left = 1; });
 let bad = 1, p;
@@ -61,9 +63,8 @@ try {
   await p.click('#nav [data-view=settings]'); await p.evaluate(() => document.querySelector('#s-start').click()); await until('the start entry', async () => /mahai\.exe.*--quiet/i.test(execFileSync('powershell', ['-Command', `'HKCU:', 'HKLM:' | ForEach-Object { (Get-ItemProperty "$_\\Software\\Microsoft\\Windows\\CurrentVersion\\Run").PSObject.Properties.Value }`]).toString())); await p.evaluate(() => document.querySelector('#s-start').click());
   await p.screenshot({ path: 'pictures/4-settings.png' });
   await p.evaluate(() => { const tick = window.mahaiTick; window.ticks = 0; window.mahaiTick = () => { window.ticks++; tick(); }; });
-  execFileSync('powershell', ['-Command', `(Get-Process -Id ${app.pid}).CloseMainWindow()`]); await sleep(1500);
-  assert.equal(execFileSync('powershell', ['-Command', `(Get-Process -Id ${app.pid}).MainWindowHandle`]).toString().trim(), '0', 'the window is gone'); await until('her clock goes on', async () => await p.evaluate(() => window.ticks) > 0, 25000); assert(!left);
-  spawn(EXE, [], { stdio: 'ignore' }); await until('the window back', async () => execFileSync('powershell', ['-Command', `(Get-Process -Id ${app.pid}).MainWindowHandle`]).toString().trim() !== '0');
+  assert(seen(), 'the window is there'); seen(true); await until('the window gone', async () => !seen()); await until('her clock goes on', async () => await p.evaluate(() => window.ticks) > 0, 25000); assert(!left);
+  spawn(EXE, [], { stdio: 'ignore' }); await until('the window back', async () => seen());
   assert.deepEqual(errors, []); bad = 0; console.log('All well.');
 } catch (e) { console.log(e); console.log('--- done to Office:\n' + log()); try { await p.screenshot({ path: 'pictures/failed.png' }); } catch { /* no page */ } }
 app.kill(); process.exit(bad);

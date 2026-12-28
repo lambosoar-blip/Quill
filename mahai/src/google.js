@@ -7,7 +7,7 @@ const THINK = { 'gemini-3.8-flash': 'low', 'gemini-3.6-flash': 'minimal', 'gemin
 // 3.8 Flash is the sharpest, but it often keeps people waiting for minutes, so it only stands in for the others.
 export const THOROUGH = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
 export const QUICK = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
-const FIRST_WORD = 25000, BETWEEN = 25000, PATIENCE = 6000; // after PATIENCE without a word, a second model is asked as well
+const FIRST_WORD = 25000, BETWEEN = 25000, PATIENCE = 2500; // after PATIENCE without a word, a second model is asked as well
 
 const WHY = {
   key: 'Google did not accept the Gemini key. Copy it again from Google\u2019s page and paste it once more.',
@@ -72,7 +72,7 @@ function firstToSpeak(key, model, queue, bodyFor, opt, rest) {
       const stop = new AbortController();
       running.set(m, stop);
       once(key, m, bodyFor(m), { ...opt, stop, heard(text) {
-        if (!winner) { winner = m; clearTimeout(timer); for (const [other, s] of running) if (other !== m) { rest(other, 10 * MIN); s.abort('late'); } }
+        if (!winner) { winner = m; clearTimeout(timer); for (const [other, s] of running) if (other !== m) { rest(other, 3 * MIN); s.abort('late'); } }
         if (winner === m && text) opt.heard?.(text);
       } }).then(result => {
         if (winner && winner !== m) return;

@@ -3,7 +3,7 @@
 import { peek } from './src/store.js';
 import { unlock } from './src/locks.js';
 
-const VERSION = 'mahai-v3';
+const VERSION = 'mahai-v4';
 const FILES = ['./', 'index.html', 'src/app.js', 'src/mind.js', 'src/google.js', 'src/search.js', 'src/sync.js', 'src/locks.js', 'src/store.js', 'src/words.js', 'src/files.js', 'src/office.js', 'src/audit.js', 'src/ooxml.js', 'src/schedule.js', 'src/rich.js', 'src/push.js', 'src/look.css',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
