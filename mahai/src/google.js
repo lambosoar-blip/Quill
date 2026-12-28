@@ -1,0 +1,116 @@
+// Asking Gemini. When a model has reached its limit, is busy or is slow, the next one answers.
+import { MIN, HOUR, DAY, clip } from './words.js';
+
+const API = 'https://generativelanguage.googleapis.com/v1beta/';
+// The least silent thinking each model accepts; she should answer quickly.
+const THINK = { 'gemini-3.8-flash': 'low', 'gemini-3.6-flash': 'minimal', 'gemini-3.5-flash-lite': 'minimal', 'gemini-3.1-flash-lite': 'minimal', 'gemini-flash-latest': 'low' };
+export const THOROUGH = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+export const QUICK = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
+const FIRST_WORD = 25000, BETWEEN = 25000;
+
+const WHY = {
+  key: 'Google did not accept the Gemini key. Copy it again from Google\u2019s page and paste it once more.',
+  limit: 'Gemini has reached its limit for now. It usually comes back within a minute; on the free plan sometimes only the next day.',
+  offline: 'This device is not connected to the internet.',
+  slow: 'Google is taking too long to answer just now.',
+  cut: 'The connection to Google broke off, and trying again did not help.',
+  blocked: 'Google would not let me answer that.',
+  place: 'Google says Gemini is not available from where you are.',
+  nosearch: 'The web search gave nothing I can rely on.',
+  other: 'Gemini could not answer just now.'
+};
+export class Trouble extends Error { constructor(kind, detail = '') { super(WHY[kind] || WHY.other); this.kind = kind; this.detail = detail; } }
+
+const resting = new Map(), wait = ms => new Promise(done => setTimeout(done, ms));
+export const wakeAll = () => resting.clear();
+
+async function once(key, model, body, { heard, first = FIRST_WORD }) {
+  const stop = new AbortController();
+  let alarm = setTimeout(() => stop.abort('slow'), first);
+  const again = () => { clearTimeout(alarm); alarm = setTimeout(() => stop.abort('slow'), BETWEEN); };
+  try {
+    const response = await fetch(`${API}models/${model}:streamGenerateContent?alt=sse`, { method: 'POST', signal: stop.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
+    if (!response.ok) return { status: response.status, why: await response.text() };
+    const answer = { model, parts: [], text: '', calls: [], grounding: {}, stop: '' };
+    const reader = response.body.getReader(), decoder = new TextDecoder();
+    let left = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      again();
+      left += done ? '\n' : decoder.decode(value, { stream: true });
+      const lines = left.split(/\r?\n/);
+      left = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue;
+        const data = JSON.parse(line.slice(5)), piece = data.candidates?.[0];
+        if (data.error) return { status: data.error.code || 500, why: JSON.stringify(data.error) };
+        answer.stop = data.promptFeedback?.blockReason || piece?.finishReason || answer.stop;
+        if (piece?.groundingMetadata) answer.grounding = { ...answer.grounding, ...piece.groundingMetadata };
+        for (const part of piece?.content?.parts || []) {
+          answer.parts.push(part);
+          if (part.functionCall) answer.calls.push(part.functionCall);
+          else if (part.text && !part.thought) { answer.text += part.text; heard?.(answer.text); }
+        }
+      }
+      if (done) break;
+    }
+    if (!answer.stop) return { status: 0, lost: 'cut' }; // it broke off in the middle
+    answer.text = answer.text.trim();
+    return { status: 200, answer };
+  } catch (error) {
+    return { status: 0, lost: stop.signal.aborted ? 'slow' : navigator.onLine === false ? 'offline' : 'cut', why: String(error) };
+  } finally { clearTimeout(alarm); }
+}
+
+// opt: search (its limits are counted apart), pinned (the model that made the last tool call), heard(text so far),
+// again() when a new attempt starts, first (how long to wait for the first word), used(model) for the count.
+export async function ask(key, models, body, opt = {}) {
+  const tag = opt.search ? 'search ' : '', awake = models.filter(m => (resting.get(tag + m) || 0) < Date.now());
+  const queue = [...(awake.length ? awake : models)];
+  if (opt.pinned && queue.includes(opt.pinned)) queue.unshift(...queue.splice(queue.indexOf(opt.pinned), 1));
+  let limited = false, lost = 0, thinking = true, detail = '', model = queue.shift();
+  while (model) {
+    const b = structuredClone(body);
+    b.generationConfig ||= {};
+    if (thinking && THINK[model]) b.generationConfig.thinkingConfig = { thinkingLevel: THINK[model] };
+    // A tool call remembers which model made it. When another one goes on, Google asks for this word instead.
+    if (opt.pinned && opt.pinned !== model) for (const c of b.contents) for (const p of c.parts) if (p.thoughtSignature) p.thoughtSignature = 'skip_thought_signature_validator';
+    const { status, answer, why = '', lost: how } = await once(key, model, b, opt);
+    detail = `${model} ${status} ${clip(why, 300)}`;
+    if (status === 200) {
+      opt.used?.(model);
+      if (answer.text || answer.calls.length) return answer;
+      if (/SAFETY|PROHIBITED|BLOCKLIST|SPII/.test(answer.stop)) throw new Trouble('blocked', answer.stop);
+    } else if (!status) { // one lost connection is common and means little
+      if (++lost > 2) throw new Trouble(how, why);
+      opt.again?.();
+      if (how === 'slow') resting.set(tag + model, Date.now() + 2 * MIN); // perhaps only this one is slow
+      else { await wait(lost === 1 ? 1000 : 3500); continue; }
+      if (!queue.length) throw new Trouble('slow', why);
+    } else {
+      if (status === 400 && thinking && /thinking/i.test(why)) { thinking = false; continue; }
+      if (/location is not supported/i.test(why)) throw new Trouble('place', why);
+      if (status === 401 || (status === 403 && !opt.search) || (status === 400 && /api.?key/i.test(why))) throw new Trouble('key', why);
+      if (status === 429) { limited = true; resting.set(tag + model, Date.now() + (/PerDay/i.test(why) ? HOUR : 2 * MIN)); }
+      else resting.set(tag + model, Date.now() + (status === 404 ? DAY : 2 * MIN));
+      opt.again?.();
+    }
+    thinking = true; model = queue.shift();
+  }
+  console.warn('gemini:', detail);
+  throw new Trouble(limited ? 'limit' : 'other', detail);
+}
+export async function askJSON(key, system, prompt, schema, opt) {
+  const answer = await ask(key, QUICK, {
+    systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: { maxOutputTokens: 5000, responseMimeType: 'application/json', responseSchema: schema }
+  }, opt);
+  try { return JSON.parse(answer.text.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { throw new Trouble('other', 'no JSON'); }
+}
+export async function checkKey(key) { // '' when the key is good, otherwise the kind of trouble
+  try {
+    const response = await fetch(`${API}models?pageSize=1`, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(20000) });
+    if (response.ok || response.status === 429) return '';
+    return /location is not supported/i.test(await response.text()) ? 'place' : response.status >= 500 ? 'other' : 'key';
+  } catch { return navigator.onLine === false ? 'offline' : 'cut'; }
+}

@@ -1,12 +1,13 @@
 // Two pretend devices and the real service, run on this computer by wrangler. `npm test`
 import { spawn } from 'node:child_process';
-import { createHmac, createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import { createHmac, createCipheriv, createDecipheriv, createPublicKey, verify, randomBytes } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import assert from 'node:assert';
 import '../../maya/src/sync.js';
 const { MayaSync } = globalThis, AT = 'http://127.0.0.1:8799';
 rmSync('.wrangler', { recursive: true, force: true });
-const server = spawn('npx', ['wrangler', 'dev', '--port', '8799', '--local'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
+const server = spawn('npx', ['wrangler', 'dev', '--port', '8799', '--local', '--var', 'PUSH_TEST:http://127.0.0.1:8797'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
 let out = ''; server.stdout.on('data', d => { out += d; }); server.stderr.on('data', d => { out += d; });
 const stop = code => { try { process.kill(-server.pid); } catch {} process.exit(code); };
 for (let i = 0; ; i++) { try { if ((await fetch(AT)).ok) break; } catch {} if (i > 90) { console.log(out); stop(1); } await new Promise(r => setTimeout(r, 500)); }
@@ -90,6 +91,26 @@ const tests = {
     const room = randomBytes(16).toString('hex'), me = { room, device: '0'.repeat(16), since: 0, put: [] };
     assert.equal(await post('/sync', '{'), 400); assert.equal(await post('/sync', { ...me, create: true }, 'mine'), 200); assert.equal(await post('/sync', me, 'other'), 403); assert.equal(await post('/erase', me, 'other'), 403);
     assert.equal(await post('/sync', { ...me, put: [{ id: "x' OR 1", blob: 'a' }] }, 'mine'), 400);
+    // MahAi's reminders, in the same locker.
+    const say = (path, body, auth = 'mine') => fetch(AT + path, { method: 'POST', body: JSON.stringify({ ...me, ...body }), headers: { Authorization: 'Bearer ' + auth } }).then(async r => [r.status, await r.json()]);
+    const got = []; let answer = 500;
+    const maker = createServer((q, r) => { got.push(q); r.writeHead(answer); r.end(); }).listen(8797);
+    try {
+      assert.equal((await say('/push', { endpoint: 'https://example.com/x' }))[0], 400); assert.equal((await say('/push', { endpoint: 'https://push.apple.com.example.com/x' }))[0], 400);
+      assert.equal((await say('/push', {}, 'other'))[0], 403); assert.equal((await say('/due', {}, 'other'))[0], 403); assert.equal((await say('/sync', {}))[1].push, false);
+      const [, { key }] = await say('/push', { endpoint: 'http://127.0.0.1:8797/phone' }), at = Date.now() + 1500; assert.equal((await say('/sync', {}))[1].push, true);
+      await say('/push', { times: [{ id: 'a', at, blob: 'locked a' }, { id: 'later', at: at + 9e6, blob: 'locked b' }] });
+      assert.deepEqual((await say('/due', {}))[1].items, []);
+      for (let i = 0; i < 60 && !got.length; i++) await new Promise(r => setTimeout(r, 100));
+      assert.equal(got.length, 1); assert(Date.now() - at < 2500, 'on time');
+      const [, token, k] = /^vapid t=(.*), k=(.*)$/.exec(got[0].headers.authorization), [head, claims, mark] = token.split('.'), raw = Buffer.from(k, 'base64url'); assert.equal(k, key);
+      const open = createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: raw.subarray(1, 33).toString('base64url'), y: raw.subarray(33).toString('base64url') } });
+      assert(verify('sha256', Buffer.from(`${head}.${claims}`), { key: open, dsaEncoding: 'ieee-p1363' }, Buffer.from(mark, 'base64url')), 'signed'); assert.equal(JSON.parse(Buffer.from(claims, 'base64url')).aud, 'http://127.0.0.1:8797');
+      assert.deepEqual((await say('/due', {}))[1].items, [{ id: 'a', at, blob: 'locked a' }]); assert.deepEqual((await say('/due', {}))[1].items, []);
+      answer = 410; const soon = Date.now() + 800; await say('/push', { times: [{ id: 'c', at: soon, blob: 'x' }] });
+      for (let i = 0; i < 60 && got.length < 2; i++) await new Promise(r => setTimeout(r, 100));
+      await new Promise(r => setTimeout(r, 400)); assert.equal(got.length, 2); assert.equal((await say('/sync', {}))[1].push, false, 'a device that is gone is forgotten');
+    } finally { maker.close(); }
     let last; for (let i = 0; i < 12; i++) last = await post('/sync', { ...me, room: randomBytes(16).toString('hex'), create: true }); assert.equal(last, 429);
   }
 };

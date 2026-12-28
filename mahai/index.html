@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MahAi</title>
+<meta name="description" content="A professional assistant with a dry sense of humour.">
+<meta name="theme-color" content="#f3f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101513" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MahAi">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="src/look.css">
+</head>
+<body>
+
+<main id="setup" hidden>
+  <div class="setup">
+    <p class="mark" aria-hidden="true"><svg viewBox="0 0 64 48"><path d="M6 42V8l19 25L44 8v34"/><circle cx="56" cy="38" r="5"/></svg></p>
+    <section id="setup-key">
+      <h1>MahAi</h1>
+      <p class="lead">Your assistant. Professional, to the point, and not entirely without humour.</p>
+      <p>She thinks with Google’s Gemini, so she needs a key of your own.</p>
+      <p><a class="button" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a key from Google</a></p>
+      <form id="key-form">
+        <label for="key">Gemini key</label>
+        <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the key here">
+        <p class="problem" id="key-problem" role="alert"></p>
+        <button class="button main">Continue</button>
+      </form>
+      <p class="callout"><strong>For confidential work, use a key with billing switched on.</strong> On Google’s free plan, what you write may be read by its reviewers and used to improve its products.</p>
+    </section>
+    <section id="setup-who" hidden>
+      <h1>Before we start</h1>
+      <form id="who-form">
+        <label for="who-name">What should she call you?</label>
+        <input id="who-name" type="text" maxlength="40" autocomplete="off">
+        <label for="who-text">Her manner</label>
+        <textarea id="who-text" rows="9" maxlength="5000"></textarea>
+        <p class="small">Change it now or later. She follows whatever it says.</p>
+        <button class="button main">Start</button>
+      </form>
+      <details id="arrive">
+        <summary>I already use MahAi on another device</summary>
+        <form id="arrive-form">
+          <label for="arrive-code">Sync code from the other device</label>
+          <input id="arrive-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          <p class="problem" id="arrive-problem" role="alert"></p>
+          <button class="button">Bring everything here</button>
+        </form>
+      </details>
+    </section>
+  </div>
+</main>
+
+<div id="app" hidden>
+  <nav id="nav" aria-label="Sections">
+    <p class="brand">Mah<b>Ai</b></p>
+    <button data-view="talk"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H11l-5 4v-4H4z"/></svg>Talk</button>
+    <button data-view="tasks"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>Tasks</button>
+    <button data-view="notes"><svg viewBox="0 0 24 24"><path d="M6 3.5h12v17H6zM9 8h6M9 12h6M9 16h3"/></svg>Notes</button>
+    <button data-view="settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</button>
+    <div id="next"></div>
+  </nav>
+
+  <section class="view" id="view-talk" aria-label="Talk">
+    <div id="scroll"><div id="talk" aria-live="polite"></div></div>
+    <div id="notice" role="alert" hidden></div>
+    <div id="tray" hidden></div>
+    <form id="composer">
+      <input id="pick" type="file" multiple hidden>
+      <button type="button" id="add" aria-label="Attach a file"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      <textarea id="say" rows="1" placeholder="Ask MahAi" aria-label="Message"></textarea>
+      <button id="send" aria-label="Send" disabled><svg viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
+    </form>
+  </section>
+
+  <section class="view page" id="view-tasks">
+    <header><h1>Tasks</h1><button class="button" id="task-new">New task</button></header>
+    <p class="lead">You can also just tell her: “remind me at three to call the bank”, or “every weekday at eight, the news on coffee prices”.</p>
+    <div id="closed-hint" class="callout" hidden></div>
+    <div id="tasks"></div>
+  </section>
+
+  <section class="view page" id="view-notes">
+    <header><h1>Notes</h1></header>
+    <p class="lead">What she has written down about you and your work. She reads it before every answer.</p>
+    <form id="note-form" class="adder"><input id="note-text" type="text" maxlength="400" placeholder="Something she should know" aria-label="New note"><button class="button">Add</button></form>
+    <div id="notes"></div>
+  </section>
+
+  <section class="view page" id="view-settings">
+    <header><h1>Settings</h1></header>
+
+    <h2>Her manner</h2>
+    <form id="manner-form">
+      <label for="s-name">What she calls you</label>
+      <input id="s-name" type="text" maxlength="40" autocomplete="off">
+      <label for="s-manner">Her personality</label>
+      <textarea id="s-manner" rows="12" maxlength="5000"></textarea>
+      <p class="row"><button class="button main">Save</button> <button type="button" class="button plain" id="s-original">Bring back the original</button> <span class="small" id="s-saved" role="status"></span></p>
+    </form>
+    <label class="switch"><input type="checkbox" id="s-aloud"> <span>Read her answers aloud</span></label>
+
+    <h2>Reminders when MahAi is closed</h2>
+    <p class="lead" id="push-text"></p>
+    <p class="row"><button class="button" id="push-go"></button></p>
+    <p class="problem" id="push-problem" role="alert"></p>
+
+    <h2>Gemini</h2>
+    <label for="s-mode">Answers</label>
+    <select id="s-mode"><option value="thorough">Thorough</option><option value="quick">Quick</option></select>
+    <form id="s-key-form"><label for="s-key">New key</label><div class="adder"><input id="s-key" type="password" autocomplete="off" placeholder="Paste a key"><button class="button">Check and save</button></div></form>
+    <p class="small" id="s-key-state" role="status"></p>
+    <p class="callout">For confidential work, use a key with billing switched on. On the free plan Google’s reviewers may read what you write.</p>
+
+    <h2>Searching the web</h2>
+    <p class="lead" id="s-search-text"></p>
+    <form id="s-search-form">
+      <label for="s-service">Use my own key for</label>
+      <select id="s-service"><option>Parallel</option><option>Exa</option><option>Tavily</option></select>
+      <div class="adder"><input id="s-search-key" type="password" autocomplete="off" placeholder="Paste a key" aria-label="Search key"><button class="button">Check and save</button></div>
+    </form>
+    <p class="row"><span class="small" id="s-search-state" role="status"></span> <button class="button plain" id="s-search-off">Remove the key</button></p>
+
+    <h2>Your other devices</h2>
+    <div id="sync-off">
+      <p class="lead">The conversation, notes, tasks and her manner can be the same on several devices. No account: one device makes a code, the others take it.</p>
+      <p class="row"><button class="button" id="sync-start">Make a code</button></p>
+      <form id="sync-form"><label for="sync-code">Or enter a code</label><div class="adder"><input id="sync-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="button">Use it</button></div></form>
+    </div>
+    <div id="sync-on">
+      <p class="lead" id="sync-last"></p>
+      <p>Enter this code in MahAi on the other device:</p>
+      <p class="code" id="sync-show"></p>
+      <p class="small">Keep it to yourself: whoever has it can read everything shared. If you lose the code and all devices, nobody can open the shared copy again.</p>
+      <p class="row"><button class="button" id="sync-now">Sync now</button> <span id="sync-buttons"></span></p>
+    </div>
+    <p class="problem" id="sync-problem" role="alert"></p>
+    <p class="small">Everything is locked on this device before it leaves. The service in between can’t read it. Your keys are never shared.</p>
+
+    <h2>The conversation</h2>
+    <p class="lead">Clearing it can’t be undone. Notes and tasks stay.</p>
+    <p class="row" id="clear-row"></p>
+    <p class="small" id="count"></p>
+  </section>
+</div>
+
+<dialog id="task-dialog" aria-labelledby="t-head">
+  <form id="task-form">
+    <h2 id="t-head">New task</h2>
+    <label for="t-kind">What should she do?</label>
+    <select id="t-kind"><option value="remind">Remind me, in these words</option><option value="search">Look something up and report</option><option value="write">Write or ask me something</option></select>
+    <textarea id="t-what" rows="3" maxlength="1500" aria-label="In your words" placeholder="Call the bank about the transfer"></textarea>
+    <label for="t-title">Short name</label>
+    <input id="t-title" type="text" maxlength="60" placeholder="If you like">
+    <label for="t-every">How often?</label>
+    <select id="t-every"><option value="once">Once</option><option value="day">Every day</option><option value="weekdays">Monday to Friday</option><option value="week">On certain days</option><option value="month">Every month</option><option value="hours">Every few hours</option></select>
+    <div id="t-days" class="days" role="group" aria-label="Days"></div>
+    <div class="pair">
+      <p data-for="once"><label for="t-date">Date</label><input id="t-date" type="date"></p>
+      <p data-for="month"><label for="t-day">Day of the month</label><input id="t-day" type="number" min="1" max="31" inputmode="numeric"></p>
+      <p data-for="hours"><label for="t-hours">Hours between</label><input id="t-hours" type="number" min="1" max="168" inputmode="numeric"></p>
+      <p data-for="once day weekdays week month"><label for="t-time">Time</label><input id="t-time" type="time"></p>
+    </div>
+    <p class="problem" id="t-problem" role="alert"></p>
+    <p class="row"><button class="button main">Save</button> <button type="button" class="button plain" id="t-cancel">Cancel</button></p>
+  </form>
+</dialog>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>
