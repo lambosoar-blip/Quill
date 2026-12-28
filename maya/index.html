@@ -96,6 +96,7 @@
     <p id="trouble" class="muted small hidden"></p>
     <button class="drawer-link" id="show-traits"><span>Her personality</span><span id="traits-state">Not set</span></button>
     <button class="drawer-link" id="show-memories"><span>Things I remember</span><span>›</span></button>
+    <button class="drawer-link" id="show-tasks"><span>Tasks and reminders</span><span id="tasks-state">None</span></button>
     <button class="drawer-link hidden" id="show-days"><span>Her days</span><span>›</span></button>
     <button class="drawer-link hidden" id="show-sync"><span>Sync with your Mac</span><span id="sync-state">Off</span></button>
     <button class="drawer-link" id="toggle-face" aria-pressed="true"><span>Show her picture</span><span id="face-state">On</span></button>
@@ -140,6 +141,16 @@
     </div>
     <p id="sync-problem" class="sync-problem" role="status"></p>
     <p class="fine-print">Everything is locked on this iPhone before it leaves, so the service in between keeps only text it can’t read. Your Gemini key is never shared. Keep the code to yourself: whoever has it can read what you share. If you lose the code and all devices, nobody can open the shared copy again. A new conversation, or something you remove, counts for both. If both already have a personality, the one on the device that made the code stays. On the Mac, Maya talks through Google’s Gemini, so your shared notes go there too.</p>
+  </section>
+
+  <section id="tasks-panel" class="memory-panel">
+    <div class="drawer-head"><div><p class="eyebrow">WHAT SHE DOES FOR YOU</p><h2>Tasks and reminders</h2></div><button id="close-tasks" class="icon-button" aria-label="Close">×</button></div>
+    <p class="muted small">Ask her in the conversation, with Gemini chosen. She reminds you here. With a Mac in sync, she can also look things up at set times, while the Mac is awake.</p>
+    <p id="tasks-reminding" class="small"></p>
+    <button id="tasks-allow" class="secondary" type="button">Remind me also when Maya is closed</button>
+    <button id="tasks-stop" class="quiet" type="button">Stop that on this iPhone</button>
+    <div id="tasks-list" class="memory-list tasks-list"></div>
+    <p class="fine-print">For this, the times of your reminders are kept by the same service as the sync, and it is switched on if it was off. The words are locked on this iPhone first, so the service can’t read them.</p>
   </section>
 
   <section id="days-panel" class="memory-panel">

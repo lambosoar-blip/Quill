@@ -44,7 +44,7 @@ function create(app) {
   var S = app.load() || null, keys = null, busy = false, again = false, problem = '';
   // S: { code, device, since, made (the locker exists), joined, last, rec: { key: { t, h, x (removed), d (to be sent), o (gone from here only) } } }
   function save() { app.save(S); }
-  function state() { return { on: !!S, code: S ? showCode(S.code) : '', last: S ? S.last : 0, busy: busy, problem: problem, ready: !!address() }; }
+  function state() { return { on: !!S, code: S ? showCode(S.code) : '', last: S ? S.last : 0, busy: busy, problem: problem, ready: !!address(), push: !!(S && S.push) }; }
   function address() { return (app.address || ADDRESS).replace(/\/$/, ''); }
 
   function start(code, joined, bytes) {
@@ -131,7 +131,7 @@ function create(app) {
         }, function () {
           if (S !== mine) { busy = false; return; }
           take(records);
-          S.since = data.seq; save();
+          S.since = data.seq; S.push = !!data.push; save();
           if (data.more) return round([]);
           pack(function (next) {
             if (next.length) return round(next);
@@ -181,6 +181,8 @@ function create(app) {
         });
       });
     },
+    // What a device needs to ask the service for reminders.
+    pass: function (done) { if (!S) return done(null); withKeys(function () { done({ address: address(), room: keys.room.slice(0, 32), device: S.device, auth: keys.auth, enc: keys.enc, mac: keys.mac }); }); },
     // Gone from this device only, to make room: not a removal.
     forget: function (list) { if (S) { list.forEach(function (k) { if (S.rec[k]) S.rec[k].o = 1; }); save(); } },
     // The files here were lost or damaged: fetch everything again rather than remove it everywhere.

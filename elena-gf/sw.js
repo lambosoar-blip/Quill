@@ -2,7 +2,7 @@
    Elena's shared ones included.
    Elena, Quill, Hush and Lab share this site, so only ever touch caches whose name starts with "elenagf-"
    (never "elena-": Elena clears those). */
-const VERSION = 'elenagf-v1';
+const VERSION = 'elenagf-v2';
 const FILES = ['./', 'index.html', 'src/main.js', 'src/storage.js', 'src/look.css', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png',
   '../elena/src/style.css', '../elena/src/face.js', '../elena/src/gemini.js', '../elena/vendor/web-llm.js', '../elena/face/portrait.webp', '../elena/face/moves.webp'];
 
