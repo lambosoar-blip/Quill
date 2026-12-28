@@ -185,6 +185,17 @@ function httpDone(id, status, text, location, error) {
   if (done) done(status, text, location, error);
 }
 
+function later(ms, then) { var id = newId(); waiting[id] = then; host.wait(id, ms); }
+
+// Why there was no answer at all. main.m ends its words with the Mac's number for the problem, such as (-1005).
+function broken(error) {
+  var n = +(/\((-?\d+)\)$/.exec(error || '') || [])[1] || 0;
+  if (n === -1009) return 'offline';
+  if (n === -1001) return 'slow';
+  if (n === -999 || (n <= -1200 && n >= -1206)) return 'unsafe';
+  return 'cut';
+}
+
 var resting = {};
 function rest(name, ms) { resting[name] = now() + ms; }
 
@@ -192,7 +203,10 @@ function explain(kind) {
   return {
     key: 'Google did not accept the Gemini key. Copy it again from Google\u2019s page and paste it once more.',
     limit: 'Gemini has reached its free limit for now. It usually comes back within a minute, or the next day.',
-    offline: 'I can\u2019t reach Google. Check the internet connection.',
+    offline: 'This Mac says it is not connected to the internet.',
+    slow: 'Google took too long to answer. The connection may be slow just now.',
+    unsafe: 'This Mac could not make a secure connection to Google. Check its date and time.',
+    cut: 'The connection to Google broke off, and trying again did not help.',
     blocked: 'Google would not let me answer that.',
     place: 'Google says Gemini is not available from where you are.',
     nosearch: 'The web search gave nothing I can rely on.',
@@ -204,7 +218,7 @@ function gemini(models, body, opt, done) {
   // opt.search keeps the search limits apart from the ordinary ones. done(errorKind, answer)
   var tag = opt.search ? 'search ' : '';
   var ready = models.filter(function (m) { return (resting[tag + m] || 0) < now(); });
-  var queue = (ready.length ? ready : models).slice(), limited = false, detail = '';
+  var queue = (ready.length ? ready : models).slice(), limited = false, detail = '', lost = 0;
   if (opt.pinned && queue.indexOf(opt.pinned) >= 0) { queue.splice(queue.indexOf(opt.pinned), 1); queue.unshift(opt.pinned); }
 
   function next() {
@@ -221,7 +235,14 @@ function gemini(models, body, opt, done) {
     });
     http('POST', API + 'models/' + model + ':generateContent', { 'Content-Type': 'application/json', 'x-goog-api-key': settings.key },
       JSON.stringify(b), true, function (status, text, location, error) {
-        if (!status) { host.log('network: ' + error); return done('offline'); }
+        if (!status) { // one lost connection is common and means little, so she tries again before she complains
+          var why0 = broken(error);
+          host.log('network, ' + model + ': ' + error);
+          lost++;
+          if (why0 === 'unsafe' || lost > (why0 === 'slow' ? 1 : 2)) return done(why0);
+          if (why0 === 'slow' && queue.length) model = queue.shift(); // perhaps only this one is slow
+          return later(lost === 1 ? 1000 : 4000, function () { send(model, true); });
+        }
         var data = null;
         try { data = JSON.parse(text); } catch (e) { data = null; }
         meter(model, !!opt.search, status, data);
@@ -347,8 +368,8 @@ function search(question, opt, done) {
   googleSearch(question, function (error, found) {
     if (!error) return done(null, found);
     if (error === 'limit' || error === 'other') { usage.google.noSearch = now(); saveJSON('usage.json', usage); }
-    if (error === 'limit' || error === 'other' || error === 'nosearch' || error === 'blocked') return own();
-    done(error);
+    if (error === 'key' || error === 'place') return done(error);
+    own();
   });
 }
 
@@ -433,17 +454,19 @@ function all(list, start, done) { // starts everything at once, and goes on when
   if (!left) return done(out);
   list.forEach(function (x, i) { start(x, function (value) { out[i] = value; if (--left === 0) done(out); }); });
 }
-function fetchText(url, done) { http('GET', url, { 'User-Agent': 'Mozilla/5.0 (Macintosh) Maya/1.1', 'Accept-Language': 'en,*;q=0.5' }, '', true, function (status, text) { done(status === 200 ? text : ''); }); }
-// Tavily, a search engine for assistants, with a key of the user's own. It gives the text of the pages as well.
+function fetchText(url, done) { http('GET', url, { 'User-Agent': 'Mozilla/5.0 (Macintosh) Maya/1.2', 'Accept-Language': 'en,*;q=0.5' }, '', true, function (status, text) { done(status === 200 ? text : ''); }); }
+// Tavily, a search engine for assistants. It gives the text of the pages as well. Light use needs no key and no account;
+// with a key of the user's own there are 1,000 searches a month.
 function tavily(key, words, music, done) { // done(status, finds)
-  http('POST', 'https://api.tavily.com/search', { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
-    JSON.stringify(music ? { query: words, max_results: 6, search_depth: 'basic', time_range: 'month' } : { query: words, max_results: 6, search_depth: 'basic' }), true, function (status, text) {
-      var list = [];
-      try { list = JSON.parse(text).results || []; } catch (e) { list = []; }
-      if (status === 200) {
+  http('POST', 'https://api.tavily.com/search', key ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key } : { 'Content-Type': 'application/json', 'X-Tavily-Access-Mode': 'keyless' },
+    JSON.stringify(music ? { query: words, max_results: 6, search_depth: 'basic', time_range: 'month' } : { query: words, max_results: 6, search_depth: 'basic' }), true, function (status, text, location, error) {
+      var list = null;
+      try { list = JSON.parse(text).results; } catch (e) { list = null; }
+      list = list || [];
+      if (status === 200 && key) {
         var month = ymd(now()).slice(0, 7), t = usage.tavily && usage.tavily.month === month ? usage.tavily : { month: month, count: 0 };
         t.count++; usage.tavily = t; saveJSON('usage.json', usage);
-      } else host.log('tavily: ' + status + ' ' + clip(text, 200));
+      } else if (status !== 200) host.log('tavily: ' + status + ' ' + clip(text || error, 200));
       done(status, list.filter(function (r) { return r && webAddress(r.url); }).map(function (r) {
         return { title: clip(letters(r.title), 200), url: r.url, about: clip(letters(r.content), 2500), at: Date.parse(r.published_date) || 0, whole: true };
       }));
@@ -451,6 +474,54 @@ function tavily(key, words, music, done) { // done(status, finds)
 }
 var WORDS = { type: 'OBJECT', properties: { searches: { type: 'ARRAY', items: { type: 'STRING' } }, weather_place: { type: 'STRING' } }, required: ['searches'] };
 
+// Services for assistants that need no account for light use, asked in this order until one has something.
+// Each counts by internet address, so one may refuse where another answers. One request holds the whole search.
+var FREE = [
+  { name: 'Parallel', ask: function (words, about, done) {
+    tool('https://mcp.parallel.ai/mcp', 'web_search', { objective: about, search_queries: words }, function (status, text) {
+      var list = null;
+      try { list = JSON.parse(text).results; } catch (e) { list = null; }
+      done(status, (list || []).map(function (r) { return { title: r.title, url: r.url, about: [].concat(r.excerpts || []).join('\n'), at: r.publish_date }; }));
+    });
+  } },
+  { name: 'Exa', ask: function (words, about, done) {
+    tool('https://mcp.exa.ai/mcp', 'web_search_exa', { query: words.join('; '), objective: about, numResults: 8 }, function (status, text) {
+      done(status, ('\n\n---\n\n' + text).split(/\n+---\n+(?=Title: )/).slice(1).map(function (piece) {
+        function line(name) { return trim((new RegExp('^' + name + ': (.*)$', 'm').exec(piece) || [])[1]); }
+        return { title: line('Title'), url: line('URL'), about: piece.replace(/^[\s\S]*?\n(?:Highlights|Text):\s*/, ''), at: line('Published') };
+      }));
+    });
+  } },
+  { name: 'Tavily', ask: function (words, about, done) { tavily('', words[0], false, done); } }
+];
+// Calls a tool of an MCP server. The answer comes as JSON, or as an event with JSON in it.
+function tool(url, name, args, done) {
+  http('POST', url, { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+    JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: name, arguments: args } }), false, function (status, text, location, error) {
+      var r = null, data = /^data: ?(.*)$/m.exec(text || '');
+      try { r = JSON.parse(data ? data[1] : text).result; } catch (e) { r = null; }
+      if (status === 200 && r && !r.isError && r.content && r.content[0]) return done(200, String(r.content[0].text || ''));
+      host.log(name + ': ' + status + ' ' + clip(text || error, 200));
+      done(status === 200 ? 502 : status, '');
+    });
+}
+function freeSearch(words, about, done) {
+  var i = 0, reached = false;
+  (function next() {
+    var s = FREE[i++];
+    if (!s) { answered = reached ? 'none' : 'lost'; return done([]); }
+    if ((resting[s.name] || 0) > now()) { reached = true; return next(); }
+    s.ask(words, about, function (status, finds) {
+      if (status) reached = true;
+      if (status !== 200) rest(s.name, status ? 20 * MIN : 2 * MIN);
+      finds = finds.filter(function (f) { return f && webAddress(f.url); }).map(function (f) {
+        return { title: clip(letters(f.title), 200), url: f.url, about: clip(letters(f.about), 2500), at: typeof f.at === 'number' ? f.at : Date.parse(f.at) || 0, whole: true };
+      });
+      if (!finds.length) return next();
+      answered = s.name; done(finds);
+    });
+  })();
+}
 function ownSearch(question, opt, done) {
   opt.about = question;
   if (opt.place) return forecast(opt.place, opt.words || []);
@@ -472,10 +543,10 @@ function ownSearch(question, opt, done) {
   }
   function look(words, sky) {
     words = words.map(function (w) { return clip(trim(w), 120); }).filter(Boolean).slice(0, 3);
-    if (!settings.tavily) return gather([]);
-    all(words.slice(0, 2), function (w, next) { tavily(settings.tavily, w, opt.music, function (status, finds) { next(finds); }); }, gather);
+    if (settings.tavily) all(words.slice(0, 2), function (w, next) { tavily(settings.tavily, w, opt.music, function (status, finds) { next(finds); }); }, gather);
+    else freeSearch(words, clip(trim(question) || words.join('; '), 1000) + (opt.music ? ' Only what was published in the last two months.' : ''), function (finds) { gather([finds]); });
 
-    function gather(first) { // what Tavily found; when that is nothing, all the free places are asked
+    function gather(first) { // what the search service found; when that is nothing, all the free places are asked
     var got = first.some(function (f) { return f.length; }), where = places(words, opt).filter(function (p) { return !got || !p.common; });
     today().web = (today().web || 0) + words.length; saveJSON('usage.json', usage);
     all(where, function (p, next) { fetchText(p.url, next); }, function (texts) {
@@ -1148,13 +1219,13 @@ function step(force) { // after a change at once, otherwise every minute with th
 // ------------------------------------------------------------------ what the window can ask for
 
 function checkKey(key, done) {
-  http('GET', API + 'models?pageSize=1', { 'x-goog-api-key': key }, '', true, function (status, text) {
+  http('GET', API + 'models?pageSize=1', { 'x-goog-api-key': key }, '', true, function (status, text, location, error) {
     if (status === 200) return done('');
-    if (!status) return done('offline');
+    if (!status) return done(broken(error));
     done(status === 429 ? 'limit' : /location is not supported/i.test(text) ? 'place' : status >= 500 ? 'other' : 'key');
   });
 }
-var tavilyState = '', checking = false, keyProblem = '', taskProblem = '';
+var answered = '', tavilyState = '', checking = false, keyProblem = '', taskProblem = '';
 var commands = {
   send: function (a) {
     var text = clip(trim(a.text), 12000);
@@ -1171,7 +1242,7 @@ var commands = {
     checkKey(key, function (problem) {
       checking = false;
       if (problem === 'key' || problem === 'place') keyProblem = explain(problem);
-      else if (problem === 'offline' || problem === 'other') keyProblem = explain(problem) + ' The key was not saved yet.';
+      else if (problem && problem !== 'limit') keyProblem = explain(problem) + ' The key was not saved yet.';
       else { settings.key = key; settings.keyOk = true; resting = {}; notice = null; usage.google.noSearch = 0; saveSettings(); }
       changed();
     });
@@ -1242,7 +1313,7 @@ function state() {
     working: working, diary: diary().slice(-120), underWay: life.threads, nextLife: settings.life,
     tasks: tasks.map(function (t) { var c = {}; for (var k in t) c[k] = t[k]; c.when = scheduleWords(t); return c; }), taskProblem: taskProblem, taskSaved: taskSaved,
     notes: notes(), personality: personality(), world: host.read('her world.md') || '',
-    tavily: { on: !!settings.tavily, state: tavilyState, count: usage.tavily && usage.tavily.month === ymd(now()).slice(0, 7) ? usage.tavily.count : 0 },
+    tavily: { on: !!settings.tavily, answered: answered, state: tavilyState, count: usage.tavily && usage.tavily.month === ymd(now()).slice(0, 7) ? usage.tavily.count : 0 },
     settings: { name: settings.name, speak: settings.speak, voice: settings.voice, rate: settings.rate, life: settings.life, writesFirst: settings.writesFirst, mostOwn: settings.mostOwn, mode: settings.mode },
     sync: together.state(),
     own: (rollUsage(), usage.own), meter: meterState(), login: !!host.atLogin(), voices: JSON.parse(host.voices() || '[]')
@@ -1276,6 +1347,6 @@ return {
   unread: function () { return chat.messages.filter(function (m) { return m.unread; }).length; },
   spoke: function (id) { if (speaking === id) { speaking = ''; changed(); } },
   // only for the tests
-  inside: { nextTime: nextTime, forSpeech: forSpeech, live: live, search: search, ownSearch: ownSearch, tavily: tavily, readPage: readPage, googleDay: googleDay, googleReset: googleReset }
+  inside: { nextTime: nextTime, forSpeech: forSpeech, live: live, search: search, ownSearch: ownSearch, freeSearch: freeSearch, tavily: tavily, readPage: readPage, googleDay: googleDay, googleReset: googleReset }
 };
 })();

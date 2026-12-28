@@ -16,4 +16,5 @@ function answer(q, body) {
   if (/functionResponse/.test(tail)) return say('Done. Every morning at eight, starting tomorrow.');
   return say('Good morning. I burnt the rice again last night, so breakfast is toast, and I am pretending that was the plan. How is the writing?');
 }
-http.createServer((q, r) => { let b = ''; q.on('data', d => { b += d; }); q.on('end', () => { let j = null; try { j = JSON.parse(b); } catch {} setTimeout(() => { r.setHeader('Content-Type', 'application/json'); r.end(JSON.stringify(answer(q, j))); }, 150); }); }).listen(+process.argv[2] || 8777);
+let cut = false; // one line goes dead, as happens on real connections
+http.createServer((q, r) => { let b = ''; q.on('data', d => { b += d; }); q.on('end', () => { let j = null; try { j = JSON.parse(b); } catch {} if (!cut && /Good morning/.test(b)) { cut = true; console.log('cut one line'); return q.socket.destroy(); } setTimeout(() => { r.setHeader('Content-Type', 'application/json'); r.end(JSON.stringify(answer(q, j))); }, 150); }); }).listen(+process.argv[2] || 8777);

@@ -1,0 +1,12 @@
+// For Cloudflare's trial builds of pull requests, which start here even though Root directory is set to sync-service.
+// The real installation uses sync-service/wrangler.jsonc. Keep the two alike.
+{
+  "name": "quill",
+  "main": "sync-service/src/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "observability": { "enabled": false },
+  "durable_objects": { "bindings": [{ "name": "LOCKERS", "class_name": "Locker" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Locker"] }],
+  "previews": { "durable_objects": { "bindings": [{ "name": "LOCKERS", "class_name": "Locker" }] } }
+}

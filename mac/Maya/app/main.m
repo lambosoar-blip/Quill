@@ -162,6 +162,9 @@ static NSString *unlockText(NSData *enc, NSData *mac, NSString *ident, NSString 
     host[@"write"] = ^(NSString *name, NSString *text) { [me writeFile:name text:text]; };
     host[@"log"] = ^(NSString *line) { [me log:line]; };
     host[@"http"] = ^(NSString *ident, NSString *method, NSString *url, NSString *headers, NSString *body, BOOL follow) { [me request:ident method:method url:url headers:headers body:body follow:follow]; };
+    host[@"wait"] = ^(NSString *ident, double ms) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(ms * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{ [me done:ident]; });
+    };
     host[@"changed"] = ^{ [me stateChanged]; };
     host[@"notify"] = ^(NSString *title, NSString *text) { [me notify:title text:text]; };
     host[@"speak"] = ^(NSString *ident, NSString *text, NSString *chosen, double rate) { [me speak:ident text:text voice:chosen rate:rate]; };
@@ -406,6 +409,7 @@ static NSString *unlockText(NSData *enc, NSData *mac, NSString *ident, NSString 
 
 // ------------------------------------------------------------ network
 
+- (void)done:(NSString *)ident { [brain invokeMethod:@"httpDone" withArguments:@[ident, @0, @"", @"", @""]]; }
 - (void)request:(NSString *)ident method:(NSString *)method url:(NSString *)url headers:(NSString *)headers body:(NSString *)body follow:(BOOL)follow {
     NSURL *u = [NSURL URLWithString:url];
     if (!u) {
@@ -426,7 +430,7 @@ static NSString *unlockText(NSData *enc, NSData *mac, NSString *ident, NSString 
         for (NSString *k in hr.allHeaderFields) if ([k caseInsensitiveCompare:@"Location"] == NSOrderedSame) where = hr.allHeaderFields[k];
         [self->stay removeObject:task];
         task = nil;
-        [self->brain invokeMethod:@"httpDone" withArguments:@[ident, @(e ? 0 : hr.statusCode), text ?: @"", where, e.localizedDescription ?: @""]];
+        [self->brain invokeMethod:@"httpDone" withArguments:@[ident, @(e ? 0 : hr.statusCode), text ?: @"", where, e ? [NSString stringWithFormat:@"%@ (%ld)", e.localizedDescription, (long)e.code] : @""]];
     }];
     if (!follow) [stay addObject:task];
     [task resume];
