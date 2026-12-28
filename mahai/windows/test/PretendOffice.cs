@@ -75,7 +75,7 @@ public class XRange {
   public Hide EntireRow { get { bool has = S.HiddenRow >= R0 && S.HiddenRow <= R1; return new Hide { Hidden = !has ? false : R0 == R1 ? (object)true : DBNull.Value }; } } public Hide EntireColumn { get { return new Hide { Hidden = false }; } }
   object Get(Func<object, object> f) { if (Count == 1) return f(S.Cells[R0, C0]); var o = new object[R1 - R0 + 1, C1 - C0 + 1]; for (int r = R0; r <= R1; r++) for (int c = C0; c <= C1; c++) o[r - R0, c - C0] = f(S.Cells[r, c]); return o; }
   static bool IsF(object v) { var t = v as string; return t != null && t.StartsWith("="); }
-  public object Formula { get { return Get(v => v == null ? "" : v is ErrorWrapper ? "#REF!" : v); } set { Office.Did("excel formula " + Key + " = " + value + " (" + value.GetType().Name + ")"); S.Cells[R0, C0] = value; } }
+  public object Formula { get { return Get(v => v == null ? "" : v is ErrorWrapper ? "#REF!" : v is DateTime ? ((DateTime)v).ToOADate().ToString() : Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture)); } set { Office.Did("excel formula " + Key + " = " + value + " (" + value.GetType().Name + ")"); double n; var t = value as string; S.Cells[R0, C0] = t == null ? value : t.StartsWith("'") ? t.Substring(1) : t == "" ? null : double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out n) ? (object)n : t; } }
   public object Value { get { return Get(v => IsF(v) ? 1000.0 : v); } }
   public Paint Interior { get { return new Paint(this); } } public Corner Cells { get { return new Corner(this); } }
   public Note Comment { get { Note n; return S.Notes.TryGetValue(Key, out n) ? n : null; } }

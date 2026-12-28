@@ -152,7 +152,8 @@ fn excel_change(a: &Value) -> Res<Value> {
     let (mut old, mut trouble) = (vec![], vec![]);
     for x in list(a, "cells") {
         let cell = find(x)?;
-        let before = cell.json("Formula")?;
+        let (formula, value) = (cell.json("Formula")?, cell.json("Value")?);
+        let before = match value.as_str() { Some(t) if formula == value && !t.is_empty() => json!(format!("'{t}")), _ => formula }; // text stays text when it is put back, also "400"
         match put_formula(&cell, &x["value"]) {
             Ok(()) => old.push(json!({ "sheet": s(x, "sheet"), "cell": s(x, "cell"), "value": before })),
             Err(e) => trouble.push(format!("{}: {e}", s(x, "cell"))),

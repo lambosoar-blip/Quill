@@ -38,12 +38,12 @@ try {
   const read = await use('read_excel', { range: 'A1:F12' }); assert.match(read, /D2: 1000 \{=B2\*C2\}/); assert.match(read, /E2: 2026-01-02/);
   assert.match(await use('change_excel', { title: 'x', cells: [{ sheet: 'Sales', cell: 'D6', value: '=WEBSERVICE("http://x")' }] }), /Not possible/);
   await use('change_excel', { title: 'Put the formula back', cells: [{ sheet: 'Sales', cell: 'D6', value: '=B6*C6' }, { sheet: 'Sales', cell: 'C4', value: '400' }] }); assert(!/excel formula/.test(log()), 'nothing before a yes');
-  await press('Do it', 'Done'); assert.match(log(), /formula Sales!R6C4 = =B6\*C6 \(String\)/); assert.match(log(), /formula Sales!R4C3 = 400 \(Double\)/); await press('Take it back', 'Taken back'); assert.match(log(), /formula Sales!R6C4 = 5000 \(Double\)/);
+  await press('Do it', 'Done'); assert.match(log(), /formula Sales!R6C4 = =B6\*C6 \(String\)/); assert.match(log(), /formula Sales!R4C3 = 400 \(Double\)/); await press('Take it back', 'Taken back'); assert.match(log(), /formula Sales!R6C4 = 5000 /); assert.match(log(), /formula Sales!R4C3 = '400 /);
   // Word
   assert.match(await use('read_word'), /Contract\.docx\nTEXT\nAgreement\nThe supplier/);
   assert.match(await use('change_word', { title: 'x', edits: [{ find: 'not there', replace: 'y' }] }), /not in the document/);
   await use('change_word', { title: 'Correct the day', edits: [{ find: 'deliver by friday, and', replace: 'deliver by Friday, and' }, { find: 'due in 30 days', replace: 'due in 30 working days' }] }); await press('Do it', 'tracked');
-  console.log(log().split('\n').filter(l => /^word/.test(l)).join('\n')); assert.match(log(), /word 'friday,' -> 'Friday,' track True/); assert.match(log(), /word (insert|'') ?.*working/);
+  console.log(log().split('\n').filter(l => /^word/.test(l)).join('\n')); assert.match(log(), /word 'friday,' -> 'Friday,' track True/); assert.match(log(), /word 'days' -> 'working days' track True/);
   await use('change_word', { title: 'A letter', where: 'new', text: '# Notice\nDear all,\n- one' }); await press('Do it', 'Document1'); assert.match(log(), /word style -2\n.*Dear all[\s\S]*word style -49/);
   // PowerPoint
   assert.match(await use('read_powerpoint'), /Slide 1\nResults\nSales up\nCosts dwon\nNotes: Smile/);
