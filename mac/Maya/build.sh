@@ -14,7 +14,7 @@ build x86_64 10.11 "${1:--DMAYA}"
 build arm64 11.0 "${1:--DMAYA}"
 lipo -create "$OUT/x86_64" "$OUT/arm64" -output "$APP/Contents/MacOS/Maya"; rm "$OUT/x86_64" "$OUT/arm64"
 cp app/Info.plist "$APP/Contents/"
-cp app/brain.js app/google-roots.pem app/Maya.icns "$APP/Contents/Resources/"
+cp app/brain.js app/roots.pem app/Maya.icns "$APP/Contents/Resources/"
 cp -R web "$APP/Contents/Resources/web"
 # 10.11 wants the older kind of checksum too
 codesign --force --sign - --digest-algorithm=sha1,sha256 "$APP"

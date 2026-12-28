@@ -370,16 +370,18 @@ static NSString *const kID = @"com.vibing.maya";
 - (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t willPerformHTTPRedirection:(NSHTTPURLResponse *)r newRequest:(NSURLRequest *)q completionHandler:(void (^)(NSURLRequest *))go {
     go([stay containsObject:t] ? nil : q);
 }
-// An old Mac may not know the authorities behind Google's newer certificates. If the usual check fails for a Google
-// address, it is made once more with Google's published roots added. Nothing else is relaxed.
+// An old Mac does not know today's certificate authorities. If the usual check fails, it is made once more with
+// Mozilla's list (roots.pem, the one Firefox uses) added. Nothing else is relaxed: a bad certificate is still refused.
 - (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didReceiveChallenge:(NSURLAuthenticationChallenge *)c completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))answer {
-    NSString *host = c.protectionSpace.host.lowercaseString;
     SecTrustRef trust = c.protectionSpace.serverTrust;
-    if (![c.protectionSpace.authenticationMethod isEqualToString:NSURLAuthenticationMethodServerTrust] || !trust ||
-        !([host hasSuffix:@".googleapis.com"] || [host hasSuffix:@".google.com"])) return answer(NSURLSessionAuthChallengePerformDefaultHandling, nil);
-    if (![self trusted:trust]) {
-        SecTrustSetAnchorCertificates(trust, (__bridge CFArrayRef)[self googleRoots]);
-        SecTrustSetAnchorCertificatesOnly(trust, false);
+    if (![c.protectionSpace.authenticationMethod isEqualToString:NSURLAuthenticationMethodServerTrust] || !trust) return answer(NSURLSessionAuthChallengePerformDefaultHandling, nil);
+    BOOL onlyOurs = NO;
+#ifdef MAYA_TEST
+    onlyOurs = NSProcessInfo.processInfo.environment[@"MAYA_OWN_ROOTS"] != nil;  // as if this Mac knew nobody
+#endif
+    if (onlyOurs || ![self trusted:trust]) {
+        SecTrustSetAnchorCertificates(trust, (__bridge CFArrayRef)[self roots]);
+        SecTrustSetAnchorCertificatesOnly(trust, onlyOurs);
         if (![self trusted:trust]) return answer(NSURLSessionAuthChallengeCancelAuthenticationChallenge, nil);
     }
     answer(NSURLSessionAuthChallengeUseCredential, [NSURLCredential credentialForTrust:trust]);
@@ -388,8 +390,10 @@ static NSString *const kID = @"com.vibing.maya";
     SecTrustResultType r = kSecTrustResultInvalid;
     return SecTrustEvaluate(t, &r) == errSecSuccess && (r == kSecTrustResultUnspecified || r == kSecTrustResultProceed);
 }
-- (NSArray *)googleRoots {
-    NSString *pem = [NSString stringWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"google-roots" withExtension:@"pem"] encoding:NSUTF8StringEncoding error:nil];
+- (NSArray *)roots {
+    static NSArray *known;
+    if (known) return known;
+    NSString *pem = [NSString stringWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"roots" withExtension:@"pem"] encoding:NSUTF8StringEncoding error:nil];
     NSMutableArray *out = [NSMutableArray array];
     for (NSString *part in [pem componentsSeparatedByString:@"-----BEGIN CERTIFICATE-----"]) {
         NSRange end = [part rangeOfString:@"-----END"];
@@ -398,7 +402,7 @@ static NSString *const kID = @"com.vibing.maya";
         SecCertificateRef cert = d ? SecCertificateCreateWithData(NULL, (__bridge CFDataRef)d) : NULL;
         if (cert) [out addObject:CFBridgingRelease(cert)];
     }
-    return out;
+    return known = out;
 }
 
 // ------------------------------------------------------------ voice

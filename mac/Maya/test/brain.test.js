@@ -83,6 +83,15 @@ const tests = {
     const tries = sent.slice(from).filter(isSearch).length; turn = 0; m.do('send', { text: 'Again?' });
     assert.equal(sent.slice(from).filter(isSearch).length, tries);
   },
+  'Tavily goes first when there is a key, and the free places stand in when it fails'() {
+    const m = ready(); let turn = 0, status = 200;
+    m.answers = q => /tavily/.test(q.url) ? { status, body: status === 200 ? { results: [{ title: 'Review', url: 'https://e.org/r', content: 'A long and careful review.' }] } : {} } :
+      /news\.google/.test(q.url) ? { raw: '<item><title>Headline - Paper</title><link>https://news.google.com/rss/a</link><source url="x">Paper</source></item>' } : isSearch(q) ? { status: 404 } : /generate/.test(q.url) ? (turn++ ? words('Yes [1].') : call('search_web', { question: 'new?', phrases: ['nala sinephro'] })) : {};
+    m.do('setTavily', { key: 't' }); assert(m.state().tavily.on); assert(!m.state().settings.tavily);
+    m.do('send', { text: 'News?' }); assert.equal(m.state().messages.at(-1).sources[0].url, 'https://e.org/r'); assert.equal(m.state().tavily.count, 2);
+    status = 432; turn = 0; m.do('send', { text: 'More?' }); assert.equal(m.state().messages.at(-1).sources[0].title, 'Paper');
+    status = 401; m.do('setTavily', { key: 'bad' }); assert(/did not accept/.test(m.state().tavily.state));
+  },
   'an answer that did not really search is not trusted'() {
     const m = ready(); let turn = 0;
     m.answers = q => isSearch(q) ? words('From memory.') : turn++ ? words('ok') : call('search_web', { question: 'x' });

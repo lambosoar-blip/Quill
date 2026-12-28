@@ -19,12 +19,14 @@ quit() { kill "$PID" 2>/dev/null; wait "$PID" 2>/dev/null; }
 text() { echo "document.getElementById('$1').innerText"; }
 
 echo "== The real Google, with a false key"
+export MAYA_OWN_ROOTS=1  # only the list that comes with the app
 "$APP/Contents/MacOS/Maya" & PID=$!
 expect "the window opens" "$(text setup)" "Hello"
 type_in key "not-a-real-key"; click '#key-go'
 expect "Google is reached and refuses the key" "$(text key-problem)" "did not accept"
 picture 1-setup; quit
 
+unset MAYA_OWN_ROOTS
 echo "== The pretend Google"
 node "$HERE/google.js" 8777 & SERVER=$!
 export MAYA_API=http://127.0.0.1:8777/ MAYA_MUSIC=http://127.0.0.1:8777/music

@@ -63,7 +63,7 @@ var DAY_SHAPES = [
 var JAZZ = 'New contemporary jazz albums that matter, released in the last few weeks or about to come out. Judge by what serious sources say: DownBeat, JazzTimes, All About Jazz, Bandcamp Daily, The Guardian, NPR Music, Pitchfork, and labels such as Blue Note, ECM, International Anthem, Pi Recordings, Edition, Impulse! and Nonesuch. Choose at most three, and say why each one matters.';
 
 var DEFAULTS = {
-  key: '', keyOk: false, ready: false, name: '', speak: false, voice: '', rate: 180, life: true, writesFirst: true,
+  key: '', keyOk: false, tavily: '', ready: false, name: '', speak: false, voice: '', rate: 180, life: true, writesFirst: true,
   mostOwn: 20, mode: 'thoughtful'
 };
 
@@ -338,6 +338,7 @@ function meterState() {
 // opt.words: short search phrases, when they are known already. opt.music: also read the album reviews.
 function search(question, opt, done) {
   function own() { ownSearch(question, opt, done); }
+  if (settings.tavily) return own();
   if (now() - (usage.google.noSearch || 0) < DAY) return own();
   googleSearch(question, function (error, found) {
     if (!error) return done(null, found);
@@ -353,9 +354,9 @@ function places(words, opt) {
   var out = [], jazz = /jazz/i.test(words.join(' ') + ' ' + (opt.about || ''));
   words.forEach(function (w) {
     var q = encodeURIComponent(w);
-    out.push({ url: 'https://www.bing.com/news/search?format=rss&q=' + q, read: readFeed, strict: w });
-    out.push({ url: 'https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=' + q, read: readFeed });
-    if (!opt.music) out.push({ url: 'https://en.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrlimit=3&prop=extracts&exintro=1&explaintext=1&exchars=1200&gsrsearch=' + q, read: readWikipedia, strict: w });
+    out.push({ url: 'https://www.bing.com/news/search?format=rss&q=' + q, common: true, read: readFeed, strict: w });
+    out.push({ url: 'https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q=' + q, common: true, read: readFeed });
+    if (!opt.music) out.push({ url: 'https://en.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrlimit=3&prop=extracts&exintro=1&explaintext=1&exchars=1200&gsrsearch=' + q, common: true, read: readWikipedia, strict: w });
   });
   if (opt.music) {
     if (jazz) out.unshift({ url: 'https://www.theguardian.com/music/jazz/rss', read: readFeed }, { url: 'https://itunes.apple.com/us/rss/topalbums/limit=100/genre=11/json', read: readChart });
@@ -429,6 +430,21 @@ function all(list, start, done) { // starts everything at once, and goes on when
   list.forEach(function (x, i) { start(x, function (value) { out[i] = value; if (--left === 0) done(out); }); });
 }
 function fetchText(url, done) { http('GET', url, { 'User-Agent': 'Mozilla/5.0 (Macintosh) Maya/1.1', 'Accept-Language': 'en,*;q=0.5' }, '', true, function (status, text) { done(status === 200 ? text : ''); }); }
+// Tavily, a search engine for assistants, with a key of the user's own. It gives the text of the pages as well.
+function tavily(key, words, music, done) { // done(status, finds)
+  http('POST', 'https://api.tavily.com/search', { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+    JSON.stringify(music ? { query: words, max_results: 6, search_depth: 'basic', time_range: 'month' } : { query: words, max_results: 6, search_depth: 'basic' }), true, function (status, text) {
+      var list = [];
+      try { list = JSON.parse(text).results || []; } catch (e) { list = []; }
+      if (status === 200) {
+        var month = ymd(now()).slice(0, 7), t = usage.tavily && usage.tavily.month === month ? usage.tavily : { month: month, count: 0 };
+        t.count++; usage.tavily = t; saveJSON('usage.json', usage);
+      } else host.log('tavily: ' + status + ' ' + clip(text, 200));
+      done(status, list.filter(function (r) { return r && webAddress(r.url); }).map(function (r) {
+        return { title: clip(letters(r.title), 200), url: r.url, about: clip(letters(r.content), 2500), at: Date.parse(r.published_date) || 0, whole: true };
+      }));
+    });
+}
 var WORDS = { type: 'OBJECT', properties: { searches: { type: 'ARRAY', items: { type: 'STRING' } }, weather_place: { type: 'STRING' } }, required: ['searches'] };
 
 function ownSearch(question, opt, done) {
@@ -452,13 +468,17 @@ function ownSearch(question, opt, done) {
   }
   function look(words, sky) {
     words = words.map(function (w) { return clip(trim(w), 120); }).filter(Boolean).slice(0, 3);
-    var where = places(words, opt);
+    if (!settings.tavily) return gather([]);
+    all(words.slice(0, 2), function (w, next) { tavily(settings.tavily, w, opt.music, function (status, finds) { next(finds); }); }, gather);
+
+    function gather(first) { // what Tavily found; when that is nothing, all the free places are asked
+    var got = first.some(function (f) { return f.length; }), where = places(words, opt).filter(function (p) { return !got || !p.common; });
     today().web = (today().web || 0) + words.length; saveJSON('usage.json', usage);
     all(where, function (p, next) { fetchText(p.url, next); }, function (texts) {
       var seen = {}, found = [], old = now() - (opt.music ? 60 : 3650) * DAY;
-      var lists = texts.map(function (t, i) {
+      var lists = first.concat(texts.map(function (t, i) {
         return where[i].read(t).filter(function (x) { return !(x.at && x.at < old) && (!where[i].strict || fits(x, where[i].strict)); });
-      });
+      }));
       for (var row = 0; row < 10 && found.length < 16; row++) lists.forEach(function (list) { // the best of each list first
         var x = list[row], key = x && plain(x.title.replace(/ - [^-]+$/, ''));
         if (!x || seen[key] || found.length >= 16) return;
@@ -479,6 +499,7 @@ function ownSearch(question, opt, done) {
         });
       });
     });
+    }
   }
 }
 
@@ -1049,7 +1070,7 @@ function checkKey(key, done) {
     done(status === 429 ? 'limit' : /location is not supported/i.test(text) ? 'place' : status >= 500 ? 'other' : 'key');
   });
 }
-var checking = false, keyProblem = '', taskProblem = '';
+var tavilyState = '', checking = false, keyProblem = '', taskProblem = '';
 var commands = {
   send: function (a) {
     var text = clip(trim(a.text), 12000);
@@ -1071,6 +1092,16 @@ var commands = {
       changed();
     });
   },
+  setTavily: function (a) {
+    var key = trim(a.key);
+    if (!key) { settings.tavily = ''; saveSettings(); tavilyState = ''; return; }
+    tavilyState = 'Checking\u2026';
+    tavily(key, 'jazz', false, function (status) {
+      if (status === 200) { settings.tavily = key; saveSettings(); tavilyState = ''; }
+      else tavilyState = status === 401 || status === 403 ? 'Tavily did not accept this key.' : status === 429 || status === 432 ? 'Tavily says this key has no searches left.' : 'Tavily could not be reached. The key was not saved.';
+      changed();
+    });
+  },
   begin: function (a) { // the end of the setup screens
     settings.name = clip(trim(a.name), 40);
     host.write('her personality.md', clip(trim(a.personality), 4000));
@@ -1080,7 +1111,7 @@ var commands = {
     saveTasks(); tick();
   },
   set: function (a) {
-    if (!(a.name in DEFAULTS) || a.name === 'key' || a.name === 'keyOk' || typeof a.value !== typeof DEFAULTS[a.name]) return;
+    if (!(a.name in DEFAULTS) || a.name === 'key' || a.name === 'tavily' || a.name === 'keyOk' || typeof a.value !== typeof DEFAULTS[a.name]) return;
     settings[a.name] = a.value; saveSettings();
     if (a.name === 'speak' && !a.value) host.hush();
   },
@@ -1121,6 +1152,7 @@ function state() {
     working: working, diary: diary().slice(-120), underWay: life.threads, nextLife: settings.life,
     tasks: tasks.map(function (t) { var c = {}; for (var k in t) c[k] = t[k]; c.when = scheduleWords(t); return c; }), taskProblem: taskProblem, taskSaved: taskSaved,
     notes: notes(), personality: personality(), world: host.read('her world.md') || '',
+    tavily: { on: !!settings.tavily, state: tavilyState, count: usage.tavily && usage.tavily.month === ymd(now()).slice(0, 7) ? usage.tavily.count : 0 },
     settings: { name: settings.name, speak: settings.speak, voice: settings.voice, rate: settings.rate, life: settings.life, writesFirst: settings.writesFirst, mostOwn: settings.mostOwn, mode: settings.mode },
     own: (rollUsage(), usage.own), meter: meterState(), login: !!host.atLogin(), voices: JSON.parse(host.voices() || '[]')
   });
@@ -1152,6 +1184,6 @@ return {
   unread: function () { return chat.messages.filter(function (m) { return m.unread; }).length; },
   spoke: function (id) { if (speaking === id) { speaking = ''; changed(); } },
   // only for the tests
-  inside: { nextTime: nextTime, forSpeech: forSpeech, live: live, search: search, ownSearch: ownSearch, readPage: readPage, googleDay: googleDay, googleReset: googleReset }
+  inside: { nextTime: nextTime, forSpeech: forSpeech, live: live, search: search, ownSearch: ownSearch, tavily: tavily, readPage: readPage, googleDay: googleDay, googleReset: googleReset }
 };
 })();
