@@ -8,5 +8,5 @@ const host = { read: n => files[n] ?? null, write: (n, t) => { files[n] = t; }, 
   } };
 const box = vm.createContext({ host }); vm.runInContext(fs.readFileSync(path.join(__dirname, '../app/brain.js'), 'utf8'), box);
 const B = box.Brain; B.start();
-const look = (words, music) => new Promise(done => B.inside.ownSearch('', { words, music }, (error, f) => { console.log('\n==', words.join(' | '), error || f.sources.length + ' sources, ' + f.text.length + ' letters'); if (f) console.log(f.text.split('\n\n').map(p => p.slice(0, 330)).join('\n\n')); done(!error); }));
-(async () => { const a = await look(['best new jazz albums December 2026', 'contemporary jazz album review'], true), b = await look(['weather Antananarivo today']); process.exit(a && b ? 0 : 1); })();
+const look = (words, music, place) => new Promise(done => B.inside.ownSearch('', { words, music, place }, (error, f) => { console.log('\n==', words.join(' | '), error || f.sources.length + ' sources, ' + f.text.length + ' letters'); if (f) console.log(f.text.split('\n\n').map(p => p.slice(0, 330)).join('\n\n')); done(!error); }));
+(async () => { const a = await look(['best new jazz albums December 2026', 'contemporary jazz album review'], true), b = await look(['weather'], false, 'Antananarivo, Madagascar'), c = await look(['first double bass maker history', 'origin of the double bass']); process.exit(a && b && c ? 0 : 1); })();

@@ -10,7 +10,7 @@ A companion with a life of her own, for OS X 10.11 and later, on Intel and Apple
 
 ## Good to know
 
-- Google Search inside Gemini is free only with the 2.5 models, and Google no longer gives those to new keys. Maya tries it once a day; when it is refused she searches by herself: Bing's public web and news feeds, a few review feeds for albums, and then the pages themselves, which Gemini reads. An answer without sources is not used. `test/live.js` tries this on the real web.
+- Google Search inside Gemini is free only with the 2.5 models, and Google no longer gives those to new keys. Maya tries it once a day; when it is refused she searches by herself: public feeds from Bing, Google News and Wikipedia, two review feeds for albums, Open-Meteo for the weather, and then the pages themselves, which Gemini reads. An answer without sources is not used. `test/live.js` tries this on the real web.
 - Albums are checked in Apple's catalogue. One that turns out to be older than 200 days is dropped and the message is written again.
 - Her diary is written when the time comes: every four hours by day, or when the Mac wakes or the window opens. She reads one real thing a day.
 - Google cannot be asked how much is left, so the meter counts here. Its day starts at midnight in California. Real daily limits are learned from refusals.

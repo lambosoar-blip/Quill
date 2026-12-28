@@ -70,7 +70,7 @@ const tests = {
   },
   'without Google Search she searches by herself, and remembers that for a day'() {
     const m = ready(); let turn = 0; const from = sent.length;
-    const feed = '<rss><channel><item><title>Nala &amp; Co: Endlessness</title><link>http://www.bing.com/news/apiclick.aspx?ref=x&amp;url=https%3a%2f%2fwww.example.com%2freview&amp;c=1</link><description>Short.</description><pubDate>Mon, 21 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>';
+    const feed = '<rss><channel><item><title>Nala Sinephro &amp; Co: Endlessness</title><link>http://www.bing.com/news/apiclick.aspx?ref=x&amp;url=https%3a%2f%2fwww.example.com%2freview&amp;c=1</link><description>Short.</description><pubDate>Mon, 21 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>';
     m.answers = q => isSearch(q) ? { status: /2\.5/.test(q.url) ? 404 : 429, body: { error: { message: 'no longer available to new users' } } } :
       /format=rss/.test(q.url) ? { raw: feed } : /example\.com/.test(q.url) ? { raw: '<html><script>bad()</script><nav>Menu</nav><article><p>' + 'The album came out on 11 December and the critics agree. '.repeat(6) + '</p></article>' } :
       turn++ ? words('It is out [1].') : call('search_web', { question: 'new?', phrases: ['nala sinephro review'] });
@@ -78,7 +78,7 @@ const tests = {
     let last = m.state().messages.at(-1);
     assert.equal(last.sources[0].url, 'https://www.example.com/review'); assert.equal(last.sources[0].title, 'example.com');
     const given = sent.at(-1).body.contents.at(-1).parts[0].functionResponse.response.result;
-    assert(/\[1\] Nala & Co: Endlessness \(example\.com, 2026-12-21\)\nThe album came out/.test(given), given); assert(!/bad\(|Menu/.test(given));
+    assert(/\[1\] Nala Sinephro & Co: Endlessness \(example\.com, 2026-12-21\)\nThe album came out/.test(given), given); assert(!/bad\(|Menu/.test(given));
     assert.equal(m.state().meter.googleSearch, false); assert.equal(m.state().meter.web, 1);
     const tries = sent.slice(from).filter(isSearch).length; turn = 0; m.do('send', { text: 'Again?' });
     assert.equal(sent.slice(from).filter(isSearch).length, tries);
