@@ -20,10 +20,11 @@ jobs:
           hdiutil create -size 2g -type SPARSE -layout NONE t/stick >/dev/null
           D=$(hdiutil attach -nomount t/stick.sparseimage | head -1 | awk '{print $1}')
           diskutil eraseDisk JHFS+ other GPT "$D" >/dev/null; diskutil unmountDisk "$D"
-          sudo newfs_msdos -F 32 -v MAYASTART "${D}s1" >/dev/null; sudo diskutil mount "${D}s1"; diskutil list "$D"
-          sudo mkdir -p /Volumes/MAYASTART/EFI/BOOT; echo old | sudo tee /Volumes/MAYASTART/EFI/BOOT/BOOTX64.EFI >/dev/null; sudo diskutil unmount "${D}s1"
+          sudo newfs_msdos -F 32 -v MAYASTART "${D}s1" >/dev/null; mkdir v; sudo mount -t msdos "${D}s1" v; diskutil list "$D"
+          sudo mkdir -p v/EFI/BOOT; echo old | sudo tee v/EFI/BOOT/BOOTX64.EFI >/dev/null; sudo umount v
           echo '--- for real'; /bin/bash t/update.sh | tee out.txt; grep -q 'update is on the stick' out.txt
-          D=$(hdiutil attach -nomount t/stick.sparseimage | head -1 | awk '{print $1}'); sudo diskutil mount "${D}s1"
-          sudo find /Volumes/MAYASTART -type f | sort
-          sudo cmp web/maya-update-9.cpio /Volumes/MAYASTART/maya/update.cpio; sudo cmp web/BOOTX64.EFI /Volumes/MAYASTART/EFI/BOOT/BOOTX64.EFI; sudo cmp web/start.cfg /Volumes/MAYASTART/maya/start.cfg
+          D=$(hdiutil attach -nomount t/stick.sparseimage | head -1 | awk '{print $1}'); sudo mount -t msdos "${D}s1" v
+          sudo find v -type f | sort
+          sudo cmp web/maya-update-9.cpio v/maya/update.cpio; sudo cmp web/BOOTX64.EFI v/EFI/BOOT/BOOTX64.EFI; sudo cmp web/start.cfg v/maya/start.cfg
+          sudo umount v
           echo '--- a damaged download'; echo x >> web/maya-update-9.cpio; if /bin/bash t/update.sh; then exit 1; fi

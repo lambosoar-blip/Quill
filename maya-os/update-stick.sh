@@ -27,17 +27,18 @@ get "maya-update-$V.cpio" update.cpio "$SUM"; get BOOTX64.EFI BOOTX64.EFI "$BOOT
 
 say "Now this Mac asks for your own Mac password, because the start-up part of a stick is protected. Nothing shows while you type."
 sudo -v || stop "Without the password I can't open the stick."
-sudo diskutil mount "$P" >/dev/null || stop "The stick could not be opened. Take it out, plug it in again and start this again."
-M=$(diskutil info "$P" | sed -n 's/^ *Mount Point: *//p')
-[ -n "$M" ] && [ -f "$M/EFI/BOOT/BOOTX64.EFI" ] || stop "This does not look like a Maya OS stick."
-bad() { sudo rm -f "$M/maya/new.cpio"; sudo diskutil unmount "$P" >/dev/null 2>&1; stop "$*"; }
+sudo diskutil unmount "$P" >/dev/null 2>&1   # if it is open already, it is opened again at a place of our own
+M="$T/stick"; mkdir "$M"; sudo mount -t msdos "/dev/$P" "$M" || stop "The stick could not be opened. Take it out, plug it in again and start this again."
+trap 'sudo umount "$M" 2>/dev/null; rmdir "$M" 2>/dev/null && rm -rf "$T"' EXIT
+sudo test -f "$M/EFI/BOOT/BOOTX64.EFI" || stop "This does not look like a Maya OS stick."
+bad() { sudo rm -f "$M/maya/new.cpio"; sync; stop "$*"; }
 echo "Copying it to the stick."
 sudo mkdir -p "$M/maya" && sudo cp "$T/update.cpio" "$M/maya/new.cpio" && sudo cp "$T/start.cfg" "$M/maya/start.cfg" && sync || bad "The update could not be copied."
 [ "$(sudo shasum -a 256 "$M/maya/new.cpio" | cut -c1-64)" = "$SUM" ] || bad "The copy on the stick is damaged. Please try again."
 # the first program: the new one is checked beside the old one before it takes its place
 sudo cp "$T/BOOTX64.EFI" "$M/EFI/BOOT/NEW.EFI" && sync && [ "$(sudo shasum -a 256 "$M/EFI/BOOT/NEW.EFI" | cut -c1-64)" = "$BOOT" ] || { sudo rm -f "$M/EFI/BOOT/NEW.EFI"; bad "The update could not be copied."; }
 sudo mv -f "$M/EFI/BOOT/NEW.EFI" "$M/EFI/BOOT/BOOTX64.EFI" && sudo mv -f "$M/maya/new.cpio" "$M/maya/update.cpio" || { say "The last step failed. Please start this again."; exit 1; }
-sync; sudo diskutil unmount "$P" >/dev/null; diskutil eject "${P%s*}" >/dev/null 2>&1
+sync; sudo umount "$M" && diskutil eject "${P%s*}" >/dev/null 2>&1
 say "The update is on the stick."
 echo "Start the iMac from the stick as always. The first time takes a few minutes longer; then type your start-up password as before."
 echo "From now on, the Update button in Maya OS does this without the Mac."

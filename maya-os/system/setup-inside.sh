@@ -3,7 +3,6 @@ set -e
 id maya >/dev/null 2>&1 || useradd -m -s /bin/bash -G audio,video,input,netdev,plugdev maya 2>/dev/null || useradd -m -s /bin/bash -G audio,video,input,plugdev maya
 passwd -l root >/dev/null; passwd -l maya >/dev/null
 rm -rf /home/maya; mkdir -m 700 /home/maya; chown maya:maya /home/maya
-echo 'maya ALL=(root) NOPASSWD: /usr/lib/maya/new-password' > /etc/sudoers.d/maya; chmod 440 /etc/sudoers.d/maya
 mkdir -p /var/lib/maya; rm -f /var/lib/maya/ready; echo 'us mac' > /var/lib/maya/keyboard; chown maya:maya /var/lib/maya/keyboard
 echo maya-os > /etc/hostname; printf '127.0.0.1 localhost maya-os\n::1 localhost\n' > /etc/hosts
 echo 'en_GB.UTF-8 UTF-8\nfr_FR.UTF-8 UTF-8' > /etc/locale.gen; locale-gen >/dev/null; echo LANG=en_GB.UTF-8 > /etc/default/locale
@@ -29,8 +28,7 @@ mkdir -p /etc/xdg/dunst; printf '[global]\n origin = top-right\n offset = 20x70\
 # her voice
 rm -rf /usr/lib/maya/voice-python; python3 -m venv --system-site-packages --without-pip /usr/lib/maya/voice-python
 for w in /tmp/wheels/*.whl; do python3 -m zipfile -e "$w" /usr/lib/maya/voice-python/lib/python3.12/site-packages; done
-chmod 755 /usr/lib/maya/gate.py /usr/lib/maya/maya.py /usr/lib/maya/new-password /usr/lib/maya/speak /usr/lib/maya/session /usr/lib/maya/web-browser
-chown -R root:root /usr/lib/maya; chmod -R go-w /usr/lib/maya
+python3 /tmp/payload/apply.py; rm -rf /usr/lib/maya.other /var/lib/maya/trial
 systemctl set-default graphical.target >/dev/null; systemctl enable maya-session.service NetworkManager.service systemd-timesyncd.service >/dev/null 2>&1
 systemctl mask getty@tty1.service NetworkManager-wait-online.service systemd-networkd.service systemd-networkd.socket 2>/dev/null >/dev/null || true
 systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service >/dev/null 2>&1

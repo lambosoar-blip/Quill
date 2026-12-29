@@ -16,7 +16,9 @@ cp "$SRC"/system/maya-*.service "$T/etc/systemd/system/"; cp "$SRC/system/maya.r
 echo 'maya ALL=(root) NOPASSWD: /usr/lib/maya/new-password "", /usr/lib/maya/update ""' > "$T/etc/sudoers.d/maya"
 mkdir -p "$T/usr/share/themes/Maya/openbox-3" "$T/etc/gtk-3.0"; cp "$SRC/system/themerc" "$T/usr/share/themes/Maya/openbox-3/"; printf '[Settings]\ngtk-theme-name = Adwaita\ngtk-icon-theme-name = Adwaita\ngtk-application-prefer-dark-theme = 1\n' > "$T/etc/gtk-3.0/settings.ini"
 install -m 755 "$SRC/system/maya-guard" "$T/usr/lib/maya-guard"
-# spelling, English and French; and Pulse, from its own package (debs/ is filled by hand: see README)
+# spelling, English and French; and Pulse, from its own package
+mkdir -p "$W/debs"; ls "$W"/debs/hunspell-* >/dev/null 2>&1 || (cd "$W/debs" && apt-get download -qq hunspell-en-gb hunspell-fr-classical)
+ls "$W"/debs/Pulse*.deb >/dev/null || { echo "Put Pulse-Linux.deb in $W/debs (it is in the project's files, pulse-linux/)"; exit 1; }
 for d in "$W"/debs/*.deb; do rm -rf "$W/x"; dpkg-deb -x "$d" "$W/x"; n=$(dpkg-deb -f "$d" Package)
   case $n in pulse-monitor) cp -r "$W/x/usr/." "$T/usr/";;
     *) for l in en_GB fr_FR; do [ ! -e "$W/x/usr/share/hunspell/$l.dic" ] || cp -L "$W/x/usr/share/hunspell/$l".{aff,dic} "$T/usr/share/hunspell/"; done; cp "$W/x/usr/share/doc/$n/copyright" "$T/usr/share/doc/maya-os/$n.copyright";; esac; done

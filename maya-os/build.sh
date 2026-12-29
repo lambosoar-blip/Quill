@@ -37,18 +37,8 @@ fit() {
   into $R
   install -D wl/wl.ko.zst $R/lib/modules/$K/updates/wl.ko.zst; install -D wl/copyright $R/usr/share/doc/broadcom-sta/copyright
   cp wl/broadcom-sta-dkms.conf $R/etc/modprobe.d/broadcom.conf
-  rm -rf $M; mkdir -p $M/voices
-  python3 $SRC/shell/patch.py $REPO $M/web
-  cp $SRC/shell/{maya,gate,disk,keyboards,voice}.py $SRC/shell/{new-password,web-browser,speak,session,openbox.xml} $M/
-  cp voices/* $SRC/system/voices.json $M/voices/
-  python3 -c "
-from PIL import Image, ImageDraw
-i = Image.open('$REPO/mac/Maya/web/face/portrait.jpg').convert('RGB'); s = 640; x, y = int(i.width * .47 - s / 2), 30
-i = i.crop((x, y, x + s, y + s)).resize((200, 200), Image.LANCZOS); m = Image.new('L', (800, 800)); ImageDraw.Draw(m).ellipse((4, 4, 796, 796), fill=255)
-i.putalpha(m.resize((200, 200), Image.LANCZOS)); i.save('$M/face.png')"
-  cp $SRC/system/maya-*.service $R/etc/systemd/system/; cp $SRC/system/maya.rules $R/etc/polkit-1/rules.d/50-maya.rules
-  mkdir -p $R/etc/firefox/policies; cp $SRC/system/firefox-policies.json $R/etc/firefox/policies/policies.json
-  cp -r wheels $R/tmp/; cp $SRC/system/setup-inside.sh $R/tmp/
+  $SRC/payload.sh $W; rm -rf $M $M.other; mkdir -p $M/voices; cp voices/* $SRC/system/voices.json $M/voices/
+  cp -r payload wheels $R/tmp/; cp $SRC/system/setup-inside.sh $R/tmp/
   in_root $R "sh /tmp/setup-inside.sh; rm -rf /tmp/*"
   outof $R
 }
