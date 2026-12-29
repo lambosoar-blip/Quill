@@ -3,8 +3,8 @@
 import { peek } from './src/store.js';
 import { unlock } from './src/locks.js';
 
-const VERSION = 'mahai-v6';
-const FILES = ['./', 'src/app.js', 'src/mind.js', 'src/google.js', 'src/search.js', 'src/sync.js', 'src/locks.js', 'src/store.js', 'src/words.js', 'src/files.js', 'src/office.js', 'src/audit.js', 'src/ooxml.js', 'src/schedule.js', 'src/rich.js', 'src/push.js', 'src/backup.js', 'src/move.js', 'src/look.css',
+const VERSION = 'mahai-v7';
+const FILES = ['./', 'src/app.js', 'src/mind.js', 'src/google.js', 'src/search.js', 'src/sync.js', 'src/locks.js', 'src/store.js', 'src/words.js', 'src/files.js', 'src/office.js', 'src/plugins.js', 'src/plugview.js', 'src/audit.js', 'src/ooxml.js', 'src/schedule.js', 'src/rich.js', 'src/push.js', 'src/backup.js', 'src/move.js', 'src/look.css',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
 self.addEventListener('install', event => event.waitUntil(

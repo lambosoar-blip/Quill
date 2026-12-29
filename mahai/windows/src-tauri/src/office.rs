@@ -57,10 +57,12 @@ fn document(app: &str, called: &str, kind: &str, front: &str, name: &str) -> Res
     Ok((app, d))
 }
 // Copies of what was there before go to Documents, MahAi copies.
-fn copy_name(doc: &Obj, other: &str, a: &Value) -> Res<PathBuf> {
+pub fn documents() -> Res<PathBuf> {
     let home = std::env::var("USERPROFILE").map_err(|_| "Your Documents folder was not found.")?;
-    let documents = ["OneDrive/Documents", "Documents"].iter().map(|d| Path::new(&home).join(d)).find(|d| d.is_dir()).unwrap_or_else(|| Path::new(&home).join("Documents"));
-    let folder = documents.join("MahAi copies");
+    Ok(["OneDrive/Documents", "Documents"].iter().map(|d| Path::new(&home).join(d)).find(|d| d.is_dir()).unwrap_or_else(|| Path::new(&home).join("Documents")))
+}
+fn copy_name(doc: &Obj, other: &str, a: &Value) -> Res<PathBuf> {
+    let folder = documents()?.join("MahAi copies");
     fs::create_dir_all(&folder).map_err(|e| format!("No copy could be made, so nothing was changed: {e}"))?;
     let name = doc.text("Name")?;
     let (stem, end) = match name.rsplit_once('.') { Some((a, b)) if b.len() <= 5 => (a.to_string(), b.to_string()), _ => (name, other.to_string()) };

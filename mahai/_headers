@@ -4,5 +4,7 @@
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
+/plugins/*
+  Access-Control-Allow-Origin: *
 /manifest.webmanifest
   Access-Control-Allow-Origin: *

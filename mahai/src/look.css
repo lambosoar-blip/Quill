@@ -119,3 +119,5 @@ dialog { border: 0; padding: 0; color: inherit; background: var(--page); width: 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 #backup-form .button, #restore-form .button, #first-restore .button { margin: 12px 0 4px; } .setup a.main { text-align: center; }
 #sync-new:not(:empty) { margin-bottom: 10px; }
+.plug { border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 12px 16px 4px; margin: 0 0 12px; } .plug h3 { margin: 2px 0 6px; font-size: 16.5px; } .plug .row { margin: 10px 0; } .plug .small { margin: 4px 0; } .plugform { margin-top: 10px; }
+.page > select { display: block; } #plugins { margin-top: 14px; }

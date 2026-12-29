@@ -2,6 +2,7 @@
 import { chromium } from 'playwright';
 import { spawn, execFileSync } from 'node:child_process';
 import { readFileSync, mkdirSync } from 'node:fs';
+import { createServer } from 'node:http';
 import assert from 'node:assert';
 const EXE = process.env.MAHAI_EXE, LOG = process.env.OFFICE_LOG, sleep = ms => new Promise(r => setTimeout(r, ms)), log = () => readFileSync(LOG, 'utf8');
 mkdirSync('pictures', { recursive: true });
@@ -58,6 +59,26 @@ try {
   assert.equal(JSON.parse(await use('read_calendar', { from: '2026-12-29', to: '2026-12-29' }))[0].start, '2026-12-29 10:00'); console.log(log().split('\n').find(l => /restrict/.test(l)));
   await use('add_appointment', { subject: 'Dentist', start: '2027-01-05 14:30', end: '2027-01-05 15:00', where: 'Ivandry' }); assert(!/calendar Dentist/.test(log())); await press('Do it', 'Done'); assert.match(log(), /calendar Dentist 2027-01-05T14:30:00 2027-01-05T15:00:00 Ivandry/); assert(!/SENT/.test(log()));
   await p.screenshot({ path: 'pictures/3-outlook.png' });
+  // The Odoo plugin: added from her own address, a real request to a small stand-in server, and a file in Documents
+  const say = (r, x, s = 200) => { r.writeHead(s, { 'content-type': 'application/json' }); r.end(JSON.stringify(x)); }, heads = [];
+  const odoo = createServer((q, r) => { let b = ''; q.on('data', d => { b += d; }); q.on('end', () => {
+    b = JSON.parse(b); heads.push([q.method, q.url, q.headers.authorization || '']);
+    if (q.url === '/jsonrpc') return say(r, { result: b.params.method === 'version' ? { server_version: '19.0' } : ['firm'] });
+    if (q.headers.authorization !== 'bearer good') return say(r, { name: 'Unauthorized', message: 'Invalid apikey' }, 401);
+    const method = q.url.split('/').pop();
+    if (method === 'context_get') return say(r, { lang: 'en_US', tz: 'UTC', uid: 2 });
+    if (method === 'fields_get') return say(r, { name: { string: 'Name', type: 'char' }, id: { string: 'ID', type: 'integer' } });
+    if (method === 'default_get') return say(r, {});
+    return say(r, method === 'search_count' ? 1 : [{ id: 2, name: 'Vanille \u00e9pic\u00e9e', company_id: [1, 'Firm'] }]);
+  }); }).listen(8099, '127.0.0.1');
+  await p.route('https://quill.lambosoar.workers.dev/**', route => route.fulfill({ headers: { 'access-control-allow-origin': '*' }, body: readFileSync(new URL(`../../plugins/${route.request().url().split('/').pop()}`, import.meta.url)) }));
+  await p.click('#nav [data-view=settings]'); const plug = p.locator('.plug'); await until('the offer', async () => { const again = p.getByRole('button', { name: 'Look again' }); if (await again.isVisible()) await again.click(); return plug.getByRole('button', { name: 'Add' }).isVisible(); });
+  await plug.getByRole('button', { name: 'Add' }).click(); await p.waitForSelector('#plug-odoo-key'); await p.fill('#plug-odoo-address', 'http://127.0.0.1:8099/odoo'); await p.fill('#plug-odoo-key', 'bad'); await plug.locator('.main').click(); await until('the wrong key', async () => /did not accept the key/.test(await plug.textContent()));
+  await p.fill('#plug-odoo-key', 'good'); await plug.locator('.main').click(); await until('connected', async () => /Connected to Odoo 19, as Vanille/.test(await plug.textContent())); await plug.scrollIntoViewIfNeeded(); await p.screenshot({ path: 'pictures/5-odoo.png' });
+  for (const [url, why] of [['http://example.com/', /has to start with https/], ['http://10.0.0.1.example.com/', /has to start with https/]]) assert.match(await p.evaluate(url => window.__TAURI_INTERNALS__.invoke('web_post', { url, headers: {}, body: '{}' }).then(() => 'went out', String), url), why);
+  await p.click('#nav [data-view=talk]'); assert.match(await use('odoo_search', { records: 'product.category', fields: ['name'] }), /2 \| Vanille \u00e9pic\u00e9e/);
+  await use('odoo_import_file', { records: 'product.category', title: 'New categories', rows: [{ values: [{ field: 'name', value: '\u00c9pices' }] }] }); await press('Save the file', 'Saved in Documents, MahAi files: New categories .*new records\\.csv');
+  assert.equal(execFileSync('powershell', ['-Command', "[Convert]::ToBase64String([IO.File]::ReadAllBytes((Get-ChildItem (Join-Path $env:USERPROFILE 'Documents\\MahAi files') -Filter *.csv | Select-Object -First 1).FullName))"]).toString().trim(), Buffer.from('\ufeffname\r\n\u00c9pices\r\n').toString('base64')); odoo.close();
   // Windows itself (this machine's user is an administrator, for whom the start entry goes under HKLM): a notification, starting with Windows, and staying when the window closes
   assert.equal(await p.evaluate(() => window.__TAURI_INTERNALS__.invoke('notify', { title: 'Airport', body: 'Leave now' }).then(() => 'shown', e => String(e))), 'shown');
   await p.click('#nav [data-view=settings]'); await p.evaluate(() => document.querySelector('#s-start').click()); await until('the start entry', async () => /mahai\.exe.*--quiet/i.test(execFileSync('powershell', ['-Command', `'HKCU:', 'HKLM:' | ForEach-Object { (Get-ItemProperty "$_\\Software\\Microsoft\\Windows\\CurrentVersion\\Run").PSObject.Properties.Value }`]).toString())); await p.evaluate(() => document.querySelector('#s-start').click());

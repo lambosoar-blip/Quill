@@ -2,6 +2,8 @@
 import { createMind, KEPT, PERSONALITY } from './mind.js';
 import { openStore } from './store.js';
 import { createOffice } from './office.js';
+import { createPlugins } from './plugins.js';
+import { createPlugView } from './plugview.js';
 import { createPush } from './push.js';
 import { ACCEPT } from './files.js';
 import { rich } from './rich.js';
@@ -65,6 +67,7 @@ const drawn = {};
 const once = (name, value, act) => { const mark = JSON.stringify(value); if (drawn[name] !== mark) { drawn[name] = mark; act(); } };
 
 const store = await openStore(KEPT, error => { console.error(error); $('notice').hidden = false; $('notice').textContent = 'This device could not save the last change. It may be full.'; });
+if (pc) device.plugins = createPlugins({ invoke: pc.invoke, store, changed: () => draw() });
 const mind = createMind({ store, device, changed: draw, shared: () => push.post(), address: new URLSearchParams(location.search).get('service') && ['localhost', '127.0.0.1'].includes(location.hostname) ? new URLSearchParams(location.search).get('service') : '' });
 const push = createPush({ store, mind }), moving = move({ $, el, button, sure, mind, push, copy, draw });
 
@@ -83,7 +86,7 @@ function planCard(m, p) {
   if (words) box.append(el('p', p.state === 'failed' ? 'problem' : '', words));
   const say = answer => () => mind.do.plan(m.id, p.id, answer);
   if (p.busy) box.append(el('p', 'small', 'One moment\u2026'));
-  else if (!p.state || p.state === 'failed') box.append(el('p', 'row', button(p.state ? 'Try again' : 'Do it', 'button tiny main', say('yes')), button('No', 'button tiny', say('no'))));
+  else if (!p.state || p.state === 'failed') box.append(el('p', 'row', button(p.state ? 'Try again' : p.yes || 'Do it', 'button tiny main', say('yes')), button('No', 'button tiny', say('no'))));
   else if (p.undo) box.append(el('p', 'row', button('Take it back', 'button tiny', say('undo'))));
   return box;
 }
@@ -190,7 +193,7 @@ function paintSettings() {
   fill('s-name', s.name); fill('s-manner', s.personality || PERSONALITY); fill('s-mode', s.mode); $('s-aloud').checked = s.aloud;
   $('push-text').textContent = { on: `Reminders reach this ${NAME}, also when MahAi is closed.`, pc: 'On this PC reminders come as Windows notifications while MahAi is running. Closing the window leaves her by the clock; only Quit there stops her.', off: `Reminders can reach this ${NAME} when MahAi is closed. Their words stay locked on the way; the service only sees the times. This makes a sync code as well, if you have none.`, install: 'First put MahAi on your Home Screen: in Safari tap Share, then Add to Home Screen, and open her from there. An iPhone allows this only for apps on the Home Screen.', denied: 'Notifications are switched off for MahAi. You can allow them in the Settings app of this device, under Notifications.', none: 'This browser can\u2019t show reminders while MahAi is closed.' }[p];
   $('push-go').hidden = !['on', 'off'].includes(p); if (!$('push-go').disabled) $('push-go').textContent = p === 'on' ? 'Switch off here' : 'Switch on';
-  $('pc-only').hidden = !pc; $('s-office').checked = s.office;
+  $('pc-only').hidden = !pc; plugView?.(); $('s-office').checked = s.office;
   $('s-search-text').textContent = s.serviceKey ? `She searches with your ${s.service} key.` : `She asks Google where your Gemini key allows it, and otherwise Parallel and Exa, which need no account for light use.${S.memo.answered ? ` Last answer: ${S.memo.answered}.` : ''}`;
   $('s-search-off').hidden = !s.serviceKey;
   $('sync-off').hidden = y.on; $('sync-on').hidden = !y.on; $('sync-show').textContent = y.code; $('sync-problem').textContent = y.problem;
@@ -292,6 +295,7 @@ submit('manner-form', () => {
 });
 $('s-original').onclick = () => { $('s-manner').value = PERSONALITY; $('s-manner').dataset.changed = 1; $('s-saved').textContent = 'Not saved yet'; };
 $('s-aloud').onchange = e => mind.do.set('aloud', e.target.checked);
+const plugView = pc && createPlugView({ box: $('plugins'), plugins: device.plugins, el, button, sure });
 $('s-office').onchange = e => mind.do.set('office', e.target.checked);
 $('s-start').onchange = async e => { e.target.checked = await pc.invoke('autostart', { on: e.target.checked }).catch(() => !e.target.checked); };
 $('s-mode').onchange = e => mind.do.set('mode', e.target.value);
