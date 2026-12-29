@@ -8,7 +8,7 @@ from gi.repository import Gdk, GLib, Gtk, WebKit2
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bluetooth, hands, keyboards, screen, updates
+import bluetooth, ear, hands, keyboards, screen, updates
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path(os.environ.get('MAYA_FILES') or pathlib.Path.home()).resolve()
@@ -161,11 +161,12 @@ def join(name, word):
 
 class Maya:
     def __init__(self):
-        hands.m = bluetooth.m = sys.modules[__name__]; bluetooth.tell = self.later
+        hands.m = bluetooth.m = ear.m = sys.modules[__name__]; bluetooth.tell = ear.tell = self.later
         self.http = threading.BoundedSemaphore(8)
-        self.voice = None; self.speaking = ''; self.loaded = False; self.active = True; self.net = None; self.crashes = 0
+        self.voice = self.warm = None; self.speaking = ''; self.loaded = False; self.active = True; self.net = None; self.crashes = 0
         HERS.mkdir(parents=True, exist_ok=True, mode=0o700)
         for n in ('Documents', 'Downloads', 'Pictures', 'Music'): (HOME / n).mkdir(exist_ok=True)
+        self.background(ear.unmute)   # in case the computer was switched off while she listened
         self.window = w = Gtk.Window(title='Maya')
         w.set_wmclass('maya', 'Maya'); w.set_decorated(False); w.set_default_size(1280, 800)
         w.override_background_color(Gtk.StateFlags.NORMAL, Gdk.RGBA(20/255, 25/255, 27/255, 1))
@@ -317,7 +318,7 @@ class Maya:
         keep(p, old + GLib.DateTime.new_now_local().format('%F %T') + '  ' + str(line) + '\n')
     def do_http(self, ident, method, url, headers, body, follow):
         def go():
-            with self.http: out = fetch(method, url, json.loads(headers), body, follow)
+            with self.http: out = fetch(method, url, json.loads(headers), ear.put_in(body) if ':generateContent' in url else body, follow)
             self.later('OS.done', ident, *out)
         self.background(go)
     def do_notify(self, title, text): subprocess.Popen(['notify-send', '-a', 'Maya', '--', title, html.escape(text)], **QUIET)
@@ -341,7 +342,7 @@ class Maya:
             self.later('OS.got', 'quill', [ident, r])
         self.background(go)
     HANDS = {'files': hands.find, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'windows': hands.windows, 'elsewhere': hands.elsewhere, 'stations': hands.stations,
-             'screen': screen.change, 'screenNow': screen.now, 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.off, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect}
+             'screen': screen.change, 'screenNow': screen.now, 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.off, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose}
     def do_hand(self, ident, name, args):   # slow things for hands.js; the answer comes back as OS.got('hand', …)
         def go():
             try: r = self.HANDS[name](**args)
@@ -349,6 +350,8 @@ class Maya:
             self.later('OS.got', 'hand', [ident, r])
         self.background(go)
     def do_btAnswer(self, yes): bluetooth.answer(yes)
+    def do_listen(self): self.background(ear.start)
+    def do_deaf(self): ear.stop()
     def do_front(self): self.background(hands.windows, 'show_maya')
     def do_news(self): self.background(lambda: self.later('OS.got', 'news', updates.news()))
     def do_update(self):
@@ -360,7 +363,7 @@ class Maya:
     def do_renew(self):   # the session starts again by itself, see maya-session.service
         others = [l for l in run('wmctrl', '-lx', wait=5).stdout.splitlines() if ' maya.Maya ' not in l]
         if others: return self.call('OS.got', 'renew', 'Close the browser and other windows first, then press it again.')
-        self.do_hush(); run('sync'); Gtk.main_quit()
+        self.do_hush(); ear.stop(); ear.unmute(); run('sync'); Gtk.main_quit()
     def do_net(self): self.watch(True)
     def do_scan(self): self.background(lambda: self.later('OS.got', 'nets', nets()))
     def do_join(self, name, word):
@@ -375,18 +378,30 @@ class Maya:
             self.later('OS.got', 'password', '' if r.returncode == 0 else 'That is not the password you use now.' if r.returncode == 2 else 'It could not be changed. The old one still works.')
         self.background(go)
     def do_off(self, how):
-        self.do_hush(); run('sync'); subprocess.Popen(['systemctl', 'reboot' if how == 'reboot' else 'poweroff'], **QUIET)
+        self.do_hush(); ear.stop(); ear.unmute(); run('sync'); subprocess.Popen(['systemctl', 'reboot' if how == 'reboot' else 'poweroff'], **QUIET)
 
     # ---- her voice: voice.py speaks and ends; stopping it is stopping the program
     def do_speak(self, ident, text, chosen, rate):
         self.do_hush(); self.speaking = ident
-        p = subprocess.Popen([str(HERE / 'speak'), chosen or '', str(rate), '1' if ident == 'sample' else ''], stdin=subprocess.PIPE, start_new_session=True)
+        w, self.warm = self.warm, None
+        if w and w[1] == (chosen, rate) and ident != 'sample' and w[0].poll() is None: p = w[0]
+        else: p = self.voice_for(chosen, rate, '1' if ident == 'sample' else ''); self.cool(w)
         self.voice = p
         def go():
             try: p.communicate(text.encode())
             except OSError: pass
             GLib.idle_add(lambda: self.spoke(p) and False)
         self.background(go)
+    def voice_for(self, chosen, rate, only='', early=''):
+        return subprocess.Popen([str(HERE / 'speak'), chosen or '', str(rate), only, early], stdin=subprocess.PIPE, start_new_session=True)
+    def do_warm(self, chosen, rate):   # in a voice chat her voice is made ready while the user talks; it takes seconds on an old computer
+        if self.warm and self.warm[1] == (chosen, rate) and self.warm[0].poll() is None: return
+        self.cool(self.warm); self.warm = (self.voice_for(chosen, rate, early='1'), (chosen, rate))
+    def do_cool(self): self.cool(self.warm); self.warm = None
+    def cool(self, w):
+        if w and w[0].poll() is None:
+            try: os.killpg(w[0].pid, signal.SIGTERM)
+            except ProcessLookupError: pass
     def spoke(self, p):
         if p is self.voice: was, self.voice, self.speaking = self.speaking, None, ''; self.call('Brain.spoke', was)
     def do_hush(self):

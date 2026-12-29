@@ -17,6 +17,7 @@ var ICONS = {
   notes: '<path d="M3.5 3.500h13v8.500l-4.5 4.500h-8.500zM12 16.500V12h4.500M6.5 7h7M6.5 10h4"/>', calendar: '<rect x="3" y="4.5" width="14" height="12.5" rx="2"/><path d="M3 8.500h14M7 2.500v3.500M13 2.500v3.5"/>', pulse: '<path d="M2 10.500h3.500l2-5.5 4 10.5 2.5-5h4"/>', update: '<path d="M10 3v9M6.3 8.500L10 12.200l3.7-3.700M3.5 16.500h13"/>',
   spotify: '<circle cx="10" cy="10" r="7.5"/><path d="M6 7.800c2.900-.8 5.900-.5 8.300.9M6.500 10.500c2.400-.6 4.700-.4 6.800.8M7 13c1.900-.4 3.700-.3 5.200.6"/>',
   radio: '<rect x="2.500" y="7" width="15" height="10" rx="2"/><circle cx="7" cy="12" r="2.400"/><path d="M12.500 10.500h2.500M12.500 13.500h2.500M5 7l9.500-4"/>', bt: '<path d="M5.500 6l9 8-4.500 3.500v-15L14.500 6l-9 8"/>', lamp: '<circle cx="10" cy="10" r="3.300"/><path d="M10 2.500v1.500M10 16v1.500M2.500 10H4M16 10h1.500M4.700 4.700l1 1M14.300 14.300l1 1M15.300 4.700l-1 1M5.700 14.300l-1 1"/>',
+  looks: '<path d="M10 2.500a7.500 7.500 0 1 0 0 15c1.600 0 1.900-1 1.400-2-.6-1.300.2-2.500 1.700-2.500h1.900c1.500 0 2.500-1.200 2.500-3C17.500 5.800 14.200 2.500 10 2.500z"/><path d="M6.300 9v.1M8.500 6v.1M12 6v.1M14.300 8.700v.1"/>',
   back: '<path d="M15 4.500v11L7 10zM5 4.500v11"/>', next: '<path d="M5 4.500v11L13 10zM15 4.500v11"/>', go: '<path d="M6 4v12l10-6z"/>', hold: '<path d="M6.5 4.500v11M13.5 4.500v11"/>'
 };
 function icon(name, size) { var s = el('span'); s.style.display = 'flex'; s.innerHTML = '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 20 20">' + ICONS[name] + '</svg>'; return s; }
@@ -76,7 +77,7 @@ OS.on('state', function (s) { if (s.settings.name !== name) { name = s.settings.
 var corner = el('div'), net = null, open = '';
 corner.id = 'corner';
 var time = el('span'); time.id = 'clock'; corner.appendChild(time);
-[['net', 'none', 'Internet'], ['bt', 'bt', 'Bluetooth'], ['sound', 'sound', 'Sound and screen'], ['keys', 'keys', 'Keyboard and password'], ['off', 'off', 'Switch off']].forEach(function (x) {
+[['net', 'none', 'Internet'], ['bt', 'bt', 'Bluetooth'], ['sound', 'sound', 'Sound and screen'], ['looks', 'looks', 'Look of the chat'], ['keys', 'keys', 'Keyboard and password'], ['off', 'off', 'Switch off']].forEach(function (x) {
   var b = button('', '', function () { pop(x[0]); }); b.id = 'c-' + x[0]; b.title = x[2]; b.setAttribute('aria-label', x[2]); b.appendChild(icon(x[1])); corner.appendChild(b);
 });
 document.body.appendChild(corner);
@@ -108,7 +109,7 @@ var PANELS = {
       if (!n) return; b.value = n.level; under.textContent = '';
       if (n.lamp) under.appendChild(button(n.way === 'light' ? 'The screen doesn\u2019t get darker' : 'Use the lamp of the screen again', 'link', function () { OS.hand('screen', { level: +b.value, way: n.way === 'light' ? 'picture' : 'light' }, look); }));
     }); }
-    b.oninput = function () { clearTimeout(late); late = setTimeout(function () { OS.hand('screen', { level: +b.value }); }, 120); }; look();
+    b.oninput = function () { clearTimeout(late); late = setTimeout(function () { OS.hand('screen', { level: +b.value }); }, 120); }; look(); OS.microphones(p);
   },
   bt: function (p) {
     p.appendChild(el('h3', '', 'Bluetooth')); var words = el('p', 'small'), list = el('div'); p.appendChild(words); p.appendChild(list);
@@ -125,6 +126,7 @@ var PANELS = {
     function look() { busy('Looking for devices\u2026'); OS.hand('btLook', {}, function () { show(); }); }
     show();
   },
+  looks: function (p) { OS.looks.panel(p); },
   keys: function (p) {
     p.appendChild(el('h3', '', 'Keyboard'));
     var k = OS.ask('keyboards'), s = el('select');

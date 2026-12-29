@@ -24,6 +24,8 @@ var TOOLS = [
   tool('change_files', 'Move, rename, make a folder, put in the bin, put back from the bin, or empty the bin. Only what the user asked for.', { do: one(['move', 'rename', 'new_folder', 'put_in_bin', 'put_back', 'empty_bin']), paths: { type: 'ARRAY', items: S, description: 'Exact paths from find_files.' }, to: say('For move and new_folder: the path of the folder. It is made when it does not exist.'), name: say('For rename: the new name.') }, ['do']),
   tool('write_in_quill', 'Write for the user in Quill: start a new text, add at the end, change a passage, save, or make a PDF. Read it first with read_draft when you change a passage.', { do: one(['new', 'add', 'change', 'save', 'pdf']), title: say('For new and save: the name of the text.'), text: say('The words, in Markdown: # headings, **bold**, *italic*, - lists, an empty line between paragraphs.'), find: say('For change: the passage as it is now, copied exactly.'), folder: say('For save: the folder, Documents if not named.'), kind: one(['docx', 'odt', 'rtf', 'txt', 'md'], 'For save. docx unless the user says otherwise.') }, ['do']),
   tool('sticky_notes', 'The sticky notes on the screen: list, add, change or remove. They are the user\u2019s; your own notebook is something else.', { do: one(['list', 'add', 'change', 'remove']), note: say('For change and remove: words from the note.'), text: say('For add and change: the whole new text.') }, ['do']),
+  tool('chat_look', 'Give the chat another look (skin). The looks: water (deep water, the first one), club (night club, plum and brass), letter (ink on cream paper), phone (white with blue bubbles), garden (pale green), clipper (blue DOS screen), phosphor (green terminal).', { look: one(['water', 'club', 'letter', 'phone', 'garden', 'clipper', 'phosphor']) }, ['look']),
+  tool('voice_chat', 'Start or end the voice chat, in which the user talks and you answer aloud. Start it only when the user asks to talk instead of write; end it when they say goodbye or ask to stop listening.', { do: one(['start', 'end']) }, ['do']),
   tool('calculate', 'Work out a sum exactly. Use it for every calculation.', { sum: say('Such as (12.5+3)*4, 19% of a number as 250*19%, or \u221a(2).') }, ['sum'])
 ];
 var RULES = '\n\nWHAT YOU CAN DO ON THIS COMPUTER\nThe user steers the computer by talking to you, so when they ask for something your tools can do, do it at once instead of explaining how. ' +
@@ -31,7 +33,9 @@ var RULES = '\n\nWHAT YOU CAN DO ON THIS COMPUTER\nThe user steers the computer 
   'Say in one or two sentences what was done, or plainly that it failed and why, exactly as the tool answered; never claim something the tool did not confirm. When a button appeared, say that the user has to press it. ' +
   'If it is unclear which file or device is meant, ask. You cannot click inside web pages, send mail or buy anything.';
 OS.tools = function (list) { return [{ functionDeclarations: list[0].functionDeclarations.concat(TOOLS) }]; };
-OS.rules = function () { return RULES; };
+var ALOUD = '\n\nTHE USER IS TALKING WITH YOU ALOUD NOW\nYour answer is said by a voice. This goes above what was said about length: answer in two to four short spoken sentences, longer only when they ask for a story or an explanation. No lists, no links, no signs, no numbers of sources. ' +
+  'Their words were written down by a machine, so when something reads oddly, take what they most likely said, or ask. Say what the buttons on the screen are for when there are any.';
+OS.rules = function () { return RULES + (OS.talking() ? ALOUD : ''); };
 
 // ---------------------------------------------------------------- buttons in the chat
 var groups = 0;
@@ -139,6 +143,8 @@ var DO = {
     if (a.do === 'remove') return done(offer(x, 'Remove the note \u201c' + hit[0].slice(0, 40) + '\u201d', 'sticky', { text: hit[0] }, 'Keep it'));
     s.change(hit[0], t); OS.openApp('notes'); done('The note is changed.');
   },
+  chat_look: function (a, x, done) { done(OS.looks.use(a.look)); },
+  voice_chat: function (a, x, done) { done(a.do === 'end' ? OS.talk.stop() : OS.talk.start()); },
   calculate: function (a, x, done) { try { done(String(a.sum) + ' = ' + OS.sum(String(a.sum).replace(/sqrt/gi, '\u221a').replace(/\*\*/g, '^'))); } catch (e) { done(typeof e === 'string' && e ? e : 'That sum could not be read.'); } }
 };
 function pick(a, keys) { var o = {}; keys.forEach(function (k) { if (a[k] != null && a[k] !== '') o[k] = a[k]; }); return o; }
@@ -148,7 +154,9 @@ function stay() { [0, 200].forEach(function (ms) { setTimeout(function () { if (
 OS.use = function (name, a, extra, done) {   // false when it is not one of these
   if (/^(search_web|read_draft)$/.test(name)) extra.outside = true;
   if (name === 'open_browser' && a.url && extra.outside) { extra.actions.push({ label: 'Open ' + String(a.url).replace(/^https?:\/\/(www\.)?/, '').slice(0, 40), name: 'open', args: { url: a.url } }); done('The user now sees a button that opens it.'); return true; }
+  if (name === 'open_app' && a.app === 'spotify') OS.talk.music(true, 'spotify');
   if (!DO.hasOwnProperty(name)) return false;
+  if (name === 'radio' && a.do !== 'find' || name === 'music' && a.do !== 'what_is_on') OS.talk.music(!/^(stop|pause)$/.test(a.do), name);
   try { DO[name](a, extra, function (r) { stay(); done(r ? String(r) : 'It did not work; the computer gave no answer.'); }); } catch (e) { OS.post('log', ['hands ' + name + ': ' + e]); done('It did not work.'); }
   return true;
 };
