@@ -13,6 +13,8 @@ sum() { shasum -a 256 "$1" | cut -c1-64; }
 
 say "Maya OS, update to version $V"
 P=$(diskutil list | awk '/MAYASTART/ {print $NF}')
+# some versions of macOS don't show that name; then it is the small EFI part that comes second on its disk
+[ -n "$P" ] || P=$(diskutil list | awk '/EFI/ && /67\.1 MB/ && $NF ~ /s2$/ {print $NF}')
 [ -n "$P" ] || stop "I see no Maya OS stick. Plug it in, wait a few seconds and start this again."
 [ "$(echo "$P" | wc -l)" -eq 1 ] || stop "I see more than one Maya OS stick. Leave only one in and start this again."
 T=$(mktemp -d /tmp/maya-update.XXXXXX) || exit 1
@@ -30,7 +32,7 @@ sudo -v || stop "Without the password I can't open the stick."
 sudo diskutil unmount "$P" >/dev/null 2>&1   # if it is open already, it is opened again at a place of our own
 M="$T/stick"; mkdir "$M"; sudo mount -t msdos "/dev/$P" "$M" || stop "The stick could not be opened. Take it out, plug it in again and start this again."
 trap 'sudo umount "$M" 2>/dev/null; rmdir "$M" 2>/dev/null && rm -rf "$T"' EXIT
-sudo test -f "$M/EFI/BOOT/BOOTX64.EFI" || stop "This does not look like a Maya OS stick."
+sudo grep -q @ROOT@ "$M/EFI/BOOT/BOOTX64.EFI" 2>/dev/null || stop "This does not look like a Maya OS stick that can be updated this way."
 bad() { sudo rm -f "$M/maya/new.cpio"; sync; stop "$*"; }
 echo "Copying it to the stick."
 sudo mkdir -p "$M/maya" && sudo cp "$T/update.cpio" "$M/maya/new.cpio" && sudo cp "$T/start.cfg" "$M/maya/start.cfg" && sync || bad "The update could not be copied."

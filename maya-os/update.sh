@@ -43,5 +43,5 @@ configfile \$prefix/grub.cfg
 G
 grub-mkimage -O x86_64-efi -c "$W/early2.cfg" -p /boot/grub -o "$O/BOOTX64.EFI" part_gpt ext2 fat normal linux search search_fs_file search_fs_uuid configfile echo test sleep all_video efi_gop efi_uga video gfxterm gzio
 s() { sha256sum "$1" | cut -c1-64; }
-sed "s/@V@/$V/; s/@SUM@/$(s "$O/maya-update-$V.cpio")/; s/@BOOT@/$(s "$O/BOOTX64.EFI")/; s/@START@/$(s "$O/start.cfg")/" "$SRC/update-stick.sh" > "$O/maya-update.sh"
+sed "s/@V@/$V/; s/@ROOT@/$ROOT/; s/@SUM@/$(s "$O/maya-update-$V.cpio")/; s/@BOOT@/$(s "$O/BOOTX64.EFI")/; s/@START@/$(s "$O/start.cfg")/" "$SRC/update-stick.sh" > "$O/maya-update.sh"
 ls -l "$O"
