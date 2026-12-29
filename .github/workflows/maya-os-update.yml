@@ -19,7 +19,7 @@ jobs:
           echo '--- no stick'; if /bin/bash t/update.sh; then exit 1; fi
           hdiutil create -size 2g -type SPARSE -layout NONE t/stick >/dev/null
           D=$(hdiutil attach -nomount t/stick.sparseimage | head -1 | awk '{print $1}')
-          diskutil eraseDisk JHFS+ other GPT "$D" >/dev/null; diskutil unmountDisk "$D"
+          sudo gpt create "$D"; sudo gpt add -i 1 -b 2048 -s 131072 -t efi "$D"; sleep 2; diskutil unmountDisk "$D" || true
           sudo newfs_msdos -F 32 -v MAYASTART "${D}s1" >/dev/null; mkdir v; sudo mount -t msdos "${D}s1" v; diskutil list "$D"
           sudo mkdir -p v/EFI/BOOT; echo old | sudo tee v/EFI/BOOT/BOOTX64.EFI >/dev/null; sudo umount v
           echo '--- for real'; /bin/bash t/update.sh | tee out.txt; grep -q 'update is on the stick' out.txt
