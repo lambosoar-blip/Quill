@@ -5,21 +5,30 @@
 set -u
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
 SUM="@SUM@"; BYTES=@BYTES@     # filled in when the image is made
+FROM="${MAYA_FROM:-https://github.com/lambosoar-blip/Quill/releases/download/maya-os-1/maya-os.img.gz}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 say() { printf '\n%s\n' "$*"; }
 stop() { say "$*"; say "Nothing more was done."; exit 1; }
 field() { diskutil info "$1" | sed -n "s|^ *$2: *||p" | head -1; }
 
 [ "$(uname)" = Darwin ] || stop "This is for a Mac."
-DIR=""
-for d in "$HERE" "$HOME/Downloads"; do [ -f "$d/maya-os-1.bin" ] && { DIR=$d; break; }; done
-[ -n "$DIR" ] || stop "I can't find maya-os-1.bin. Put the three maya-os files in the same folder as this script."
-for n in 1 2 3; do [ -f "$DIR/maya-os-$n.bin" ] || stop "maya-os-$n.bin is missing. Put it beside maya-os-1.bin."; done
-image() { cat "$DIR/maya-os-1.bin" "$DIR/maya-os-2.bin" "$DIR/maya-os-3.bin" | gunzip -c; }
+FILE=""
+for f in "$HERE/maya-os.img.gz" "$HOME/Downloads/maya-os.img.gz"; do [ -f "$f" ] && { FILE=$f; break; }; done
+image() { gunzip -c "$FILE"; }
 
 say "Maya OS stick"
+if [ -z "$FILE" ]; then
+  FILE="$HOME/Downloads/maya-os.img.gz"
+  echo "Downloading Maya OS (1.1 GB) into Downloads. If it is interrupted, start this again and it goes on from there."
+  # -k: an old Mac doesn't know today's certificates. The fingerprint above decides whether the file is the right one.
+  for n in 1 2 3 4 5; do
+    curl -fkL -C - --connect-timeout 30 --speed-limit 100 --speed-time 60 -o "$FILE.part" "$FROM" && { mv "$FILE.part" "$FILE"; break; }
+    [ $n -lt 5 ] && { echo "The connection dropped. Trying again."; sleep 5; }
+  done
+  [ -f "$FILE" ] || stop "The download did not finish. Start this again to go on from where it stopped."
+fi
 echo "Checking the download. This takes a minute or two."
-[ "$(image | shasum -a 256 | cut -c1-64)" = "$SUM" ] || stop "One of the three maya-os files is damaged or incomplete. Please download them again."
+[ "$(image | shasum -a 256 | cut -c1-64)" = "$SUM" ] || stop "The file $FILE is damaged. Move it to the Trash and start this again."
 echo "The download is complete."
 
 # only whole disks that are on USB, outside the Mac, and hold 7 to 260 GB
