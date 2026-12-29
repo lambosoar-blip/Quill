@@ -11,14 +11,15 @@ stop() { say "$*"; say "Nothing more was done."; exit 1; }
 field() { diskutil info "$1" | sed -n "s|^ *$2: *||p" | head -1; }
 
 [ "$(uname)" = Darwin ] || stop "This is for a Mac."
-FILE=""
-for f in "$HERE/maya-os.img.gz" "$HERE/maya-os.img" "$HOME/Downloads/maya-os.img.gz" "$HOME/Downloads/maya-os.img"; do [ -f "$f" ] && { FILE=$f; break; }; done
-[ -n "$FILE" ] || stop "I can't find maya-os.img.gz. Put it in the same folder as this script."
-image() { case "$FILE" in *.gz) gunzip -c "$FILE";; *) cat "$FILE";; esac; }
+DIR=""
+for d in "$HERE" "$HOME/Downloads"; do [ -f "$d/maya-os-1.bin" ] && { DIR=$d; break; }; done
+[ -n "$DIR" ] || stop "I can't find maya-os-1.bin. Put the three maya-os files in the same folder as this script."
+for n in 1 2 3; do [ -f "$DIR/maya-os-$n.bin" ] || stop "maya-os-$n.bin is missing. Put it beside maya-os-1.bin."; done
+image() { cat "$DIR/maya-os-1.bin" "$DIR/maya-os-2.bin" "$DIR/maya-os-3.bin" | gunzip -c; }
 
 say "Maya OS stick"
 echo "Checking the download. This takes a minute or two."
-[ "$(image | shasum -a 256 | cut -c1-64)" = "$SUM" ] || stop "The file maya-os.img.gz is damaged or incomplete. Please download it again."
+[ "$(image | shasum -a 256 | cut -c1-64)" = "$SUM" ] || stop "One of the three maya-os files is damaged or incomplete. Please download them again."
 echo "The download is complete."
 
 # only whole disks that are on USB, outside the Mac, and hold 7 to 260 GB

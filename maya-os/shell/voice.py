@@ -13,7 +13,7 @@ lang = 'fr' if fr > en else 'en'
 v = next((v for v in voices if v['id'] == chosen), None)
 if not v or (not only and len(text) > 24 and v['code'] != lang): v = next(v for v in voices if v['code'] == lang)
 voice = PiperVoice.load(str(D / (v['id'] + '.onnx')))
-out = subprocess.Popen(['pw-cat', '-p', '--rate', str(voice.config.sample_rate), '--channels', '1', '--format', 's16', '-'], stdin=subprocess.PIPE)
+out = subprocess.Popen(['paplay', '--raw', '--format=s16le', '--channels=1', f'--rate={voice.config.sample_rate}'], stdin=subprocess.PIPE)
 for chunk in voice.synthesize(text, SynthesisConfig(length_scale=max(.6, min(1.6, 180 / rate)))):
     out.stdin.write(chunk.audio_int16_bytes + b'\0' * int(voice.config.sample_rate * .16) * 2); out.stdin.flush()
 out.stdin.close(); out.wait()

@@ -3,8 +3,8 @@
 export GTK_THEME=Adwaita:dark NO_AT_BRIDGE=1 GTK_USE_PORTAL=0 MOZ_X11_EGL=1
 # Old graphics chips: the plain way of drawing pages is the safe one
 export WEBKIT_DISABLE_DMABUF_RENDERER=1
-# its WebAssembly stops on processors without SSE4, such as a Core 2 Duo (it is only needed for PDFs, which have another way)
-export JSC_useWebAssembly=0
+# WebKit's fastest way of running pages stops on processors without SSE4, such as a Core 2 Duo; the plain way is enough here
+export JSC_useDFGJIT=0
 xsetroot -solid '#14191b' -cursor_name left_ptr
 xset s off -dpms
 /usr/bin/python3 -c 'import sys; sys.path.insert(0, "/usr/lib/maya"); import keyboards; keyboards.use(keyboards.now(), False)'

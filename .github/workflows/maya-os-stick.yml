@@ -14,6 +14,7 @@ jobs:
           set -eu
           mkdir t; head -c 25165824 /dev/urandom > t/maya-os.img
           SUM=$(shasum -a 256 t/maya-os.img | cut -c1-64); gzip t/maya-os.img
+          (cd t; split -b 9000000 -a 1 maya-os.img.gz p; mv pa maya-os-1.bin; mv pb maya-os-2.bin; mv pc maya-os-3.bin; rm maya-os.img.gz)
           sed "s/@SUM@/$SUM/; s/@BYTES@/25165824/" maya-os/make-stick.sh > t/make.sh
           hdiutil create -size 8g -type SPARSE -layout NONE t/stick >/dev/null
           D=$(hdiutil attach -nomount t/stick.sparseimage | head -1 | awk '{print $1}' | sed 's|/dev/||'); echo "disk: $D"; diskutil info $D
