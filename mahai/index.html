@@ -17,6 +17,7 @@
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="src/look.css">
+<link rel="stylesheet" href="src/planning.css">
 </head>
 <body>
 
@@ -96,9 +97,14 @@
 
   <section class="view page" id="view-tasks">
     <header><h1>Tasks</h1><button class="button" id="task-new">New task</button></header>
-    <p class="lead">You can also just tell her: “remind me at three to call the bank”, or “every weekday at eight, the news on coffee prices”.</p>
+    <p class="lead">You can also just tell her: “remind me at three to call the bank”, “every weekday at eight, the news on coffee prices”, or “put new chairs on my list, no date yet”.</p>
     <div id="closed-hint" class="callout" hidden></div>
+    <div id="t-bar">
+      <div class="seg" id="t-views" role="group" aria-label="Show the tasks as"><button type="button" data-show="list">List</button><button type="button" data-show="plan">Planning</button><button type="button" data-show="week">Week</button><button type="button" data-show="month">Month</button></div>
+      <div id="t-move" hidden><div class="seg"><button type="button" id="t-back" aria-label="Earlier">&#8249;</button><button type="button" id="t-today">Today</button><button type="button" id="t-on" aria-label="Later">&#8250;</button></div><label class="tick"><input type="checkbox" id="t-repeats" checked> Repeating</label><button type="button" class="button tiny" id="t-print">Print or PDF</button></div>
+    </div>
     <div id="tasks"></div>
+    <div id="planning" class="planview" hidden></div>
   </section>
 
   <section class="view page" id="view-notes">
@@ -170,7 +176,7 @@
       <p class="small">If a device is lost, change the code: the lost one gets nothing new from then on, but keeps what it already has. Cancel its Gemini key at Google as well.</p>
     </div>
     <p class="problem" id="sync-problem" role="alert"></p>
-    <p class="small">Everything is locked on this device before it leaves. The service in between can’t read it. Your keys are never shared.</p>
+    <p class="small">Everything is locked on this device before it leaves. The service in between can’t read it. Your keys are never shared, and they are locked in the storage of this device.</p>
 
     <h2 id="backup-head">Backup</h2>
     <p class="lead">One file with the conversation, notes, tasks and her manner, locked with a password you choose. Your keys and attached files are not in it. Without the password nobody can open it, and nobody can recover it for you.</p>
@@ -212,7 +218,7 @@
     <label for="t-title">Short name</label>
     <input id="t-title" type="text" maxlength="60" placeholder="If you like">
     <label for="t-every">How often?</label>
-    <select id="t-every"><option value="once">Once</option><option value="day">Every day</option><option value="weekdays">Monday to Friday</option><option value="week">On certain days</option><option value="month">Every month</option><option value="hours">Every few hours</option></select>
+    <select id="t-every"><option value="once">Once</option><option value="open">Open date: no day yet</option><option value="day">Every day</option><option value="weekdays">Monday to Friday</option><option value="week">On certain days</option><option value="month">Every month</option><option value="hours">Every few hours</option></select>
     <div id="t-days" class="days" role="group" aria-label="Days"></div>
     <div class="pair">
       <p data-for="once"><label for="t-date">Date</label><input id="t-date" type="date"></p>

@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod com;
 mod office;
+mod vault;
 mod web;
 
 use serde_json::Value;
@@ -44,8 +45,8 @@ fn open_page(app: AppHandle, url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn web_post(url: String, headers: Value, body: String) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || web::post(&url, &headers, body)).await.map_err(|e| e.to_string())?
+async fn web_post(url: String, headers: Value, body: Option<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || web::ask(&url, &headers, body)).await.map_err(|e| e.to_string())?
 }
 
 // Text files a plugin made, after the user's yes. They go to Documents, MahAi files, and never over an older one.
@@ -66,6 +67,11 @@ fn keep_files(app: AppHandle, files: Value) -> Result<Value, String> {
     if let Some(path) = last { let _ = app.opener().reveal_item_in_dir(path); }
     Ok(serde_json::json!({ "folder": "Documents, MahAi files", "names": names }))
 }
+
+#[tauri::command]
+fn seal(text: String) -> Result<String, String> { vault::seal(&text) }
+#[tauri::command]
+fn unseal(sealed: String) -> Result<String, String> { vault::unseal(&sealed) }
 
 #[tauri::command]
 fn notify(app: AppHandle, title: String, body: String) -> Result<(), String> {
@@ -94,7 +100,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--quiet"])))
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![office, open_page, web_post, keep_files, notify, autostart])
+        .invoke_handler(tauri::generate_handler![office, open_page, web_post, keep_files, seal, unseal, notify, autostart])
         .setup(|app| {
             let (send, receive) = mpsc::channel::<Ask>();
             thread::spawn(move || { // Office wants to be spoken to from one thread

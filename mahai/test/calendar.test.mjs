@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert';
 process.env.TZ = 'Indian/Antananarivo';
-const { between, days, monthDays, waiting, weekStart, good } = await import('../calendar/plan.js'), { hmac, lock, dice } = await import('../src/locks.js'), { makeCode, showCode } = await import('../src/sync.js'), { hm, ymd } = await import('../src/words.js');
+const { between, days, monthDays, waiting, weekStart, good } = await import('../src/plan.js'), { hmac, lock, dice } = await import('../src/locks.js'), { makeCode, showCode } = await import('../src/sync.js'), { hm, ymd } = await import('../src/words.js');
 const ROOT = new URL('../../', import.meta.url).pathname, PICTURES = process.argv[2], LOCAL = 'http://127.0.0.1:8794', on = (...a) => new Date(...a).getTime(); if (PICTURES) mkdirSync(PICTURES, { recursive: true });
 
 // the days
@@ -40,22 +40,22 @@ try {
   const other = makeCode(dice(24)), mk = n => hmac(null, other.slice(0, 24), `maya ${n}`); await fetch(`${LOCAL}/sync`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await mk('auth')}` }, body: JSON.stringify({ room: (await mk('room')).slice(0, 32), device: 'aaaaaaaaaaaaaaaa', since: 0, put: [], create: true }) });
   await p.fill('#code', `The code is: ${showCode(other)}. Keep it safe`); assert.equal(await p.inputValue('#code'), showCode(other)); await p.click('#open'); await until('told apart', async () => /This is Maya.s code/.test(await p.textContent('#code-problem')));
   errors.length = 0; // the browser itself notes the 404
-  await p.fill('#code', showCode(code).toLowerCase()); await p.click('#open'); await p.waitForSelector('.day'); const all = () => p.textContent('#app');
-  assert.match(await all(), /15:00Call the bank/); assert.match(await all(), /Later, once.*Far away/); assert.match(await p.textContent('.strip'), /Still water, every 3 hours/); assert(!/secret|Broken/.test(await p.content())); assert.equal(await p.locator('#page img').count(), 0);
-  await p.locator('.item', { hasText: 'Call the bank' }).click(); assert.match(await p.textContent('#card'), /Tomorrow, 15:00/); await p.keyboard.press('Escape');
+  await p.fill('#code', showCode(code).toLowerCase()); await p.click('#open'); await p.waitForSelector('.pday'); const all = () => p.textContent('#app');
+  assert.match(await all(), /15:00Call the bank/); assert.match(await all(), /Later, once.*Far away/); assert.match(await p.textContent('.pstrip'), /Still water, every 3 hours/); assert(!/secret|Broken/.test(await p.content())); assert.equal(await p.locator('#page img').count(), 0);
+  await p.locator('.pitem', { hasText: 'Call the bank' }).click(); assert.match(await p.textContent('#card'), /Tomorrow, 15:00/); await p.keyboard.press('Escape');
   // moved and removed in MahAi
   seq = await share([{ ...task('a', 'Call the bank', { time: '16:10' }), t: real + 5 }, { k: 'k:d', t: real + 5, v: null }]); await p.evaluate(() => { const old = Date.now; Date.now = () => old() + 60000; document.dispatchEvent(new Event('visibilitychange')); }); await until('the change', async () => /16:10Call the bank/.test(await all()) && !/Far away/.test(await all()));
   assert(sent.every(b => b.put.length === 0 && !b.create), 'it only reads'); assert.equal(await share([]), seq);
-  await p.reload(); await p.waitForSelector('.day'); await p.click('#close'); assert(await p.isVisible('#enter')); await p.reload(); assert(await p.isVisible('#code')); assert(!await p.isVisible('#app'));
+  await p.reload(); await p.waitForSelector('.pday'); await p.click('#close'); assert(await p.isVisible('#enter')); await p.reload(); assert(await p.isVisible('#code')); assert(!await p.isVisible('#app'));
   // at an address the code is remembered: in a new tab, without a connection, until it is told to forget
   const HOME = 'https://planning.test/calendar/', kinds = { html: 'text/html', js: 'text/javascript', css: 'text/css' }; await context.route('https://planning.test/**', r => { const f = new URL(r.request().url()).pathname.replace(/\/$/, '/index.html'); try { r.fulfill({ contentType: kinds[f.split('.').pop()], body: readFileSync(`${ROOT}mahai${f}`) }); } catch { r.fulfill({ status: 204 }); } });
-  const one = await context.newPage(); await one.goto(HOME); assert.match(await one.textContent('#code-kept'), /remembers/); await one.fill('#code', showCode(code)); await one.click('#open'); await one.waitForSelector('.day'); await one.close();
-  const two = await context.newPage(); await two.goto(HOME); await two.waitForSelector('.day'); assert.match(await two.textContent('#app'), /16:10Call the bank/);
-  offline = true; await two.reload(); await until('the code still there', async () => await two.inputValue('#code') === showCode(code) && /No connection/.test(await two.textContent('#code-problem'))); await two.click('#example'); await two.click('#close'); offline = false; await two.reload(); await two.waitForSelector('.day');
+  const one = await context.newPage(); await one.goto(HOME); assert.match(await one.textContent('#code-kept'), /remembers/); await one.fill('#code', showCode(code)); await one.click('#open'); await one.waitForSelector('.pday'); await one.close();
+  const two = await context.newPage(); await two.goto(HOME); await two.waitForSelector('.pday'); assert.match(await two.textContent('#app'), /16:10Call the bank/);
+  offline = true; await two.reload(); await until('the code still there', async () => await two.inputValue('#code') === showCode(code) && /No connection/.test(await two.textContent('#code-problem'))); await two.click('#example'); await two.click('#close'); offline = false; await two.reload(); await two.waitForSelector('.pday');
   await two.click('#app >> text=Forget the code'); assert(await two.isVisible('#enter')); await two.reload(); await two.waitForSelector('#enter'); assert.equal(await two.inputValue('#code'), ''); assert(!JSON.stringify(await two.evaluate(() => ({ ...localStorage }))).includes(code)); await two.close();
   // the views, in the example
-  await p.click('#example'); if (PICTURES) await p.screenshot({ path: `${PICTURES}/2-planning.png` }); await p.click('[data-view=week]'); assert.equal(await p.locator('.week td').count(), 21); if (PICTURES) await p.screenshot({ path: `${PICTURES}/3-week.png` });
-  await p.click('#on'); await p.click('[data-view=month]'); assert(await p.locator('.month .bit').count() > 10); if (PICTURES) await p.screenshot({ path: `${PICTURES}/4-month.png` }); const n = await p.locator('.bit').count(); await p.uncheck('#repeats'); assert(await p.locator('.bit').count() < n); await p.check('#repeats'); await p.click('#today');
+  await p.click('#example'); if (PICTURES) await p.screenshot({ path: `${PICTURES}/2-planning.png` }); await p.click('[data-view=week]'); assert.equal(await p.locator('.pweek td').count(), 21); if (PICTURES) await p.screenshot({ path: `${PICTURES}/3-week.png` });
+  await p.click('#on'); await p.click('[data-view=month]'); assert(await p.locator('.pmonth .bit').count() > 10); if (PICTURES) await p.screenshot({ path: `${PICTURES}/4-month.png` }); const n = await p.locator('.bit').count(); await p.uncheck('#repeats'); assert(await p.locator('.bit').count() < n); await p.check('#repeats'); await p.click('#today');
   if (PICTURES) { for (const v of ['plan', 'week', 'month']) { await p.click(`[data-view=${v}]`); await p.pdf({ path: `${PICTURES}/${v}.pdf`, preferCSSPageSize: true, printBackground: false }); } await p.setViewportSize({ width: 390, height: 800 }); await p.click('[data-view=plan]'); await p.screenshot({ path: `${PICTURES}/5-phone.png` }); }
   assert.deepEqual(errors, []); bad = 0; console.log('All well.');
 } catch (e) { console.log(e); }

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- policy -->
 <title>MahAi Planning</title>
+<link rel="stylesheet" href="../src/planning.css">
 <link rel="stylesheet" href="calendar.css">
 </head>
 <body>
@@ -28,7 +29,7 @@
     <div class="move"><button id="back" aria-label="Earlier">&#8249;</button><button id="today">Today</button><button id="on" aria-label="Later">&#8250;</button></div>
     <button class="button" id="print">Print or PDF</button>
   </header>
-  <main id="page"></main>
+  <main id="page" class="planview"></main>
   <footer><p id="state" class="small" role="status"></p><p class="row"><label><input type="checkbox" id="repeats" checked> Show repeating tasks</label><button class="link" id="close">Close the planning</button></p></footer>
 </div>
 <dialog id="card" aria-labelledby="card-title"></dialog>

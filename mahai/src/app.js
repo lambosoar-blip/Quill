@@ -7,7 +7,9 @@ import { createPlugView } from './plugview.js';
 import { createPush } from './push.js';
 import { ACCEPT } from './files.js';
 import { rich } from './rich.js';
-import { due, scheduleWords } from './schedule.js';
+import { due, isOpen, scheduleWords } from './schedule.js';
+import { good } from './plan.js';
+import { createPlanning } from './planning.js';
 import { move } from './move.js';
 import { DAY, clip, dayName, hm, isWeb, spoken, ymd } from './words.js';
 
@@ -91,16 +93,17 @@ function planCard(m, p) {
   return box;
 }
 const chip = name => el('div', 'chip', icon(CLIP), el('span', '', name));
-function message(m) {
+function message(m, newest) {
   if (m.from === 'me') return el('div', 'msg me', ...(m.files || []).map(f => chip(f.name)), m.text ? el('div', 'words', m.text) : null);
   const box = el('article', 'msg her');
   if (m.label) box.append(el('div', 'label', m.label, m.due ? el('span', '', `was due ${low(dayName(m.due, Date.now()))}, ${hm(m.due)}`) : null));
   box.append(rich(m.text, m.sources, draft));
   const back = key => (m.undo || []).some(u => (u.task || u.note) === key) ? button('Undo', 'button tiny plain', () => mind.do.takeBack(m.id, key)) : null;
   for (const s of m.saved || []) {
+    if (s.ticked && !s.undone) { box.append(el('div', 'setrow', el('p', 'took', `Done: ${s.title}`), back(s.id))); continue; }
     if (s.undone) { box.append(el('p', 'took', `Taken back: ${s.title}`)); continue; }
     const row = button('', 'set', () => go('tasks'));
-    row.append(icon(SET), el('span', '', el('b', '', `${s.kind === 'remind' ? 'Reminder set' : 'Task set'}: ${low(s.when)}`), el('span', '', s.often ? `${s.title}, ${s.often}` : s.title)));
+    row.append(icon(SET), el('span', '', el('b', '', s.when === 'open date' ? 'On your list, open date' : `${s.kind === 'remind' ? 'Reminder set' : 'Task set'}: ${low(s.when)}`), el('span', '', s.often ? `${s.title}, ${s.often}` : s.title)));
     box.append(el('div', 'setrow', row, back(s.id)));
   }
   for (const n of m.noted || []) box.append(n.undone ? el('p', 'took', `Not kept: ${n.text}`) : el('div', 'setrow', el('p', 'took', `Noted: ${n.text}`), back(n.text)));
@@ -110,6 +113,7 @@ function message(m) {
   for (const s of (cited.length ? cited : used).slice(0, 6)) if (isWeb(s.url)) { const a = el('a', '', `${s.n} ${s.title}`); a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; under.append(a); }
   for (const q of m.queries || []) { const a = el('a', '', `Google: ${q}`); a.href = `https://www.google.com/search?q=${encodeURIComponent(q)}`; a.target = '_blank'; a.rel = 'noopener noreferrer'; under.append(a); } // Google asks for its searches to be shown
   const c = button('Copy', '', () => copy(m.text.replace(/ ?\[\d+\]/g, '').replace(/```\w*\n?/g, ''), c));
+  if (newest && !m.task && m.text.length > 150) under.append(button('More detail', 'deeper', () => mind.do.deeper()));
   under.append(c, button(reading === m.id ? 'Stop' : 'Listen', '', () => readAloud(m)), el('span', '', hm(m.at)));
   box.append(under);
   return box;
@@ -124,7 +128,7 @@ function paintTalk() {
   for (const m of list) {
     const d = dayName(m.at, Date.now());
     if (d !== day) { day = d; put(`day ${d} ${ymd(m.at)}`, () => el('div', 'day', d)); }
-    put(JSON.stringify(m) + (reading === m.id), () => message(m));
+    const newest = m === S.messages.at(-1) && !S.thinking; put(JSON.stringify(m) + (reading === m.id) + newest, () => message(m, newest));
   }
   if (S.partial) { put('partial', () => el('div', 'msg her')); fresh.get('partial').replaceChildren(rich(S.partial, null, draft)); }
   else if (S.thinking) { put('dots', () => el('div', 'msg dots', el('i'), el('i'), el('i'), el('span'))); fresh.get('dots').lastChild.textContent = S.doing; }
@@ -152,7 +156,7 @@ function paintTalk() {
 }
 
 const when = t => { const at = due(t); return at ? `${dayName(at, Date.now())}, ${hm(at)}` : ''; };
-const waiting = () => S.tasks.filter(t => !t.done && !t.paused).sort((a, b) => due(a) - due(b));
+const waiting = () => S.tasks.filter(t => !t.done && !t.paused && !isOpen(t)).sort((a, b) => due(a) - due(b));
 function paintNext() {
   once('next', [waiting().slice(0, 3).map(t => [t.id, t.title, when(t)])], () => $('next').replaceChildren(...(waiting().length ? [el('h2', '', 'Coming up'), ...waiting().slice(0, 3).map(t => el('p', '', t.title, el('span', '', when(t))))] : [])));
 }
@@ -163,16 +167,26 @@ function paintTasks() {
     box.hidden = !show;
     if (show) box.replaceChildren('Reminders appear only while MahAi is open. ', button('Let them reach you when she is closed', 'button tiny plain', () => { go('settings'); $('push-go').scrollIntoView({ block: 'center' }); }));
   });
+  const how = S.settings.show || 'list';
+  $('tasks').hidden = how !== 'list'; $('planning').hidden = $('t-move').hidden = how === 'list'; $('view-tasks').classList.toggle('broad', how !== 'list');
+  for (const b of $('t-views').children) b.setAttribute('aria-pressed', b.dataset.show === how);
+  if (how !== 'list') {
+    plan.show(how);
+    const all = S.tasks.filter(good), now = Date.now(), repeats = $('t-repeats').checked;
+    once('planning', [all, plan.mark(), repeats, hm(now)], () => $('planning').replaceChildren(plan.draw(all, now, repeats, 'Nothing on the list yet.')));
+    return;
+  }
   once('tasks', [S.tasks, S.working, ymd(Date.now()), S.tasks.map(when)], () => {
-    const box = $('tasks'), done = S.tasks.filter(t => t.done).sort((a, b) => b.since - a.since), others = [...waiting(), ...S.tasks.filter(t => t.paused && !t.done)];
-    box.replaceChildren(...(S.tasks.length ? [] : [el('p', 'empty', 'Nothing planned.')]), ...others.map(one), ...(done.length ? [el('h2', '', 'Done')] : []), ...done.slice(0, 20).map(one));
+    const box = $('tasks'), done = S.tasks.filter(t => t.done).sort((a, b) => b.since - a.since), others = [...waiting(), ...S.tasks.filter(t => t.paused && !t.done)], some = S.tasks.filter(t => isOpen(t) && !t.done && !t.paused).sort((a, b) => a.since - b.since);
+    box.replaceChildren(...(S.tasks.length ? [] : [el('p', 'empty', 'Nothing planned.')]), ...others.map(one), ...(some.length ? [el('h2', '', 'Open date')] : []), ...some.map(one), ...(done.length ? [el('h2', '', 'Done')] : []), ...done.slice(0, 20).map(one));
   });
   function one(t) {
     const words = scheduleWords(t, Date.now()), row = el('div', 'row');
-    if (!t.done) { const run = button('Do it now', 'button tiny', () => { mind.do.runTask(t.id); go('talk'); }); run.disabled = S.working; if (t.kind !== 'remind') row.append(run); row.append(button('Change', 'button tiny', () => edit(t)), button(t.paused ? 'Resume' : 'Pause', 'button tiny', () => t.paused && t.every === 'once' && !due({ ...t, paused: false }) ? edit(t) : mind.do.pauseTask(t.id))); } else row.append(button('Set again', 'button tiny', () => edit(t)));
+    if (!t.done && t.every === 'once') row.append(button('Done', 'button tiny', () => mind.do.finishTask(t.id)));
+    if (!t.done) { const run = button('Do it now', 'button tiny', () => { mind.do.runTask(t.id); go('talk'); }); run.disabled = S.working; if (t.kind !== 'remind') row.append(run); row.append(button(isOpen(t) ? 'Give it a date' : 'Change', 'button tiny', () => edit(t, isOpen(t))), isOpen(t) && !t.paused ? '' : button(t.paused ? 'Resume' : 'Pause', 'button tiny', () => t.paused && t.every === 'once' && !isOpen(t) && !due({ ...t, paused: false }) ? edit(t) : mind.do.pauseTask(t.id))); } else row.append(button('Set again', 'button tiny', () => edit(t)));
     row.append(sure('Delete', 'button tiny plain', 'Tap again to delete', () => mind.do.deleteTask(t.id)));
     return el('div', `task${t.paused ? ' off' : ''}`, el('h3', '', t.title),
-      el('p', 'when', t.done ? words : t.paused ? `Paused. ${words[0].toUpperCase()}${words.slice(1)}` : t.every === 'once' ? when(t) : `${when(t)}, then ${words}`),
+      el('p', 'when', t.done ? words : t.paused ? `Paused. ${words[0].toUpperCase()}${words.slice(1)}` : isOpen(t) ? '' : t.every === 'once' ? when(t) : `${when(t)}, then ${words}`),
       t.what === t.title ? null : el('p', 'what', t.what), t.running ? el('p', 'small', 'She is on it\u2026') : t.result ? el('p', 'small', t.result) : null, row);
   }
 }
@@ -264,12 +278,12 @@ $('view-talk').ondrop = e => { e.preventDefault(); attach([...e.dataTransfer.fil
 submit('note-form', () => { mind.do.addNote($('note-text').value); $('note-text').value = ''; });
 
 let editing = null, days = new Set();
-function edit(t) {
+function edit(t, dated) { // dated: an open task is about to get its date
   editing = t?.id || '';
   const later = new Date(Date.now() + 3600000);
   $('t-head').textContent = t ? 'Change task' : 'New task'; $('t-problem').textContent = '';
-  $('t-kind').value = t?.kind || 'remind'; $('t-what').value = t?.what || ''; $('t-title').value = t?.title || ''; $('t-every').value = t?.every || 'once';
-  $('t-date').value = t?.date && t.date >= ymd(Date.now()) ? t.date : ymd(t ? Date.now() + DAY : +later); $('t-time').value = t?.time || `${String(later.getHours()).padStart(2, '0')}:00`;
+  $('t-kind').value = t?.kind || 'remind'; $('t-what').value = t?.what || ''; $('t-title').value = t?.title || ''; $('t-every').value = t && isOpen(t) && !dated ? 'open' : t?.every || 'once';
+  $('t-date').value = t?.date && !isOpen(t) && t.date >= ymd(Date.now()) ? t.date : ymd(t ? Date.now() + DAY : +later); $('t-time').value = (t && !isOpen(t) && t.time) || `${String(later.getHours()).padStart(2, '0')}:00`;
   $('t-day').value = t?.day || 1; $('t-hours').value = t?.hours || 4; days = new Set(t?.days || [1]);
   fields(); $('task-dialog').showModal();
 }
@@ -279,6 +293,10 @@ function fields() {
   $('t-days').hidden = every !== 'week';
   $('t-days').replaceChildren(...[1, 2, 3, 4, 5, 6, 0].map(d => { const b = button(DAY_NAMES[d], '', () => { if (!days.delete(d)) days.add(d); fields(); }); b.setAttribute('aria-pressed', days.has(d)); return b; }));
 }
+const plan = createPlanning({ pick: t => edit(S.tasks.find(x => x.id === t.id) || t), moved: () => mind.do.set('show', plan.view()) });
+for (const b of $('t-views').children) b.onclick = () => mind.do.set('show', b.dataset.show);
+$('t-back').onclick = () => { plan.move(-1); draw(); }; $('t-on').onclick = () => { plan.move(1); draw(); }; $('t-today').onclick = () => { plan.today(); draw(); };
+$('t-repeats').onchange = draw; $('t-print').hidden = !DESK; $('t-print').onclick = () => print();
 $('t-every').onchange = fields; $('task-new').onclick = () => edit(null); $('t-cancel').onclick = () => $('task-dialog').close();
 $('task-dialog').onclick = e => { if (e.target === $('task-dialog')) $('task-dialog').close(); };
 submit('task-form', () => {

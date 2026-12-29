@@ -15,7 +15,8 @@ fn near(uri: &ureq::http::Uri) -> bool {
     }
 }
 
-pub fn post(url: &str, headers: &Value, body: String) -> Result<Value, String> {
+// With a body it is a POST, without one a GET.
+pub fn ask(url: &str, headers: &Value, body: Option<String>) -> Result<Value, String> {
     let uri: ureq::http::Uri = url.parse().map_err(|_| "This address could not be read.")?;
     match uri.scheme_str() {
         Some("https") => {}
@@ -32,11 +33,12 @@ pub fn post(url: &str, headers: &Value, body: String) -> Result<Value, String> {
         .timeout_global(Some(Duration::from_secs(60)))
         .build()
         .into();
-    let mut ask = agent.post(uri);
-    for (name, value) in headers.as_object().into_iter().flatten() {
-        ask = ask.header(name.as_str(), value.as_str().unwrap_or(""));
+    let named = headers.as_object().into_iter().flatten().map(|(name, value)| (name.as_str(), value.as_str().unwrap_or("")));
+    let mut answer = match body {
+        Some(body) => named.fold(agent.post(uri), |ask, (name, value)| ask.header(name, value)).send(body),
+        None => named.fold(agent.get(uri), |ask, (name, value)| ask.header(name, value)).call(),
     }
-    let mut answer = ask.send(body).map_err(|e| match e {
+    .map_err(|e| match e {
         ureq::Error::Timeout(_) => "The server took too long to answer.".to_string(),
         ureq::Error::HostNotFound => "There is no server at that address, or this PC is offline.".to_string(),
         ureq::Error::Tls(_) | ureq::Error::NativeTls(_) => "The server's certificate is not trusted by this PC.".to_string(),

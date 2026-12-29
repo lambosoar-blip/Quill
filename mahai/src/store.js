@@ -24,11 +24,37 @@ export async function wipe() { // everything, for good; nothing is written after
   ended = true; (await open()).close(); indexedDB.deleteDatabase(DB);
 }
 
+
+// What opens other doors is locked before it is written down: the keys, the plugins' connections and the sync code.
+// On the PC Windows does it (vault.rs); elsewhere a key that the browser never hands out, so a copy of the database is no use alone.
+const LOCKED = ['settings', 'plugins', 'sync', 'pass'], LOCK = 'lock';
+const words = new TextEncoder(), pc = globalThis.__TAURI_INTERNALS__;
+let lockKey;
+const myKey = make => lockKey ||= peek(LOCK).then(async k => k || (make ? (k = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']), await put(LOCK, k), k) : null)).catch(error => { lockKey = null; throw error; });
+async function shut(value) {
+  const said = JSON.stringify(value);
+  if (pc) return { locked: await pc.invoke('seal', { text: said }) };
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  return { locked: new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await myKey(true), words.encode(said))), iv };
+}
+async function unlocked(v) {
+  if (!v?.locked) return v;
+  return JSON.parse(pc ? await pc.invoke('unseal', { sealed: v.locked }) : new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: v.iv }, await myKey(false), v.locked)));
+}
+export const kept = async name => unlocked(await peek(name)); // one value, for the service worker
+
 export async function openStore(names, trouble) {
-  const kept = {};
-  await Promise.all(names.map(async name => { kept[name] = await peek(name); }));
-  return {
-    get: name => kept[name],
-    set(name, value) { kept[name] = value; return act('readwrite', shelf => shelf.put(structuredClone(value), name)).catch(trouble); }
+  const have = {}, last = new Map();
+  const write = (name, value) => { // one after the other, so that an older value never lands on a newer one
+    const copy = structuredClone(value), go = async () => put(name, LOCKED.includes(name) && copy != null ? await shut(copy).catch(error => { console.warn('not locked:', error); return copy; }) : copy);
+    const turn = (last.get(name) || Promise.resolve()).then(go);
+    last.set(name, turn.catch(() => {}));
+    return turn.catch(trouble);
   };
+  await Promise.all(names.map(async name => {
+    const raw = await peek(name);
+    try { have[name] = await unlocked(raw); } catch (error) { console.error(`${name} could not be unlocked`, error); } // from another PC or user: she asks again
+    if (LOCKED.includes(name) && raw != null && !raw.locked) await write(name, raw); // from before this existed
+  }));
+  return { get: name => have[name], set(name, value) { have[name] = value; return write(name, value); } };
 }

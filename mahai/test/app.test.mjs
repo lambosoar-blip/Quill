@@ -25,7 +25,7 @@ async function device(browser, options) {
   await context.route('https://generativelanguage.googleapis.com/**', route => {
     if (route.request().method() === 'GET') return route.fulfill({ status: route.request().headers()['x-goog-api-key'] === 'good' ? 200 : 400, body: '{"error":{"message":"API key not valid"}}' });
     const body = route.request().postDataJSON(), last = body.contents.at(-1); asked.push(body);
-    const a = body.tools?.[0].google_search ? { status: 429 } : google(body, last, last.parts.at(-1).text || '');
+    const a = body.tools?.[0].google_search ? { status: 429 } : google(body, last, last.parts.filter(x => x.text && !x.text.startsWith('(A note from the app')).at(-1)?.text || '');
     if (a.lost) return route.abort('connectionreset');
     if (a.status) return route.fulfill({ status: a.status, body: '{"error":{"message":"limit"}}' });
     return route.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify(a)}\r\n\r\n` });
@@ -141,4 +141,4 @@ try {
   await browser.close(); assert(!hurt, 'no errors in the page'); console.log('All well.'); end(0);
 } catch (error) { console.log(error); end(1); }
 
-function fetchKept(page, name) { return page.evaluate(name => new Promise(done => { const ask = indexedDB.open('mahai', 1); ask.onsuccess = () => { const get = ask.result.transaction('kept').objectStore('kept').get(name); get.onsuccess = () => { ask.result.close(); done(get.result || null); }; }; }), name); }
+function fetchKept(page, name) { return page.evaluate(async name => (await (await import(new URL('src/store.js', location).href)).kept(name)) || null, name); }

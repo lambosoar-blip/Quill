@@ -1,10 +1,10 @@
 /* Keeps MahAi opening offline, and shows reminders while she is closed. Bump VERSION when files change.
    Quill, Maya and the others share this site, so only ever touch caches whose name starts with "mahai-". */
-import { peek } from './src/store.js';
+import { kept } from './src/store.js';
 import { unlock } from './src/locks.js';
 
-const VERSION = 'mahai-v7';
-const FILES = ['./', 'src/app.js', 'src/mind.js', 'src/google.js', 'src/search.js', 'src/sync.js', 'src/locks.js', 'src/store.js', 'src/words.js', 'src/files.js', 'src/office.js', 'src/plugins.js', 'src/plugview.js', 'src/audit.js', 'src/ooxml.js', 'src/schedule.js', 'src/rich.js', 'src/push.js', 'src/backup.js', 'src/move.js', 'src/look.css',
+const VERSION = 'mahai-v8';
+const FILES = ['./', 'src/app.js', 'src/mind.js', 'src/google.js', 'src/search.js', 'src/sync.js', 'src/locks.js', 'src/store.js', 'src/words.js', 'src/files.js', 'src/office.js', 'src/plugins.js', 'src/plugview.js', 'src/audit.js', 'src/ooxml.js', 'src/schedule.js', 'src/plan.js', 'src/planning.js', 'src/planning.css', 'src/rich.js', 'src/push.js', 'src/backup.js', 'src/move.js', 'src/look.css',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
 self.addEventListener('install', event => event.waitUntil(
@@ -27,7 +27,7 @@ self.addEventListener('fetch', event => {
 async function remind() {
   const shown = [];
   try {
-    const pass = await peek('pass');
+    const pass = await kept('pass');
     const response = await fetch(`${pass.address}/due`, { method: 'POST', signal: AbortSignal.timeout(12000), headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pass.auth}` }, body: JSON.stringify({ room: pass.room, device: pass.device }) });
     for (const { id, blob } of (await response.json()).items) {
       const said = await unlock(pass.enc, pass.mac, id, blob);

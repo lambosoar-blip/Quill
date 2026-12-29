@@ -5,7 +5,7 @@ import { OFFICE_TOOLS, OFFICE_RULES, OFFICE_CAN, READING, isOffice } from './off
 import { search, checkSearchKey } from './search.js';
 import { create as createSync, noteKey, plain } from './sync.js';
 import { dice, hmac, lock, unlock } from './locks.js';
-import { due, here, makeTask, nextTime, realDate, rhythm, scheduleWords } from './schedule.js';
+import { due, here, isOpen, makeTask, nextTime, realDate, rhythm, scheduleWords } from './schedule.js';
 import { lockBackup, openBackup } from './backup.js';
 import { DAY, MIN, clip, dayName, hm, longDate, elsewhere, span, spoken, trim, ymd } from './words.js';
 
@@ -16,6 +16,8 @@ const ASIDE = 80; // a line such as "One moment, I'll look" is not kept in the a
 export const PERSONALITY = `MahAi is my assistant. She is professional, matter-of-fact and straightforward: the answer first, then what I need to understand it and act on it. Plain words, no padding, no corporate fog and no flattery.
 
 She is friendly, and easy to work with at the end of a long day. She is also a little cheeky, with a dry sense of humour: one well-placed remark, delivered with a straight face, not a routine. She jokes about the situation, the paperwork or herself, never about something that hurts. When the matter is serious, urgent or sad, or when I am clearly under pressure, the jokes wait.
+
+A short question gets a short answer. When I ask for advice, an explanation or an opinion on a document, she goes into it properly: thorough, specific and well ordered, not a summary of a summary.
 
 She has judgement and uses it. If a plan looks weak she says so, says why, and offers something better. Once I have decided, she gets on with it.
 
@@ -43,24 +45,33 @@ const TOOLS = [
     parameters: { type: 'OBJECT', properties: { note: { type: 'STRING' } }, required: ['note'] } },
   { name: 'forget', description: 'Offer to remove a note. The user confirms with a button.',
     parameters: { type: 'OBJECT', properties: { note: { type: 'STRING', description: 'The note, copied exactly.' } }, required: ['note'] } },
-  { name: 'save_task', description: 'Set a reminder or something you will do at a set time, once or regularly, or change one that exists.',
+  { name: 'save_task', description: 'Set a reminder or something you will do at a set time, once or regularly, put something on the list with an open date, or change one that exists.',
     parameters: { type: 'OBJECT', properties: {
       id: { type: 'STRING', description: 'Only to change an existing task.' },
       title: { type: 'STRING', description: 'Two to five words.' },
       what: { type: 'STRING', description: 'For remind: the exact words to show. Otherwise what to do, complete enough to follow weeks later.' },
       kind: { type: 'STRING', enum: ['remind', 'search', 'write'], description: 'remind: show fixed words. search: look something up and report. write: write or ask something in your own words.' },
-      every: { type: 'STRING', enum: ['once', 'hours', 'day', 'weekdays', 'week', 'month'] },
+      every: { type: 'STRING', enum: ['once', 'open', 'hours', 'day', 'weekdays', 'week', 'month'], description: 'open: no date yet; it stays on the list until it is done or gets a date.' },
       time: { type: 'STRING', description: '24-hour time, HH:MM.' }, date: { type: 'STRING', description: 'For once: YYYY-MM-DD.' },
       days: { type: 'ARRAY', items: { type: 'INTEGER' }, description: 'For week: 0 is Sunday, 6 is Saturday.' },
       day: { type: 'INTEGER', description: 'For month: 1 to 31.' }, hours: { type: 'INTEGER', description: 'For hours: the number of hours between two times.' },
       paused: { type: 'BOOLEAN' } }, required: ['title', 'what', 'kind', 'every'] } },
+  { name: 'finish_task', description: 'Tick off a task because the user says that it is done.',
+    parameters: { type: 'OBJECT', properties: { id: { type: 'STRING' } }, required: ['id'] } },
   { name: 'delete_task', description: 'Offer to delete a task. The user confirms with a button.',
     parameters: { type: 'OBJECT', properties: { id: { type: 'STRING' } }, required: ['id'] } }
 ];
 
-const DEFAULTS = { key: '', ready: false, name: '', personality: '', mode: 'thorough', service: '', serviceKey: '', aloud: false, office: false };
+const DEFAULTS = { key: '', ready: false, name: '', personality: '', mode: 'thorough', service: '', serviceKey: '', show: 'list', aloud: false, office: false };
 const SHOWN = ['files', 'label', 'due', 'task', 'sources', 'queries', 'saved', 'noted']; // what a message carries besides its words
 const BIN_DAYS = 30, BIN_MOST = 100; // how long removed and replaced things can be brought back
+// Does this call for a full answer? Anything about a file does, and any question that asks for reasons, advice or an overview.
+const DEEP = /\b(why|how (?:do|does|did|can|could|should|would|is|are|to)|explain|describe|compare|comparison|analy[sz]e|analysis|review|audit|assess|evaluate|advi[cs]e|recommend|suggest|should (?:i|we)|what (?:do you think|would you|are the|should)|difference|pros|cons|risks?|check|verify|look (?:at|over|through|into)|go through|strategy|plan|options|details?|detailed|in depth|summar\w+|report|write|draft|pourquoi|comment|expli\w+|d\u00e9cri\w+|compar\w+|analys\w+|\u00e9valu\w+|conseil\w*|recommand\w+|avis|penses|devrai\w*|faut-il|diff\u00e9rence\w*|risques?|v\u00e9rifi\w+|contr\u00f4l\w+|regarde\w*|strat\u00e9gie|d\u00e9tail\w*|r\u00e9sum\w+|rapport|r\u00e9dige\w*|nahoana|ahoana|hazavao|fakafakao|ampitahao|torohevitra|antsipiriany)\b/i;
+const callsForDepth = (m, before) => !!m.files || !!m.more || DEEP.test(m.text) || m.text.split(/\s+/).length > 24 || (m.text.length > 14 && /\?/.test(m.text) && before.some(x => x.files));
+const FULL = `(A note from the app, not from the user: this calls for a full answer, not a short one. Work through it before you write. Open with the conclusion, then go into the matter: the reasons, the figures, the conditions and exceptions, what is easily overlooked, and what you would do. Order a long answer with ## headings, and use a list or a table where it helps. Write as much as the matter holds, and stop when it is said.)`;
+const ABOUT_FILE = `(A note from the app, not from the user: read the whole of what is attached before you write, to the last page. If the user asks something particular, answer that fully and from the text: every passage that bears on it, with its page or section, the exact figures, dates and names, and what follows from it. If they ask generally, or only sent it, give a real analysis: what it is and between whom, then the content part by part with what each part means in practice, the amounts, deadlines and obligations, what is unusual, unclear, contradictory or missing, the risks and for whom, and what to do next. Order it with ## headings, and use a table for figures or dates where it helps. Be specific to this document; a general summary is not enough. Say what you could not read.)`;
+const READ_NOTE = `\n\n(A note from the app: the user reads your answer without opening the file next to it. If they asked something particular, answer that fully, with the exact cells, passages, figures and dates. If they wanted the file read, checked, audited or explained, give a real report with ## headings: what it is and how it is built, then what it says part by part, with the figures that carry it; everything that is wrong, doubtful, inconsistent or missing, each with its place, why it matters, how sure you are, and the exact correction; and what to do first. If you need another sheet or part to be sure, read it before you answer. Two or three sentences are not enough for a file.)`;
+const FILES = /^(read_(excel|word|powerpoint|mail)|audit_excel)$/;
 const RUNS = 4; // attempts at a task before she gives up until the next time
 
 // device: name ('iPhone', 'PC' and so on), patience (how long to leave a task to another device), visible(), notify(title, text),
@@ -91,13 +102,13 @@ export function createMind({ store, device, changed, shared, address }) {
     return `${character()}
 
 MANNER
-Answer in the language the user writes in. No headings, no stock assistant phrases, no summary of what the user just said, and no question at the end unless you need the answer.
-Let the question decide the length. Small talk, a quick fact or a confirmation: one to three sentences. Anything that asks how, why, which or what to do, and any advice, comparison, explanation, plan or document: a full answer, usually two to five paragraphs, or a list where every item says something. Give the reasons, the figures, the exceptions, the risk they may not have seen, and what you would do in their place. Never leave out something useful to be brief, and never add words that say nothing. Don't take the length of your earlier answers as an example. If the user wants shorter or longer answers, do so and remember it.
+Answer in the language the user writes in. No stock assistant phrases, no summary of what the user just said, and no question at the end unless you need the answer.
+Let the question decide the length. Small talk, a quick fact or a confirmation: one to three sentences. Anything that asks how, why, which or what to do, and any advice, comparison, explanation, plan or document: a full answer, as long as the matter needs: often several paragraphs or a page, with ## headings when it is long, and lists where every item says something. Give the reasons, the figures, the exceptions, the risk they may not have seen, and what you would do in their place. The same goes for what you read with a tool, such as a workbook, a mail thread or records: say what is in it and what it means, not only that you read it. Never leave out something useful to be brief, and never add words that say nothing. Don't take the length of your earlier answers as an example. If the user wants shorter or longer answers, do so and remember it.
 When something essential is missing, ask one question. Otherwise make a sensible assumption, say which, and go ahead.
 Text the user will send or paste elsewhere, such as a mail, goes in a fenced block that starts with \`\`\`draft and ends with \`\`\`, complete and without comments inside.
 When you answer from an attached document, say on which page or in which section it stands, and say so when it is not there or not readable.
 After a fact from a search, put the number of its source, such as [2].
-Use remember for lasting facts, without announcing it each time. What you write before using a tool stays on the screen, so don't repeat it afterwards. Use save_task when the user asks for something at a set time, then confirm the day and time. A passing remark, such as "I should call Marc tomorrow", is not a request: offer the reminder in a few words, and save it once they agree. If they gave no time, choose a sensible one and say so, or ask.
+Use remember for lasting facts, without announcing it each time. What you write before using a tool stays on the screen, so don't repeat it afterwards. Use save_task when the user asks for something at a set time, then confirm the day and time. A passing remark, such as "I should call Marc tomorrow", is not a request: offer the reminder in a few words, and save it once they agree. If they want something on the list without saying when, save it with an open date and say so; if a day was meant but no hour, choose a sensible one and say so. When they say that something on the list is done, use finish_task. Tasks with an open date wait patiently: bring one up when it fits what the user is planning, not every time.
 
 NOW
 It is ${longDate(Date.now())} where the user is. Exact clocks elsewhere, summer and winter time included: ${elsewhere(Date.now())}. Copy these as they stand and work out other places from them; never search for the time.
@@ -119,10 +130,11 @@ ${tasks.filter(t => !t.done).map(t => `- id ${t.id}: ${t.title} (${t.kind}, ${sc
       if (size > 30000 && first < list.length) break;
       first--;
     }
+    const words = m => m.more ? '(The user pressed \u201cMore detail\u201d under your last answer. Go deeper into the same matter, in the same language: what you left out or only touched on, the reasons, figures, examples, exceptions and next steps. Don\u2019t repeat what you already said.)' : m.text.replace(/\[\d+\]/g, '');
     const plans = m => (m.plans || []).map(p => `\n(You proposed: ${p.title}. ${{ '': 'The user has not answered yet.', no: 'The user said no.', done: `It was done. ${p.said}`, undone: 'It was done and then taken back.', failed: `It failed: ${p.said}` }[p.state] || ''})`).join('');
     const files = await fileParts(list.slice(first));
     for (const m of list.slice(first)) {
-      const role = m.from === 'me' ? 'user' : 'model', last = contents.at(-1), parts = [...(files.get(m.id) || []), { text: (m.text.replace(/\[\d+\]/g, '') || '(See the attached file.)') + plans(m) }];
+      const role = m.from === 'me' ? 'user' : 'model', last = contents.at(-1), parts = [...(files.get(m.id) || []), { text: (words(m) || '(See the attached file.)') + plans(m) }];
       if (last?.role === role) { last.parts.push(...parts); continue; }
       if (!last && role === 'model') contents.push({ role: 'user', parts: [{ text: '(The conversation goes on.)' }] });
       contents.push({ role, parts });
@@ -154,7 +166,9 @@ ${tasks.filter(t => !t.done).map(t => `- id ${t.id}: ${t.title} (${t.kind}, ${sc
     const before = chat.messages.at(-2), system = prompt(before ? last.at - before.at : 0), { contents } = await recent();
     const extra = { sources: [], queries: [], actions: [], saved: [], noted: [], undo: [], plans: [], asked: last.id, made: new Set() };
     let text = '';
-    const opt = () => ({ used, heard: (t, sofar) => { partial = sofar + t; doing = ''; changed(true); }, again: () => { partial = ''; doing = 'Google is slow. Trying again\u2026'; changed(); } });
+    const deep = settings.mode !== 'quick' && callsForDepth(last, chat.messages.slice(-9, -1));
+    if (deep) { contents.at(-1).parts.push({ text: last.files ? ABOUT_FILE : FULL }); doing = last.files ? 'Reading it through\u2026' : 'Thinking it through\u2026'; changed(); }
+    const opt = () => ({ used, deep, heard: (t, sofar) => { partial = sofar + t; doing = ''; changed(true); }, again: () => { partial = ''; doing = 'Google is slow. Trying again\u2026'; changed(); } });
     try {
       text = await converse(system, contents, device.office ? [...TOOLS, ...OFFICE_TOOLS, ...(device.plugins?.tools() || [])] : TOOLS, extra, opt());
     } catch (error) {
@@ -171,15 +185,21 @@ ${tasks.filter(t => !t.done).map(t => `- id ${t.id}: ${t.title} (${t.kind}, ${sc
   // Asks, does what she wants done, and asks again, until she has her answer.
   async function converse(system, contents, tools, extra, opt) {
     const most = device.office ? 12 : 6;
-    let pinned = '', written = ''; // she may write her answer first and only then, for example, take a note
+    let pinned = '', written = '', more = 0; // she may write her answer first and only then, for example, take a note
     for (let round = 0; ; round++) {
-      const body = { systemInstruction: { parts: [{ text: system }] }, contents, tools: [{ functionDeclarations: tools }], generationConfig: { maxOutputTokens: 8000 } };
+      const body = { systemInstruction: { parts: [{ text: system }] }, contents, tools: [{ functionDeclarations: tools }], generationConfig: { maxOutputTokens: opt.deep ? 24000 : 8000 } }; // her thinking counts as well
       if (round >= most) body.toolConfig = { functionCallingConfig: { mode: 'NONE' } };
       const answer = await ask(settings.key, models(), body, { ...opt, heard: opt.heard && (t => opt.heard(t, written)), pinned, enough: !!written });
+      if (answer.stop === 'MAX_TOKENS' && answer.text && !answer.calls.length && more++ < 2) { // it was longer than one answer may be
+        written += answer.text; pinned = answer.model;
+        contents.push({ role: 'model', parts: answer.parts }, { role: 'user', parts: [{ text: '(A note from the app: your answer was cut off here. Go on exactly where it stopped, without repeating anything.)' }] });
+        continue;
+      }
       if (!answer.calls.length || round >= most) { const all = (written + answer.text).trim(); if (!all) throw new Trouble('other'); return all; }
       if (answer.text.length > ASIDE) written += `${answer.text}\n\n`;
       partial = written.trim();
       pinned = answer.model;
+      if (settings.mode !== 'quick' && answer.calls.some(c => c.name === 'search_web' || isOffice(c.name) || device.plugins?.owner(c.name))) opt = { ...opt, deep: true }; // what she has read deserves thought
       contents.push({ role: 'model', parts: answer.parts });
       const results = [];
       for (const call of answer.calls) results.push({ functionResponse: { ...(call.id && { id: call.id }), name: call.name, response: { result: tools.some(t => t.name === call.name) ? await useTool(call.name, call.args || {}, extra) : 'There is no such tool.' } } });
@@ -190,7 +210,7 @@ ${tasks.filter(t => !t.done).map(t => `- id ${t.id}: ${t.title} (${t.kind}, ${sc
     const plugin = device.plugins?.owner(name);
     if (plugin) {
       doing = `Reading in ${plugin}\u2026`; changed();
-      try { return await device.plugins.use(name, a, extra); } catch (error) { return `That did not work: ${error.message}`; } finally { doing = ''; changed(); }
+      try { return await device.plugins.use(name, a, extra) + (/audit|read|settings/.test(name) && settings.mode !== 'quick' ? READ_NOTE.replace('without opening the file next to it', 'without looking at the records').replace('wanted the file read', 'wanted the records or settings read').replace('exact cells, passages', 'exact records, fields').replace('for a file.', 'for that.') : ''); } catch (error) { return `That did not work: ${error.message}`; } finally { doing = ''; changed(); }
     }
     if (isOffice(name)) {
       if (!settings.office) {
@@ -198,7 +218,7 @@ ${tasks.filter(t => !t.done).map(t => `- id ${t.id}: ${t.title} (${t.kind}, ${sc
         return 'The user has not allowed this yet. A button for it now appears under your answer. Say in one or two sentences what you would read or do, and that what you read goes to Google\u2019s Gemini.';
       }
       doing = `${READING.some(t => t.name === name) ? 'Reading' : 'Working'} in Office\u2026`; changed();
-      try { return await device.office.use(name, a, extra); } catch (error) { return `That did not work: ${error.message}`; } finally { doing = ''; changed(); }
+      try { return await device.office.use(name, a, extra) + (FILES.test(name) && settings.mode !== 'quick' ? READ_NOTE : ''); } catch (error) { return `That did not work: ${error.message}`; } finally { doing = ''; changed(); }
     }
     switch (name) {
       case 'search_web': {
@@ -228,8 +248,18 @@ ${tasks.filter(t => !t.done).map(t => `- id ${t.id}: ${t.title} (${t.kind}, ${sc
         if (problem) return `Not saved: ${problem}`;
         const next = due(t);
         if (!extra.undo.some(u => u.task === t.id)) extra.undo.push({ task: t.id, was });
-        extra.saved = extra.saved.filter(s => s.id !== t.id).concat({ id: t.id, title: t.title, kind: t.kind, when: t.paused ? 'paused' : `${dayName(next, Date.now())}, ${hm(next)}`, often: t.every === 'once' ? '' : scheduleWords(t, Date.now()) });
+        extra.saved = extra.saved.filter(s => s.id !== t.id).concat({ id: t.id, title: t.title, kind: t.kind, when: t.paused ? 'paused' : isOpen(t) ? 'open date' : `${dayName(next, Date.now())}, ${hm(next)}`, often: t.every === 'once' ? '' : scheduleWords(t, Date.now()) });
+        if (isOpen(t)) return 'Saved with an open date. No reminder will come; it stays on the list until it is done or gets a date.';
         return `Saved: ${scheduleWords(t, Date.now())}. Next time: ${t.paused ? 'paused' : longDate(next)}.`;
+      }
+      case 'finish_task': {
+        const t = tasks.find(x => x.id === a.id);
+        if (!t) return 'There is no task with that id.';
+        if (t.every !== 'once') return 'This one comes back regularly, so it can\u2019t be ticked off. The user can pause or delete it.';
+        if (t.done) return 'It was already done.';
+        extra.undo?.push({ task: t.id, was: forBin(t) }); extra.saved?.push({ id: t.id, title: t.title, kind: t.kind, when: 'done', ticked: true });
+        finish(t);
+        return 'Ticked off.';
       }
       case 'delete_task': {
         const t = tasks.find(x => x.id === a.id);
@@ -293,10 +323,11 @@ ${tasks.filter(t => !t.done).map(t => `- id ${t.id}: ${t.title} (${t.kind}, ${sc
   const setPersonality = text => { if (settings.personality && settings.personality !== text) toBin('manner', settings.personality, 'replaced'); settings.personality = text; };
   function putBack(task) { // what was due meanwhile is not made up for
     const t = { ...task, since: Math.max(task.since || 0, Date.now()) }, at = tasks.findIndex(x => x.id === t.id);
-    if (!nextTime(t, t.since)) t.paused = t.done = true;
+    if (!isOpen(t) && !nextTime(t, t.since)) t.paused = t.done = true;
     if (at >= 0) tasks[at] = t; else tasks.push(t);
     save.tasks();
   }
+  function finish(t) { t.done = t.paused = true; t.since = Date.now(); delete t.result; save.tasks(); changed(); }
   const answeredBefore = t => chat.messages.filter(m => m.task === t.id).slice(-4).map(m => `- ${clip(m.text, 400)}`).join('\n') || '- Nothing yet.';
 
   async function runTask(t, at, asked) { // at: when it was due
@@ -310,12 +341,12 @@ ${tasks.filter(t => !t.done).map(t => `- id ${t.id}: ${t.title} (${t.kind}, ${sc
         if (!chat.messages.some(m => m.id === id)) say(t.what, extra);
       } else if (t.kind === 'write') {
         const found = { sources: [], queries: [], actions: [], plans: [], saved: [] };
-        const text = await converse(prompt(0), [{ role: 'user', parts: [{ text: `(This is not the user speaking. It is time for your task "${t.title}": ${t.what}\nWrite the message the user will find, in the language of the task. Earlier times you wrote:\n${answeredBefore(t)}\nDo not repeat those.)` }] }], [TOOLS[0], ...(device.office && settings.office ? READING : []), ...(device.plugins?.tools() || [])], found, { used }).finally(() => { doing = ''; });
+        const text = await converse(prompt(0), [{ role: 'user', parts: [{ text: `(This is not the user speaking. It is time for your task "${t.title}": ${t.what}\nWrite the message the user will find, in the language of the task. Earlier times you wrote:\n${answeredBefore(t)}\nDo not repeat those.)` }] }], [TOOLS[0], ...(device.office && settings.office ? READING : []), ...(device.plugins?.tools() || [])], found, { used, deep: settings.mode !== 'quick' }).finally(() => { doing = ''; });
         say(text, { ...extra, sources: found.sources, queries: found.queries, plans: found.plans });
       } else {
         const found = await lookUp({ question: `${t.what}${t.last ? `\n\nThis was last looked up on ${longDate(t.last)}; what is new since then matters most.` : ''}`, phrases: await phrases(t) });
-        const r = await askJSON(settings.key, character(), `It is ${longDate(Date.now())}. You did your task "${t.title}" for the user: ${t.what}\n\nWHAT YOU FOUND\n${found.text}\n\nYOUR NOTES ABOUT THE USER\n${notesText()}\n\nYOU ALREADY TOLD THEM\n${answeredBefore(t)}\n\nWrite the message the user will find, in your own voice and in the language of the task, as long as it needs, at most 300 words. Only facts from what you found, with the source number such as [2] after each. ${asked ? 'Set worth_telling to true; if there is little, say so.' : 'If there is nothing new or useful, set worth_telling to false and leave the message empty. That is better than filling.'}`,
-          { type: 'OBJECT', properties: { worth_telling: { type: 'BOOLEAN' }, message: { type: 'STRING' } }, required: ['worth_telling', 'message'] }, { used });
+        const r = await askJSON(settings.key, character(), `It is ${longDate(Date.now())}. You did your task "${t.title}" for the user: ${t.what}\n\nWHAT YOU FOUND\n${found.text}\n\nYOUR NOTES ABOUT THE USER\n${notesText()}\n\nYOU ALREADY TOLD THEM\n${answeredBefore(t)}\n\nWrite the message the user will find, in your own voice and in the language of the task: what happened, the figures, why it matters to them and what to watch, as full as the findings allow, up to 700 words, with ## headings when it is long. Only facts from what you found, with the source number such as [2] after each. ${asked ? 'Set worth_telling to true; if there is little, say so.' : 'If there is nothing new or useful, set worth_telling to false and leave the message empty. That is better than filling.'}`,
+          { type: 'OBJECT', properties: { worth_telling: { type: 'BOOLEAN' }, message: { type: 'STRING' } }, required: ['worth_telling', 'message'] }, { used, deep: settings.mode !== 'quick', models: models() });
         if (trim(r.message) && (r.worth_telling || asked)) say(trim(r.message), { ...extra, sources: found.sources, queries: found.queries });
         else result = 'Nothing new worth telling.';
       }
@@ -513,6 +544,7 @@ ${tasks.filter(t => !t.done).map(t => `- id ${t.id}: ${t.title} (${t.kind}, ${sc
         chat.messages.push(m);
         save.chat(); reply(); step();
       },
+      deeper() { if (thinking || !chat.messages.length) return; chat.messages.push({ id: newId(), from: 'me', text: 'More detail', more: true, at: Date.now() }); save.chat(); reply(); step(); },
       retry: reply,
       async setKey(key) { // '' when all is well
         key = trim(key);
@@ -544,9 +576,10 @@ ${tasks.filter(t => !t.done).map(t => `- id ${t.id}: ${t.title} (${t.kind}, ${sc
       pauseTask(id) {
         const t = tasks.find(x => x.id === id);
         if (!t) return;
-        if (t.paused) { if (!nextTime(t, Date.now())) return; t.since = Date.now(); t.paused = false; delete t.done; } else t.paused = true;
+        if (t.paused) { if (!isOpen(t) && !nextTime(t, Date.now())) return; t.since = Date.now(); t.paused = false; delete t.done; } else t.paused = true;
         save.tasks(); changed();
       },
+      finishTask(id) { const t = tasks.find(x => x.id === id); if (t && !t.done) finish(t); },
       deleteTask(id) { const t = tasks.find(x => x.id === id); if (t) toBin('task', forBin(t), 'removed'); tasks = tasks.filter(t => t.id !== id); save.tasks(); changed(); },
       runTask(id) { const t = tasks.find(x => x.id === id); if (t && !working) runTask(t, 0, true); },
       addNote: text => { addNote(text); changed(); },

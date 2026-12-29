@@ -1,7 +1,7 @@
 // Dates, times and repeated tasks. `node mahai/test/schedule.test.mjs`
 import assert from 'node:assert';
 process.env.TZ = 'Indian/Antananarivo';
-const { makeTask, nextTime, readTime, realDate, coming, rhythm, scheduleWords } = await import('../src/schedule.js');
+const { makeTask, nextTime, isOpen, readTime, realDate, coming, rhythm, scheduleWords } = await import('../src/schedule.js');
 const at = s => new Date(s).getTime(), iso = t => new Date(t).toISOString().slice(0, 16), now = at('2027-01-29T10:00+03:00'); // a Friday
 const ask = (a, old) => makeTask(old, { what: 'x', kind: 'remind', every: 'once', ...a }, now);
 const list = (a, n) => { const t = ask(a).task, out = []; for (let x = t.since, i = 0; i < n && (x = nextTime(t, x)); i++) out.push(iso(x)); return out; };
@@ -31,4 +31,7 @@ assert.equal(nextTime({ ...paris, zone: 'Not/There' }, now), nextTime({ ...paris
 
 assert.equal(rhythm(ask({ date: '2027-02-01', time: '9:00', hours: 4 }).task), rhythm(ask({ date: '2027-02-01', time: '09:00' }).task));
 const many = coming([paris, ask({ date: '2027-02-01', time: '09:00' }).task], now); assert.equal(many.length, 21); assert(many.every((x, i) => !i || x.at >= many[i - 1].at));
+// no day yet: never due, last in line, and an older MahAi reads it as a far date
+const open = ask({ every: 'open' }).task; assert(isOpen(open)); assert.equal(open.every, 'once'); assert.equal(nextTime(open, now), 0); assert.equal(scheduleWords(open, now), 'open date'); assert.equal(coming([open], now).length, 0);
+const dated = ask({ every: 'once', date: '2027-02-01', time: '09:00' }, open).task; assert(!isOpen(dated)); assert.deepEqual(iso(nextTime(dated, now)), '2027-02-01T06:00'); assert(isOpen(ask({ every: 'open' }, dated).task)); assert.match(ask({ every: 'once' }, open).problem, /date/i);
 console.log('All well.');

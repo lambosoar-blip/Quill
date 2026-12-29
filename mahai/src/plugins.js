@@ -1,9 +1,10 @@
 // Plugins on the PC. They come only from MahAi's own address, where list.json says what each one is called, may use and may ask.
 // A plugin runs in a closed room (a worker without her data and without a connection). Every request it wants to make passes through here,
-// goes only to the address the user entered, and only if list.json names it as reading. Files and changes always wait for the user's yes.
+// goes only to the address the user entered (or the one `home` list.json fixes for a service that has the same for everybody), and only if
+// list.json names it as reading: `path` and, for a question with a body, what must be in it; `get: true` is for looking without a body. Files and changes always wait for the user's yes.
 import { clip, trim } from './words.js';
 
-const HOME = 'https://quill.lambosoar.workers.dev/plugins/', LEVEL = 1; // LEVEL: what this MahAi can do for a plugin
+const HOME = 'https://quill.lambosoar.workers.dev/plugins/', LEVEL = 2; // LEVEL: what this MahAi can do for a plugin
 const PATIENCE = 170000;
 
 // What runs first in the room: everything that leads out of it is taken away.
@@ -12,6 +13,7 @@ const ROOM = `(() => {
   for (const name of ['indexedDB', 'caches', 'fetch', 'fetchLater', 'XMLHttpRequest', 'WebSocket', 'WebSocketStream', 'WebTransport', 'EventSource', 'importScripts', 'BroadcastChannel', 'Worker', 'SharedWorker', 'RTCPeerConnection', 'navigator', 'postMessage', 'cookieStore'])
     { for (let o = self; o; o = Object.getPrototypeOf(o)) { try { delete o[name]; } catch { /* stays, but is covered below */ } } try { Object.defineProperty(self, name, { value: undefined, configurable: false, writable: false }); } catch { /* gone already */ } }
   self.post = (path, headers, body) => new Promise((good, bad) => { const id = ++n; waiting.set(id, [good, bad]); tell({ ask: id, path, headers, body }); });
+  self.look = (path, headers) => self.post(path, headers, null);
   self.onmessage = async ({ data: d }) => {
     if (d.answer) { const w = waiting.get(d.answer); waiting.delete(d.answer); return d.error ? w[1](new Error(d.error)) : w[0](d.value); }
     try { tell({ done: d.run, value: await (d.name === 'check' ? self.plugin.check(d.settings) : self.plugin.use(d.name, d.args, d.settings)) }); } catch (error) { tell({ done: d.run, error: error.message || 'It did not work.' }); }
@@ -19,7 +21,7 @@ const ROOM = `(() => {
 })();\n`;
 
 const at = (body, path) => path.split('.').reduce((o, k) => o?.[k], body);
-export const reads = (rules, path, body) => rules.some(r => new RegExp(`^(?:${r.path})$`).test(path) && Object.entries(r.body || {}).every(([k, v]) => { const x = at(body, k); return typeof x === 'string' && new RegExp(`^(?:${v})$`).test(x); }));
+export const reads = (rules, path, body) => rules.some(r => !!r.get === (body === null) && new RegExp(`^(?:${r.path})$`).test(path) && Object.entries(r.body || {}).every(([k, v]) => { const x = at(body, k); return typeof x === 'string' && new RegExp(`^(?:${v})$`).test(x); }));
 export function addressOf(words) { // what people paste is often the whole link of the page they are on
   words = trim(words); if (!words) return null;
   try { const u = new URL(/^https?:\/\//i.test(words) ? words : `https://${words}`); return /^https?:$/.test(u.protocol) && !u.username ? u : null; } catch { return null; }
@@ -57,14 +59,14 @@ export function createPlugins({ invoke, store, changed }) {
     rooms.set(p.id, r); return r;
   }
   async function out(p, r, { path, headers, body }) { // the one door
-    path = String(path);
-    if (!/^\/[\w./-]*$/.test(path) || path.includes('..') || path.startsWith('//') || !reads(p.reads, path, body)) throw new Error('MahAi stopped a request that is not on the list of reading requests.');
-    const a = await invoke('web_post', { url: r.base + path, headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    path = String(path); body ??= null; const [road, asks = '', more] = path.split('?');
+    if (!/^\/[\w./-]*$/.test(road) || road.includes('..') || road.startsWith('//') || more !== undefined || (asks && body !== null) || !/^[\w.~%&=,:+()$*-]*$/.test(asks) || !reads(p.reads, road, body)) throw new Error('MahAi stopped a request that is not on the list of reading requests.');
+    const a = await invoke('web_post', { url: r.base + path, headers: { ...headers, 'Content-Type': 'application/json' }, body: body === null ? null : JSON.stringify(body) });
     if (a.status >= 300 && a.status < 400) { let to = ''; try { to = new URL(a.to, r.base).origin; } catch { /* no address */ } throw new Error(to && to !== r.base ? `The server sends visitors on to ${to}. If you know that address, enter it instead.` : 'The server sent the request elsewhere. Check the address.'); }
     return { status: a.status, text: a.text };
   }
   function run(p, name, args, settings) {
-    const u = addressOf(settings.address);
+    const u = addressOf(p.home || settings.address);
     if (!u) return Promise.reject(new Error('The address is missing.'));
     const r = room(p), id = ++r.n; r.base = u.origin;
     return new Promise((good, bad) => {
@@ -88,8 +90,8 @@ export function createPlugins({ invoke, store, changed }) {
     async connect(id, asked) { // '' when the plugin gets an answer with these settings
       const p = have(id), settings = {};
       for (const f of p.fields) { const v = trim(asked[f.id]); settings[f.id] = v || (f.secret ? p.settings[f.id] || '' : ''); if (!settings[f.id] && f.needed) return `Fill in \u201c${f.label}\u201d.`; }
-      const u = addressOf(settings.address); if (!u) return 'This address could not be read. Copy it from the browser while you are signed in.';
-      if (p.who && addressOf(p.settings.address)?.origin !== u.origin && !trim(asked.key)) return 'Enter the key again: the saved one belongs to the other address.';
+      const u = addressOf(p.home || settings.address); if (!u) return 'This address could not be read. Copy it from the browser while you are signed in.';
+      if (p.who && !p.home && addressOf(p.settings.address)?.origin !== u.origin && !trim(asked.key)) return 'Enter the key again: the saved one belongs to the other address.';
       settings.address = u.origin;
       try { const r = await run(p, 'check', {}, settings); p.settings = { ...settings, found: r.found }; p.who = clip(r.who, 160); save(); return ''; } catch (error) { return error.message; }
     },

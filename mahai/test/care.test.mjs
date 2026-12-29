@@ -28,7 +28,7 @@ async function device(browser, url, options = {}) {
     const headers = Object.fromEntries(r.headers); delete headers['content-encoding']; delete headers['content-length']; await route.fulfill({ status: r.status, headers, body: Buffer.from(await r.arrayBuffer()) });
   });
   const d = { page, context, online: true, go: name => page.click(`#nav [data-view=${name}]`), shot: async name => { if (PICTURES) { await sleep(200); await page.screenshot({ path: `${PICTURES}/${name}.png` }); } },
-    words: () => page.$$eval('.msg .words', n => n.map(x => x.textContent)), get: name => page.evaluate(name => new Promise(done => { const o = indexedDB.open('mahai', 1); o.onsuccess = () => { const g = o.result.transaction('kept').objectStore('kept').get(name); g.onsuccess = () => { o.result.close(); done(g.result ?? null); }; }; }), name),
+    words: () => page.$$eval('.msg .words', n => n.map(x => x.textContent)), get: name => page.evaluate(async name => (await (await import(new URL('src/store.js', location).href)).kept(name)) ?? null, name),
     task: async title => ((await d.get('tasks')) || []).find(t => t.title === title),
     ask: async text => { await d.go('talk'); await page.fill('#say', text); await page.click('#send'); await until(`an answer to ${text}`, async () => await page.locator('.dots').count() === 0 && (await page.locator('.msg').last().getAttribute('class')).includes('her') || await page.isVisible('#notice')); await sleep(80); },
     sync: async () => { await page.evaluate(() => document.querySelector('#sync-now').click()); await sleep(500); }, twice: async b => { await b.click(); await b.click(); },

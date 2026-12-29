@@ -18,15 +18,20 @@ function moment(zone, y, m, d, hour, minute) { // m from 0
 const elsewhere = zone => { if (!zone || zone === here()) return ''; try { clockIn(zone, 0); return zone; } catch { return ''; } };
 
 export const KINDS = ['remind', 'search', 'write'], HOW_OFTEN = ['once', 'hours', 'day', 'weekdays', 'week', 'month'];
+// A task with an open date stays on the list until it is done or gets a date. It is kept as a day that never comes,
+// so that a MahAi from before this existed simply never finds it due.
+const NEVER = '9999-12-31';
+export const isOpen = t => t.every === 'once' && t.date === NEVER;
 const FIELDS = ['title', 'what', 'kind', 'every', 'time', 'days', 'day', 'hours', 'date', 'zone', 'paused'];
 const USED = { once: ['date', 'time'], hours: ['hours'], day: ['time'], weekdays: ['time'], week: ['days', 'time'], month: ['day', 'time'] };
 export const rhythm = t => JSON.stringify([t.every, ...(USED[t.every] || []).map(f => t[f])]); // the same for tasks with the same times
 
 export function scheduleWords(t, now) {
-  const words = plainWords(t, now), place = t.every !== 'hours' && elsewhere(t.zone);
+  const words = plainWords(t, now), place = t.every !== 'hours' && !isOpen(t) && elsewhere(t.zone);
   return place ? `${words} (${place.split('/').pop().replace(/_/g, ' ')} time)` : words;
 }
 function plainWords(t, now) {
+  if (isOpen(t)) return 'open date';
   switch (t.every) {
     case 'once': return `once, ${t.date === ymd(now) ? 'today' : t.date} at ${t.time}`;
     case 'hours': return t.hours === 1 ? 'every hour' : `every ${t.hours} hours`;
@@ -37,6 +42,7 @@ function plainWords(t, now) {
   }
 }
 export function nextTime(t, after) { // 0 when there is none
+  if (isOpen(t)) return 0;
   if (t.every === 'hours') return after + t.hours * HOUR;
   const [hour, minute] = t.time.split(':').map(Number), zone = elsewhere(t.zone);
   if (t.every === 'once') {
@@ -73,6 +79,8 @@ export function makeTask(old, asked, now) {
   t.what = clip(trim(t.what), 1500);
   if (!t.what) return { problem: 'Say what it is about.' };
   t.title = clip(trim(t.title), 60) || clip(t.what, 40);
+  if (asked.every === 'open') Object.assign(t, { every: 'once', date: NEVER, time: '09:00' });
+  else if (old && isOpen(old) && !asked.date && (asked.every === 'once' || asked.time)) return { problem: 'Choose a date.' };
   t.kind ||= 'remind';
   if (!KINDS.includes(t.kind)) return { problem: 'Choose what to do: remind, search or write.' };
   if (!HOW_OFTEN.includes(t.every)) return { problem: 'Choose how often.' };
@@ -86,7 +94,7 @@ export function makeTask(old, asked, now) {
   if (t.every === 'once' && !(t.date = trim(t.date))) return { problem: 'Choose a date.' };
   if (t.every === 'once' && !realDate(t.date)) return { problem: 'There is no such date.' };
   t.since = now;
-  if (!t.paused && !nextTime(t, now)) return { problem: 'That moment has already passed.' };
+  if (!t.paused && !isOpen(t) && !nextTime(t, now)) return { problem: 'That moment has already passed.' };
   return { task: t };
 }
 // The coming times of all tasks, for reminders while the app is closed.
