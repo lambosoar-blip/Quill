@@ -1,15 +1,16 @@
 {
- "version": "1.2",
+ "version": "1.2.1",
  "words": [
+  "More radio stations: WBGO TOO, France Culture, France Musique, RFI and BBC World Service",
+  "And, if you do not have version 1.2 yet, a web radio with WBGO, NPR and its stations, and any other by name",
   "Tell Maya what the computer should do: sound, brightness, Wi-Fi, music, windows, files, writing, notes, switching off",
   "Before she deletes or replaces anything she shows a button, and deleted files go to a bin first",
-  "A web radio: WBGO, NPR and its stations, and any other by name",
   "Spotify in a window of its own",
   "Bluetooth headphones and speakers; it is off after every start, so that your keyboard keeps working",
   "Longer answers, and a shorter wait when Google is slow",
   "Making a code for the iPhone works: before, it vanished after a second"
  ],
- "file": "maya-update-1.2.tar.gz",
- "size": 8652892,
- "sha256": "dd5c6946e65004e8b4de2b5591e2a8fce61c23da7b7807049362cd7153c1ab01"
+ "file": "maya-update-1.2.1.tar.gz",
+ "size": 8653218,
+ "sha256": "7f2502be4a66aa1d192b63713d736f5d2a832cc5cd50b8d11578dffc1bfa0e57"
 }
