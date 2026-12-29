@@ -1,0 +1,14 @@
+{
+ "version": "1.1",
+ "words": [
+  "Quill, to write and to read your texts",
+  "A player for music and films",
+  "A calculator, sticky notes and a calendar with Maya's tasks",
+  "Pulse, to see how hard the computer is working",
+  "Maya can open them, and read the text in Quill when you ask her",
+  "The Command key works for copy, paste and save"
+ ],
+ "file": "maya-update-1.1.tar.gz",
+ "size": 3842027,
+ "sha256": "2ce446277d217483efdc600ed467cf8be375c28cfcf0a13d2ab10a06fd4c0172"
+}
