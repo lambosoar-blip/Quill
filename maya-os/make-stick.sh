@@ -76,7 +76,7 @@ sudo -v || stop "Without the password I can't write the stick."
 ( while sleep 50; do sudo -n -v 2>/dev/null || exit; done ) & ALIVE=$!
 trap 'kill $ALIVE 2>/dev/null' EXIT
 diskutil unmountDisk "$D" >/dev/null || stop "The stick is in use. Close its windows and start again."
-say "Copying. This takes 5 to 15 minutes; leave the stick in. (Press Control-T to see how far it is.)"
+say "Copying. This takes 5 to 15 minutes; leave the stick in. Checking it afterwards takes about as long again."
 image | sudo dd of="/dev/r$D" ibs=64k obs=1m 2>/dev/null   # whole pieces: the raw disk refuses odd ones
 [ "${PIPESTATUS[1]}" = 0 ] || stop "The copy stopped before the end. Try again, or try another stick."
 diskutil unmountDisk "$D" >/dev/null 2>&1
