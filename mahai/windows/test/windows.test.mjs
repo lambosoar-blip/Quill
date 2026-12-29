@@ -87,5 +87,5 @@ try {
   assert(seen(), 'the window is there'); seen(true); await until('the window gone', async () => !seen()); await until('her clock goes on', async () => await p.evaluate(() => window.ticks) > 0, 25000); assert(!left);
   spawn(EXE, [], { stdio: 'ignore' }); await until('the window back', async () => seen());
   assert.deepEqual(errors, []); bad = 0; console.log('All well.');
-} catch (e) { console.log(e); console.log('--- done to Office:\n' + log()); try { await p.screenshot({ path: 'pictures/failed.png' }); } catch { /* no page */ } }
+} catch (e) { console.log(e); console.log('--- done to Office:\n' + log()); try { console.log('--- on screen:\n' + (await p.locator('body').innerText()).slice(-1500)); await p.screenshot({ path: 'pictures/failed.png' }); } catch { /* no page */ } }
 app.kill(); process.exit(bad);

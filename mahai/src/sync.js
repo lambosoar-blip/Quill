@@ -199,4 +199,4 @@ function create(app) {
     forget: function (list) { if (S) { list.forEach(function (k) { if (S.rec[k]) S.rec[k].o = 1; }); save(); } }
   };
 }
-export { create, readCode, makeCode, noteKey, plain, print, steady };
+export { create, readCode, showCode, makeCode, noteKey, plain, print, steady };

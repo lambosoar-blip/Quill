@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- policy -->
+<title>MahAi Planning</title>
+<link rel="stylesheet" href="calendar.css">
+</head>
+<body>
+<main id="enter" hidden>
+  <p class="mark">Mah<b>Ai</b></p>
+  <h1>Planning</h1>
+  <p>Everything MahAi has on her list, as a planning you can read or print. It only reads: changes are made in MahAi.</p>
+  <form id="code-form">
+    <label for="code">Sync code</label>
+    <input id="code" type="password" autocomplete="off" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX">
+    <p class="small">In MahAi: Settings, Your other devices. Treat it like a password, because it opens everything MahAi knows. It goes nowhere from here and is forgotten when you close this tab.</p>
+    <p class="problem" id="code-problem" role="status"></p>
+    <p class="row"><button class="button main" id="open">Open the planning</button><button class="button" type="button" id="example">Look at an example</button></p>
+  </form>
+</main>
+<div id="app" hidden>
+  <header>
+    <p class="mark">Mah<b>Ai</b> <span>Planning</span></p>
+    <nav id="views" aria-label="View"><button data-view="plan">Planning</button><button data-view="week">Week</button><button data-view="month">Month</button></nav>
+    <div class="move"><button id="back" aria-label="Earlier">&#8249;</button><button id="today">Today</button><button id="on" aria-label="Later">&#8250;</button></div>
+    <button class="button" id="print">Print or PDF</button>
+  </header>
+  <main id="page"></main>
+  <footer><p id="state" class="small" role="status"></p><p class="row"><label><input type="checkbox" id="repeats" checked> Show repeating tasks</label><button class="link" id="close">Close the planning</button></p></footer>
+</div>
+<dialog id="card" aria-labelledby="card-title"></dialog>
+<script type="module" src="calendar.js"></script>
+</body>
+</html>
