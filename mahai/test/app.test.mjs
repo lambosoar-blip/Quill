@@ -52,6 +52,16 @@ try {
   await p.fill('#who-name', 'Miora'); await p.click('#who-form button'); await p.waitForSelector('#say');
   assert(/Hello, Miora/.test((await phone.words())[0]));
 
+  // what she writes before using a tool stays in the answer; a mere "one moment" does not
+  const full = 'Take the lease. It costs more over five years, but it keeps the cash you need in March, and the van can go back when the contract ends.';
+  const both = (text, ...c) => { const a = say(text); a.candidates[0].content.parts.push(...call(...c).candidates[0].content.parts); return a; };
+  google = (body, last) => last.parts[0].functionResponse ? say('Noted, by the way.') : both(full, 'forget', { note: 'They are weighing a lease.' });
+  await phone.ask('Lease or buy the van?'); assert.equal((await phone.words()).at(-1), `${full}Noted, by the way.`);
+  google = (body, last) => last.parts[0].functionResponse ? say(full) : both('One moment.', 'forget', { note: 'The van is for deliveries.' });
+  await phone.ask('And for deliveries?'); assert.equal((await phone.words()).at(-1), full);
+  google = (body, last) => last.parts[0].functionResponse ? { candidates: [{ content: { role: 'model', parts: [] }, finishReason: 'STOP' }] } : both(full, 'forget', { note: 'Cash is tight in March.' });
+  await phone.ask('Sure?'); assert.equal((await phone.words()).at(-1), full);
+
   // talk: a draft card, a lost connection, a search with its source, a note
   google = (body, last, text) => text.includes('mail') ? say('Here it is. I left out the word "synergy". You are welcome.\n\n```draft\nDear Mr Rakoto,\n\nThank you for your patience. The contract will reach you on Tuesday.\n\nKind regards,\nMiora\n```') : say('Fine.');
   await phone.ask('Write a short mail to Mr Rakoto: the contract comes Tuesday');

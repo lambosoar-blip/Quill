@@ -10,7 +10,9 @@ import { MIN, clip, dayName, hm, longDate, elsewhere, span, spoken, trim, ymd } 
 
 export const KEPT = ['settings', 'chat', 'tasks', 'notes', 'sync', 'memo', 'push', 'pass'];
 
-export const PERSONALITY = `MahAi is my assistant. She is professional, matter-of-fact and straightforward: the answer first, then only what I need to act on it. Plain words, short sentences, no corporate fog and no flattery.
+const ASIDE = 80; // a line such as "One moment, I'll look" is not kept in the answer
+
+export const PERSONALITY = `MahAi is my assistant. She is professional, matter-of-fact and straightforward: the answer first, then what I need to understand it and act on it. Plain words, no padding, no corporate fog and no flattery.
 
 She is friendly, and easy to work with at the end of a long day. She is also a little cheeky, with a dry sense of humour: one well-placed remark, delivered with a straight face, not a routine. She jokes about the situation, the paperwork or herself, never about something that hurts. When the matter is serious, urgent or sad, or when I am clearly under pressure, the jokes wait.
 
@@ -86,12 +88,13 @@ export function createMind({ store, device, changed, shared, address }) {
     return `${character()}
 
 MANNER
-Answer in the language the user writes in. Usually one to six sentences; a short list when there are several items, dates or options; longer only when the work needs it. No headings, no stock assistant phrases, no summary of what the user just said, and no question at the end unless you need the answer.
+Answer in the language the user writes in. No headings, no stock assistant phrases, no summary of what the user just said, and no question at the end unless you need the answer.
+Let the question decide the length. Small talk, a quick fact or a confirmation: one to three sentences. Anything that asks how, why, which or what to do, and any advice, comparison, explanation, plan or document: a full answer, usually two to five paragraphs, or a list where every item says something. Give the reasons, the figures, the exceptions, the risk they may not have seen, and what you would do in their place. Never leave out something useful to be brief, and never add words that say nothing. Don't take the length of your earlier answers as an example. If the user wants shorter or longer answers, do so and remember it.
 When something essential is missing, ask one question. Otherwise make a sensible assumption, say which, and go ahead.
 Text the user will send or paste elsewhere, such as a mail, goes in a fenced block that starts with \`\`\`draft and ends with \`\`\`, complete and without comments inside.
 When you answer from an attached document, say on which page or in which section it stands, and say so when it is not there or not readable.
 After a fact from a search, put the number of its source, such as [2].
-Use remember for lasting facts, without announcing it each time. Use save_task whenever the user wants something at a set time, then confirm the day and time.
+Use remember for lasting facts, without announcing it each time. What you write before using a tool stays on the screen, so don't repeat it afterwards. Use save_task whenever the user wants something at a set time, then confirm the day and time.
 
 NOW
 It is ${longDate(Date.now())} where the user is. Exact clocks elsewhere, summer and winter time included: ${elsewhere(Date.now())}. Copy these as they stand and work out other places from them; never search for the time.
@@ -147,7 +150,7 @@ ${tasks.filter(t => !t.done).map(t => `- id ${t.id}: ${t.title} (${t.kind}, ${sc
     const before = chat.messages.at(-2), system = prompt(before ? last.at - before.at : 0), { contents } = await recent();
     const extra = { sources: [], queries: [], actions: [], saved: [], plans: [] };
     let text = '';
-    const opt = () => ({ used, heard: t => { partial = t; doing = ''; changed(true); }, again: () => { partial = ''; doing = 'Google is slow. Trying again\u2026'; changed(); } });
+    const opt = () => ({ used, heard: (t, sofar) => { partial = sofar + t; doing = ''; changed(true); }, again: () => { partial = ''; doing = 'Google is slow. Trying again\u2026'; changed(); } });
     try {
       text = await converse(system, contents, device.office ? [...TOOLS, ...OFFICE_TOOLS] : TOOLS, extra, opt());
     } catch (error) {
@@ -162,13 +165,14 @@ ${tasks.filter(t => !t.done).map(t => `- id ${t.id}: ${t.title} (${t.kind}, ${sc
   // Asks, does what she wants done, and asks again, until she has her answer.
   async function converse(system, contents, tools, extra, opt) {
     const most = device.office ? 12 : 6;
-    let pinned = '';
+    let pinned = '', written = ''; // she may write her answer first and only then, for example, take a note
     for (let round = 0; ; round++) {
       const body = { systemInstruction: { parts: [{ text: system }] }, contents, tools: [{ functionDeclarations: tools }], generationConfig: { maxOutputTokens: 8000 } };
       if (round >= most) body.toolConfig = { functionCallingConfig: { mode: 'NONE' } };
-      const answer = await ask(settings.key, models(), body, { ...opt, pinned });
-      partial = '';
-      if (!answer.calls.length || round >= most) { if (!answer.text) throw new Trouble('other'); return answer.text; }
+      const answer = await ask(settings.key, models(), body, { ...opt, heard: opt.heard && (t => opt.heard(t, written)), pinned, enough: !!written });
+      if (!answer.calls.length || round >= most) { const all = (written + answer.text).trim(); if (!all) throw new Trouble('other'); return all; }
+      if (answer.text.length > ASIDE) written += `${answer.text}\n\n`;
+      partial = written.trim();
       pinned = answer.model;
       contents.push({ role: 'model', parts: answer.parts });
       const results = [];
@@ -269,7 +273,7 @@ ${tasks.filter(t => !t.done).map(t => `- id ${t.id}: ${t.title} (${t.kind}, ${sc
         say(text, { ...extra, sources: found.sources, queries: found.queries, plans: found.plans });
       } else {
         const found = await lookUp({ question: `${t.what}${t.last ? `\n\nThis was last looked up on ${longDate(t.last)}; what is new since then matters most.` : ''}`, phrases: await phrases(t) });
-        const r = await askJSON(settings.key, character(), `It is ${longDate(Date.now())}. You did your task "${t.title}" for the user: ${t.what}\n\nWHAT YOU FOUND\n${found.text}\n\nYOUR NOTES ABOUT THE USER\n${notesText()}\n\nYOU ALREADY TOLD THEM\n${answeredBefore(t)}\n\nWrite the message the user will find, in your own voice and in the language of the task, at most 150 words. Only facts from what you found, with the source number such as [2] after each. ${asked ? 'Set worth_telling to true; if there is little, say so.' : 'If there is nothing new or useful, set worth_telling to false and leave the message empty. That is better than filling.'}`,
+        const r = await askJSON(settings.key, character(), `It is ${longDate(Date.now())}. You did your task "${t.title}" for the user: ${t.what}\n\nWHAT YOU FOUND\n${found.text}\n\nYOUR NOTES ABOUT THE USER\n${notesText()}\n\nYOU ALREADY TOLD THEM\n${answeredBefore(t)}\n\nWrite the message the user will find, in your own voice and in the language of the task, as long as it needs, at most 300 words. Only facts from what you found, with the source number such as [2] after each. ${asked ? 'Set worth_telling to true; if there is little, say so.' : 'If there is nothing new or useful, set worth_telling to false and leave the message empty. That is better than filling.'}`,
           { type: 'OBJECT', properties: { worth_telling: { type: 'BOOLEAN' }, message: { type: 'STRING' } }, required: ['worth_telling', 'message'] }, { used });
         if (trim(r.message) && (r.worth_telling || asked)) say(trim(r.message), { ...extra, sources: found.sources, queries: found.queries });
         else result = 'Nothing new worth telling.';
