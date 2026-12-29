@@ -17,9 +17,9 @@ jobs:
           sed "s/@V@/9/; s/@SUM@/$(s web/maya-update-9.cpio)/; s/@BOOT@/$(s web/BOOTX64.EFI)/; s/@START@/$(s web/start.cfg)/" maya-os/update-stick.sh > t/update.sh
           (cd web; python3 -m http.server 8123 >/dev/null 2>&1 &); sleep 2; export MAYA_FROM=http://127.0.0.1:8123
           echo '--- no stick'; if /bin/bash t/update.sh; then exit 1; fi
-          hdiutil create -size 2g -type SPARSE -layout NONE t/stick >/dev/null
+          hdiutil create -size 16g -type SPARSE -layout NONE t/stick >/dev/null
           D=$(hdiutil attach -nomount t/stick.sparseimage | head -1 | awk '{print $1}')
-          sudo gpt create "$D"; sudo gpt add -i 1 -b 2048 -s 131072 -t efi "$D"; sleep 2; diskutil unmountDisk "$D" || true
+          diskutil eraseDisk JHFS+ other GPT "$D" >/dev/null; diskutil list "$D"; diskutil unmountDisk "$D"
           sudo newfs_msdos -F 32 -v MAYASTART "${D}s1" >/dev/null; mkdir v; sudo mount -t msdos "${D}s1" v; diskutil list "$D"
           sudo mkdir -p v/EFI/BOOT; echo old | sudo tee v/EFI/BOOT/BOOTX64.EFI >/dev/null; sudo umount v
           echo '--- for real'; /bin/bash t/update.sh | tee out.txt; grep -q 'update is on the stick' out.txt
