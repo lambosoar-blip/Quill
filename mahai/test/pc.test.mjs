@@ -16,7 +16,7 @@ try {
   const p = await browser.newPage({ viewport: { width: 1100, height: 760 }, deviceScaleFactor: 2 }), done = [], asked = [], cells = [[1, 1, null, 'Total']];
   for (let r = 2; r <= 9; r++) cells.push([r, 1, null, r * 10], [r, 2, r === 5 ? null : `=A${r}*2`, r * 20]);
   const office = { status: { excel: { installed: true } }, excel_read: { name: 'Budget.xlsx', front: 'Sales', selected: 'B5', sheets: [{ name: 'Sales', hidden: false, hiddenRows: [], hiddenCols: [], cells }] }, excel_change: { copy: 'C:\\Users\\M\\Documents\\MahAi copies\\Budget.xlsx', trouble: [], undo: { document: 'Budget.xlsx', old: [{}] } }, excel_undo: {}, word_read: { name: 'Letter.docx', text: 'Dear Sir', selected: '' } };
-  await p.exposeFunction('pretend', (command, args) => { done.push([command, args]); if (command !== 'office') return true; if (args.what === 'mail_list') throw new Error('Outlook is not open'); return office[args.what]; });
+  await p.exposeFunction('pretend', (command, args) => { done.push([command, args]); if (command === 'seal') return `sealed ${args.text}`; if (command === 'unseal') return args.sealed.slice(7); if (command !== 'office') return true; if (args.what === 'mail_list') throw new Error('Outlook is not open'); return office[args.what]; });
   await p.addInitScript(() => { window.__TAURI_INTERNALS__ = { invoke: (c, a) => window.pretend(c, a) }; });
   const errors = []; p.on('pageerror', e => errors.push(String(e)));
   let google;
@@ -42,6 +42,7 @@ try {
   const book = readdirSync(files).find(f => f.endsWith('.xlsx')); await p.setInputFiles('#pick', `${files}/${book}`); await until('the file', async () => (await p.textContent('body')).includes(book)); google = () => 'Read.'; await p.fill('#say', 'And this?'); await p.keyboard.press('Enter'); await until('the reading', async () => JSON.stringify(asked.at(-1).contents).includes('WHAT FIXED RULES FOUND'));
 
   await p.click('#nav [data-view=settings]'); await until('the settings', async () => await p.isChecked('#s-office') && await p.isChecked('#s-start')); if (PICTURES) await p.screenshot({ path: `${PICTURES}/pc-settings.png` });
+  assert.match(await p.evaluate(async () => (await (await import('/src/store.js')).peek('settings')).locked), /^sealed .*"key":"k"/, 'Windows locks the key'); await p.reload(); await p.waitForSelector('#say'); // and opens it again
   await p.evaluate(() => window.mahaiTick()); assert.deepEqual(errors, []); bad = 0; console.log('All well.');
 } catch (e) { console.log(e); }
 await browser.close(); web.close(); process.exit(bad);

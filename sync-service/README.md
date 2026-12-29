@@ -10,4 +10,5 @@ A small Cloudflare Worker. Each code has a locker of its own (a Durable Object w
 - The merging is in `maya/src/sync.js`, used by both apps. Its `ADDRESS` is where this service runs. While it is empty, both apps hide everything about sync.
 - This repository's copy runs at `quill.lambosoar.workers.dev`. Cloudflare builds it again after every change on `main`, with **Root directory** set to `sync-service`. Without that setting it would serve the whole repository as a website instead.
 - `npm install && npm test` runs the real service on your own computer with several pretend devices.
+- **MahAi**'s page is served from here too (`assets` in `wrangler.jsonc`), so she has an address of her own.
 - **MahAi** (`mahai/`) uses the same service with keys of its own, so a Maya code never opens a MahAi locker. Her devices can also leave the times of coming reminders (`/push`), each with its words locked. At that time the service wakes the devices through the push service of their maker, and they fetch the words (`/due`). For this part it does see when something is due.

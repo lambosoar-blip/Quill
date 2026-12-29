@@ -1,0 +1,2 @@
+# The seal of a plugin is made of its exact bytes, so Windows must not change the line ends.
+mahai/plugins/* text eol=lf

@@ -1,13 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "MahAi",
-  "version": "1.1.0",
+  "version": "1.4.0",
   "identifier": "app.mahai.windows",
   "build": { "frontendDist": "../page" },
   "app": {
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost https://generativelanguage.googleapis.com https://quill.lambosoar.workers.dev https://mcp.parallel.ai https://mcp.exa.ai https://api.tavily.com https://en.wikipedia.org https://api.open-meteo.com https://geocoding-api.open-meteo.com; object-src 'none'; frame-src 'none'; form-action 'none'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost https://generativelanguage.googleapis.com https://quill.lambosoar.workers.dev https://mcp.parallel.ai https://mcp.exa.ai https://api.tavily.com https://en.wikipedia.org https://api.open-meteo.com https://geocoding-api.open-meteo.com; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; form-action 'none'"
     }
   },
   "bundle": {

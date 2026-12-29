@@ -19,8 +19,17 @@ function inline(into, text, sources) {
   into.append(text.slice(at));
 }
 function blocks(into, text, sources) {
-  let list = null, para = null;
-  for (const raw of text.split('\n')) {
+  let list = null, para = null, table = null;
+  const cells = row => row.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g, '|').trim()), lines = text.split('\n');
+  for (const [i, raw] of lines.entries()) {
+    if (table || (/^\s*\|.*\|/.test(raw) && /^\s*\|?[\s:|-]*-[\s:|-]*$/.test(lines[i + 1] || ''))) { // a table: a line of names, a line of dashes, then rows
+      if (/^\s*\|/.test(raw)) {
+        if (!table) { table = el('table'); const box = el('div', null, 'grid'); box.append(table); into.append(box); list = para = null; }
+        else if (/^[\s:|-]+$/.test(raw)) continue;
+        const tr = el('tr'); for (const c of cells(raw)) { const td = el(table.children.length ? 'td' : 'th'); inline(td, c, sources); tr.append(td); } table.append(tr); continue;
+      }
+      table = null;
+    }
     const line = raw.trimEnd(), item = /^\s*(?:([-*\u2022])|(\d+)[.)])\s+(.*)$/.exec(line);
     if (!line.trim()) { para = null; continue; }
     if (item) {
@@ -29,9 +38,11 @@ function blocks(into, text, sources) {
       const li = el('li'); inline(li, item[3], sources); list.append(li); para = null; continue;
     }
     list = null;
-    if (para) para.append(el('br')); else into.append(para = el('p'));
     const head = /^#{1,6}\s+(.*)$/.exec(line);
-    if (head) { const b = el('strong'); inline(b, head[1], sources); para.append(b); para = null; } else inline(para, line, sources);
+    if (head) { const h = el('h3'); inline(h, head[1].replace(/^\*\*(.*)\*\*$/, '$1'), sources); into.append(h); para = null; continue; }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { para = null; continue; } // a ruled line says nothing here
+    if (para) para.append(el('br')); else into.append(para = el('p'));
+    inline(para, line, sources);
   }
 }
 // draft(text) makes the card for a text that will be sent or pasted elsewhere.

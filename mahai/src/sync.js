@@ -6,10 +6,11 @@
 // Records are locked on the device with keys made from the sync code. The service never gets the code.
 //
 // The app gives: load/save (what this device has already shared), collect (what there is now), apply (take over changes),
-// send (network), and four functions for locking (see locks.js).
+// send (network), merge (see take), and four functions for locking (see locks.js).
 'use strict';
 var ADDRESS = 'https://quill.lambosoar.workers.dev'; // the service of sync-service/
 var LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // without I, L, O and U, which are easy to misread
+var RECENT = 600000; // a change this fresh may have crossed another one on its way
 var MOST = 100, MOST_SIZE = 1500000;
 
 function check(code) { var c = 11; for (var i = 0; i < 24; i++) c = (c * 3 + LETTERS.indexOf(code.charAt(i))) % 32; return LETTERS.charAt(c); }
@@ -41,7 +42,8 @@ function print(text) { // a short fingerprint, only to notice changes
 
 function create(app) {
   var S = app.load() || null, keys = null, busy = false, again = false, problem = '';
-  // S: { code, device, since, made (the locker exists), joined, last, rec: { key: { t, h, x (removed), d (to be sent), o (gone from here only) } } }
+  // S: { code, device, since, made (the locker exists), joined, last, rec: { key: { t, h, x (removed), d (to be sent), o (gone from here only),
+  // m (changed here last), b (what all devices last agreed on, for records that can be merged) } } }
   function save() { app.save(S); }
   function state() { return { on: !!S, code: S ? showCode(S.code) : '', last: S ? S.last : 0, busy: busy, problem: problem, push: !!(S && S.push) }; }
   function address() { return (app.address || ADDRESS).replace(/\/$/, ''); }
@@ -57,11 +59,12 @@ function create(app) {
       r = S.rec[k]; h = print(steady(have[k].v));
       if (r && r.h === h && !r.x) { delete r.o; continue; }
       // On a device that joins, what has no time of its own is older than what is in the locker.
-      S.rec[k] = { t: r ? Math.max(now, r.t + 1) : have[k].t || (S.joined ? 1 : now), h: h, d: 1 };
+      S.rec[k] = { t: r ? Math.max(now, r.t + 1) : have[k].t || (S.joined ? 1 : now), h: h, d: 1, m: 1 };
+      if (r && r.b !== undefined) S.rec[k].b = r.b;
     }
     for (k in S.rec) if (!Object.prototype.hasOwnProperty.call(have, k)) {
       r = S.rec[k];
-      if (!r.x && !r.o) S.rec[k] = { t: Math.max(now, r.t + 1), h: '', x: 1, d: 1 };
+      if (!r.x && !r.o) S.rec[k] = { t: Math.max(now, r.t + 1), h: '', x: 1, d: 1, m: 1 };
     }
     return have;
   }
@@ -71,10 +74,19 @@ function create(app) {
       if (!n || typeof n.k !== 'string' || typeof n.t !== 'number') return;
       var r = S.rec[n.k], gone = n.v === null || n.v === undefined, h = gone ? '' : print(steady(n.v));
       if (r && r.t === n.t && r.h === h) { delete r.d; return; }
-      if (r && (r.t > n.t || (r.t === n.t && r.h > h))) { r.d = 1; return; } // ours is newer; the service should have it
+      var newer = r && (r.t > n.t || (r.t === n.t && r.h > h)), both = r && r.d && !r.x && !gone && r.b !== undefined && have[n.k] && app.merge ? app.merge(n.k, r.b, have[n.k].v, n.v, newer) : null;
+      if (both) { // changed here and there since they last agreed: both changes are kept where they don't touch
+        h = print(steady(both.v));
+        S.rec[n.k] = h === print(steady(n.v)) ? { t: n.t, h: h, b: n.v } : { t: Math.max(app.now(), r.t, n.t) + 1, h: h, b: n.v, d: 1, m: 1 };
+        changes.push({ k: n.k, v: both.v, had: have[n.k].v, lost: both.lost });
+        return;
+      }
+      if (newer) { r.d = 1; return; } // ours is newer; the service should have it
       if (gone && (!r || r.x)) { S.rec[n.k] = { t: n.t, h: '', x: 1 }; return; }
+      var had = have[n.k] ? have[n.k].v : undefined, change = { k: n.k, v: gone ? null : n.v, had: had }, late = r && !r.x && had !== undefined && (r.d || (r.m && app.now() - r.t < RECENT));
+      if (late) change.lost = had; // changed on both sides; the app may want to keep what lost
       S.rec[n.k] = { t: n.t, h: h }; if (gone) S.rec[n.k].x = 1;
-      changes.push({ k: n.k, v: gone ? null : n.v, had: have[n.k] ? have[n.k].v : undefined });
+      changes.push(change);
     });
     if (!changes.length) return;
     app.apply(changes);
@@ -82,9 +94,10 @@ function create(app) {
     have = app.collect();
     changes.forEach(function (c) {
       var r = S.rec[c.k];
-      if (have[c.k]) { r.h = print(steady(have[c.k].v)); delete r.x; } else if (!r.x) r.o = 1;
+      if (have[c.k]) { r.h = print(steady(have[c.k].v)); delete r.x; if (!r.d) agree(c.k, r, have[c.k].v); } else if (!r.x) r.o = 1;
     });
   }
+  function agree(k, r, v) { if (app.merge && app.merge(k)) r.b = JSON.parse(JSON.stringify(v)); }
   function fail(text, off) { busy = false; again = false; problem = text; if (off) { S = null; keys = null; } if (S || off) save(); app.changed(); }
   function withKeys(go) {
     if (keys) return go();
@@ -120,7 +133,7 @@ function create(app) {
           return fail(status === 413 ? 'The sync space is full.' : status === 429 ? 'Too many new codes today. Try again tomorrow.' : status === 403 ? 'This code was not accepted.' : status ? 'The sync service has a problem (' + status + '). It will try again.' : 'No connection. It will try again.', status === 403 || (status === 429 && !S.made));
         }
         S.made = true;
-        put.forEach(function (p) { var r = S.rec[p.k]; if (r && r.t === p.t) delete r.d; });
+        put.forEach(function (p) { var r = S.rec[p.k]; if (r && r.t === p.t) { delete r.d; if (p.v) agree(p.k, r, p.v); } });
         var records = [];
         each(data.items, function (item, next) {
           app.unlock(keys.enc, keys.mac, item.id, item.blob, function (words) {
@@ -149,7 +162,7 @@ function create(app) {
         var words = JSON.stringify({ k: k, t: r.t, v: r.x ? null : have[k].v });
         if (words.length > 60000) { delete r.d; app.log('sync: too long to share: ' + k.slice(0, 20)); continue; }
         if (lot.length >= MOST || (lot.length && size + words.length > MOST_SIZE)) break;
-        size += words.length; lot.push({ k: k, t: r.t, words: words });
+        size += words.length; lot.push({ k: k, t: r.t, words: words, v: r.x ? null : have[k].v });
       }
       each(lot, function (p, next) {
         app.hmac(keys.name, null, p.k, function (h) {
@@ -186,4 +199,4 @@ function create(app) {
     forget: function (list) { if (S) { list.forEach(function (k) { if (S.rec[k]) S.rec[k].o = 1; }); save(); } }
   };
 }
-export { create, readCode, makeCode, noteKey, plain, print, steady };
+export { create, readCode, showCode, makeCode, noteKey, plain, print, steady };

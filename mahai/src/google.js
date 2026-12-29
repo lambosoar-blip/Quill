@@ -7,7 +7,11 @@ const THINK = { 'gemini-3.8-flash': 'low', 'gemini-3.6-flash': 'minimal', 'gemin
 // 3.8 Flash is the sharpest, but it often keeps people waiting for minutes, so it only stands in for the others.
 export const THOROUGH = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
 export const QUICK = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
+// For documents, advice and explanations the thinking is worth waiting for. Without it the answers come out thin.
+const THINK_DEEP = { 'gemini-3.8-flash': 'low', 'gemini-3.6-flash': 'medium', 'gemini-3.5-flash-lite': 'medium', 'gemini-3.1-flash-lite': 'medium', 'gemini-flash-latest': 'low' };
 const FIRST_WORD = 25000, BETWEEN = 25000, PATIENCE = 2500; // after PATIENCE without a word, a second model is asked as well
+// The second one is a lighter model. When depth counts, it gets its turn only if the first one stays silent for long.
+const DEEP = { first: 70000, between: 45000, patience: 18000 };
 
 const WHY = {
   key: 'Google did not accept the Gemini key. Copy it again from Google\u2019s page and paste it once more.',
@@ -25,9 +29,9 @@ export class Trouble extends Error { constructor(kind, detail = '') { super(WHY[
 const resting = new Map(), wait = ms => new Promise(done => setTimeout(done, ms));
 export const wakeAll = () => resting.clear();
 
-async function once(key, model, body, { heard, first = FIRST_WORD, stop = new AbortController() }) {
+async function once(key, model, body, { heard, deep, first = deep ? DEEP.first : FIRST_WORD, stop = new AbortController() }) {
   let alarm = setTimeout(() => stop.abort('slow'), first);
-  const again = () => { clearTimeout(alarm); alarm = setTimeout(() => stop.abort('slow'), BETWEEN); };
+  const again = () => { clearTimeout(alarm); alarm = setTimeout(() => stop.abort('slow'), deep ? DEEP.between : BETWEEN); };
   try {
     const response = await fetch(`${API}models/${model}:streamGenerateContent?alt=sse`, { method: 'POST', signal: stop.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
     if (!response.ok) return { status: response.status, why: await response.text() };
@@ -83,11 +87,11 @@ function firstToSpeak(key, model, queue, bodyFor, opt, rest) {
       });
     };
     start(model);
-    if (opt.heard && !opt.search) timer = setTimeout(() => { if (queue.length) start(queue.shift()); }, PATIENCE);
+    if (opt.heard && !opt.search) timer = setTimeout(() => { if (queue.length) start(queue.shift()); }, opt.deep ? DEEP.patience : PATIENCE);
   });
 }
 
-// opt: search (its limits are counted apart), pinned (the model that made the last tool call), heard(text so far),
+// opt: deep (think it through), search (its limits are counted apart), pinned (the model that made the last tool call), heard(text so far),
 // again() when a new attempt starts, first (how long to wait for the first word), enough (she may have nothing to add), used(model) for the count.
 export async function ask(key, models, body, opt = {}) {
   const tag = opt.search ? 'search ' : '', awake = models.filter(m => (resting.get(tag + m) || 0) < Date.now());
@@ -98,7 +102,8 @@ export async function ask(key, models, body, opt = {}) {
     const bodyFor = m => {
       const b = structuredClone(body);
       b.generationConfig ||= {};
-      if (thinking && THINK[m]) b.generationConfig.thinkingConfig = { thinkingLevel: THINK[m] };
+      const level = (opt.deep ? THINK_DEEP : THINK)[m];
+      if (thinking && level) b.generationConfig.thinkingConfig = { thinkingLevel: level };
       // A tool call remembers which model made it. When another one goes on, Google asks for this word instead.
       if (opt.pinned && opt.pinned !== m) for (const c of b.contents) for (const p of c.parts) if (p.thoughtSignature) p.thoughtSignature = 'skip_thought_signature_validator';
       return b;
@@ -130,9 +135,9 @@ export async function ask(key, models, body, opt = {}) {
   throw new Trouble(limited ? 'limit' : 'other', detail);
 }
 export async function askJSON(key, system, prompt, schema, opt) {
-  const answer = await ask(key, QUICK, {
+  const answer = await ask(key, opt?.models || QUICK, {
     systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }],
-    generationConfig: { maxOutputTokens: 5000, responseMimeType: 'application/json', responseSchema: schema }
+    generationConfig: { maxOutputTokens: opt?.deep ? 16000 : 5000, responseMimeType: 'application/json', responseSchema: schema }
   }, opt);
   try { return JSON.parse(answer.text.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { throw new Trouble('other', 'no JSON'); }
 }

@@ -1,6 +1,6 @@
 {
   "name": "mahai-windows",
-  "version": "1.1.0",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
   "scripts": { "page": "node scripts/page.mjs", "build": "npm run page && tauri build" },

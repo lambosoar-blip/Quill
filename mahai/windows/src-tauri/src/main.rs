@@ -3,6 +3,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod com;
 mod office;
+mod vault;
+mod web;
 
 use serde_json::Value;
 use std::{sync::mpsc, thread, time::Duration};
@@ -43,6 +45,35 @@ fn open_page(app: AppHandle, url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn web_post(url: String, headers: Value, body: Option<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || web::ask(&url, &headers, body)).await.map_err(|e| e.to_string())?
+}
+
+// Text files a plugin made, after the user's yes. They go to Documents, MahAi files, and never over an older one.
+#[tauri::command]
+fn keep_files(app: AppHandle, files: Value) -> Result<Value, String> {
+    let folder = office::documents()?.join("MahAi files");
+    std::fs::create_dir_all(&folder).map_err(|e| format!("The folder could not be made: {e}"))?;
+    let (mut names, mut last) = (vec![], None);
+    for f in files.as_array().into_iter().flatten() {
+        let clean: String = f["name"].as_str().unwrap_or("").chars().map(|c| if c.is_control() || "\\/:*?\"<>|".contains(c) { ' ' } else { c }).collect();
+        let stem = clean.trim().strip_suffix(".csv").ok_or("MahAi saves only .csv files.")?.trim_matches(|c| c == '.' || c == ' ').to_string();
+        if stem.is_empty() { return Err("The file has no name.".into()); }
+        let path = (1..).map(|n| folder.join(if n == 1 { format!("{stem}.csv") } else { format!("{stem} ({n}).csv") })).find(|p| !p.exists()).ok_or("The file could not be saved.")?;
+        std::fs::write(&path, f["text"].as_str().unwrap_or("")).map_err(|e| format!("The file could not be saved: {e}"))?;
+        names.push(path.file_name().unwrap_or_default().to_string_lossy().into_owned());
+        last = Some(path);
+    }
+    if let Some(path) = last { let _ = app.opener().reveal_item_in_dir(path); }
+    Ok(serde_json::json!({ "folder": "Documents, MahAi files", "names": names }))
+}
+
+#[tauri::command]
+fn seal(text: String) -> Result<String, String> { vault::seal(&text) }
+#[tauri::command]
+fn unseal(sealed: String) -> Result<String, String> { vault::unseal(&sealed) }
+
+#[tauri::command]
 fn notify(app: AppHandle, title: String, body: String) -> Result<(), String> {
     use tauri_winrt_notification::{Sound, Toast};
     // An installed app is known to Windows by its identifier; one that was only copied borrows a name that always exists.
@@ -69,7 +100,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--quiet"])))
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![office, open_page, notify, autostart])
+        .invoke_handler(tauri::generate_handler![office, open_page, web_post, keep_files, seal, unseal, notify, autostart])
         .setup(|app| {
             let (send, receive) = mpsc::channel::<Ask>();
             thread::spawn(move || { // Office wants to be spoken to from one thread

@@ -2,11 +2,16 @@
 import { createMind, KEPT, PERSONALITY } from './mind.js';
 import { openStore } from './store.js';
 import { createOffice } from './office.js';
+import { createPlugins } from './plugins.js';
+import { createPlugView } from './plugview.js';
 import { createPush } from './push.js';
 import { ACCEPT } from './files.js';
 import { rich } from './rich.js';
-import { due, scheduleWords } from './schedule.js';
-import { DAY, dayName, hm, isWeb, spoken, ymd } from './words.js';
+import { due, isOpen, scheduleWords } from './schedule.js';
+import { good } from './plan.js';
+import { createPlanning } from './planning.js';
+import { move } from './move.js';
+import { DAY, clip, dayName, hm, isWeb, spoken, ymd } from './words.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, ...inside) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...inside.filter(x => x != null && x !== '')); return n; };
@@ -64,10 +69,11 @@ const drawn = {};
 const once = (name, value, act) => { const mark = JSON.stringify(value); if (drawn[name] !== mark) { drawn[name] = mark; act(); } };
 
 const store = await openStore(KEPT, error => { console.error(error); $('notice').hidden = false; $('notice').textContent = 'This device could not save the last change. It may be full.'; });
+if (pc) device.plugins = createPlugins({ invoke: pc.invoke, store, changed: () => draw() });
 const mind = createMind({ store, device, changed: draw, shared: () => push.post(), address: new URLSearchParams(location.search).get('service') && ['localhost', '127.0.0.1'].includes(location.hostname) ? new URLSearchParams(location.search).get('service') : '' });
-const push = createPush({ store, mind });
+const push = createPush({ store, mind }), moving = move({ $, el, button, sure, mind, push, copy, draw });
 
-async function copy(text, b) { try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch { b.textContent = 'Could not copy'; } setTimeout(() => { b.textContent = 'Copy'; }, 1800); }
+async function copy(text, b, words = 'Copy') { try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch { b.textContent = 'Could not copy'; } setTimeout(() => { b.textContent = words; }, 1800); }
 function draft(text) {
   const row = el('p'), c = button('Copy', 'button tiny plain', () => copy(text, c));
   row.append(c);
@@ -82,27 +88,32 @@ function planCard(m, p) {
   if (words) box.append(el('p', p.state === 'failed' ? 'problem' : '', words));
   const say = answer => () => mind.do.plan(m.id, p.id, answer);
   if (p.busy) box.append(el('p', 'small', 'One moment\u2026'));
-  else if (!p.state || p.state === 'failed') box.append(el('p', 'row', button(p.state ? 'Try again' : 'Do it', 'button tiny main', say('yes')), button('No', 'button tiny', say('no'))));
+  else if (!p.state || p.state === 'failed') box.append(el('p', 'row', button(p.state ? 'Try again' : p.yes || 'Do it', 'button tiny main', say('yes')), button('No', 'button tiny', say('no'))));
   else if (p.undo) box.append(el('p', 'row', button('Take it back', 'button tiny', say('undo'))));
   return box;
 }
 const chip = name => el('div', 'chip', icon(CLIP), el('span', '', name));
-function message(m) {
+function message(m, newest) {
   if (m.from === 'me') return el('div', 'msg me', ...(m.files || []).map(f => chip(f.name)), m.text ? el('div', 'words', m.text) : null);
   const box = el('article', 'msg her');
   if (m.label) box.append(el('div', 'label', m.label, m.due ? el('span', '', `was due ${low(dayName(m.due, Date.now()))}, ${hm(m.due)}`) : null));
   box.append(rich(m.text, m.sources, draft));
+  const back = key => (m.undo || []).some(u => (u.task || u.note) === key) ? button('Undo', 'button tiny plain', () => mind.do.takeBack(m.id, key)) : null;
   for (const s of m.saved || []) {
+    if (s.ticked && !s.undone) { box.append(el('div', 'setrow', el('p', 'took', `Done: ${s.title}`), back(s.id))); continue; }
+    if (s.undone) { box.append(el('p', 'took', `Taken back: ${s.title}`)); continue; }
     const row = button('', 'set', () => go('tasks'));
-    row.append(icon(SET), el('span', '', el('b', '', `${s.kind === 'remind' ? 'Reminder set' : 'Task set'}: ${low(s.when)}`), el('span', '', s.often ? `${s.title}, ${s.often}` : s.title)));
-    box.append(row);
+    row.append(icon(SET), el('span', '', el('b', '', s.when === 'open date' ? 'On your list, open date' : `${s.kind === 'remind' ? 'Reminder set' : 'Task set'}: ${low(s.when)}`), el('span', '', s.often ? `${s.title}, ${s.often}` : s.title)));
+    box.append(el('div', 'setrow', row, back(s.id)));
   }
+  for (const n of m.noted || []) box.append(n.undone ? el('p', 'took', `Not kept: ${n.text}`) : el('div', 'setrow', el('p', 'took', `Noted: ${n.text}`), back(n.text)));
   if (m.actions) box.append(el('div', 'actions', ...m.actions.map(a => button(a.label, 'button tiny', () => { mind.do[a.name]?.(...a.args); mind.do.settle(m.id); }))));
   for (const p of m.plans || []) box.append(planCard(m, p));
   const under = el('div', 'under'), used = (m.sources || []).map((s, i) => ({ ...s, n: i + 1 })), cited = used.filter(s => m.text.includes(`[${s.n}]`));
   for (const s of (cited.length ? cited : used).slice(0, 6)) if (isWeb(s.url)) { const a = el('a', '', `${s.n} ${s.title}`); a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; under.append(a); }
   for (const q of m.queries || []) { const a = el('a', '', `Google: ${q}`); a.href = `https://www.google.com/search?q=${encodeURIComponent(q)}`; a.target = '_blank'; a.rel = 'noopener noreferrer'; under.append(a); } // Google asks for its searches to be shown
   const c = button('Copy', '', () => copy(m.text.replace(/ ?\[\d+\]/g, '').replace(/```\w*\n?/g, ''), c));
+  if (newest && !m.task && m.text.length > 150) under.append(button('More detail', 'deeper', () => mind.do.deeper()));
   under.append(c, button(reading === m.id ? 'Stop' : 'Listen', '', () => readAloud(m)), el('span', '', hm(m.at)));
   box.append(under);
   return box;
@@ -117,7 +128,7 @@ function paintTalk() {
   for (const m of list) {
     const d = dayName(m.at, Date.now());
     if (d !== day) { day = d; put(`day ${d} ${ymd(m.at)}`, () => el('div', 'day', d)); }
-    put(JSON.stringify(m) + (reading === m.id), () => message(m));
+    const newest = m === S.messages.at(-1) && !S.thinking; put(JSON.stringify(m) + (reading === m.id) + newest, () => message(m, newest));
   }
   if (S.partial) { put('partial', () => el('div', 'msg her')); fresh.get('partial').replaceChildren(rich(S.partial, null, draft)); }
   else if (S.thinking) { put('dots', () => el('div', 'msg dots', el('i'), el('i'), el('i'), el('span'))); fresh.get('dots').lastChild.textContent = S.doing; }
@@ -135,11 +146,17 @@ function paintTalk() {
     n.hidden = !problem; n.replaceChildren();
     if (problem) n.append(el('div', '', problem.text), ...(problem.key ? [button('Settings', 'button tiny', () => go('settings'))] : []), button('Try again', 'button tiny', () => mind.do.retry()));
   });
+  const bare = !S.sync.on && !S.memo.kept && !S.memo.keepLater && S.messages.length > 30 && !moving.old;
+  once('keep', [bare, moving.shown], () => {
+    const n = $('keep-hint'); n.hidden = !bare && !moving.shown;
+    if (moving.shown) n.replaceChildren('MahAi has an address of her own now, where nothing else can reach her data. ', button('Show me how to move', 'button tiny plain', () => { go('settings'); $('move').scrollIntoView(); }));
+    else if (bare) n.replaceChildren(`Everything is kept only on this ${NAME}. If it is lost, so is this. `, button('Make a backup', 'button tiny plain', () => { go('settings'); $('backup-head').scrollIntoView(); }), button('Later', 'button tiny plain', () => mind.do.keepLater()));
+  });
   ready();
 }
 
 const when = t => { const at = due(t); return at ? `${dayName(at, Date.now())}, ${hm(at)}` : ''; };
-const waiting = () => S.tasks.filter(t => !t.done && !t.paused).sort((a, b) => due(a) - due(b));
+const waiting = () => S.tasks.filter(t => !t.done && !t.paused && !isOpen(t)).sort((a, b) => due(a) - due(b));
 function paintNext() {
   once('next', [waiting().slice(0, 3).map(t => [t.id, t.title, when(t)])], () => $('next').replaceChildren(...(waiting().length ? [el('h2', '', 'Coming up'), ...waiting().slice(0, 3).map(t => el('p', '', t.title, el('span', '', when(t))))] : [])));
 }
@@ -150,16 +167,26 @@ function paintTasks() {
     box.hidden = !show;
     if (show) box.replaceChildren('Reminders appear only while MahAi is open. ', button('Let them reach you when she is closed', 'button tiny plain', () => { go('settings'); $('push-go').scrollIntoView({ block: 'center' }); }));
   });
+  const how = S.settings.show || 'list';
+  $('tasks').hidden = how !== 'list'; $('planning').hidden = $('t-move').hidden = how === 'list'; $('view-tasks').classList.toggle('broad', how !== 'list');
+  for (const b of $('t-views').children) b.setAttribute('aria-pressed', b.dataset.show === how);
+  if (how !== 'list') {
+    plan.show(how);
+    const all = S.tasks.filter(good), now = Date.now(), repeats = $('t-repeats').checked;
+    once('planning', [all, plan.mark(), repeats, hm(now)], () => $('planning').replaceChildren(plan.draw(all, now, repeats, 'Nothing on the list yet.')));
+    return;
+  }
   once('tasks', [S.tasks, S.working, ymd(Date.now()), S.tasks.map(when)], () => {
-    const box = $('tasks'), done = S.tasks.filter(t => t.done).sort((a, b) => b.since - a.since), others = [...waiting(), ...S.tasks.filter(t => t.paused && !t.done)];
-    box.replaceChildren(...(S.tasks.length ? [] : [el('p', 'empty', 'Nothing planned.')]), ...others.map(one), ...(done.length ? [el('h2', '', 'Done')] : []), ...done.slice(0, 20).map(one));
+    const box = $('tasks'), done = S.tasks.filter(t => t.done).sort((a, b) => b.since - a.since), others = [...waiting(), ...S.tasks.filter(t => t.paused && !t.done)], some = S.tasks.filter(t => isOpen(t) && !t.done && !t.paused).sort((a, b) => a.since - b.since);
+    box.replaceChildren(...(S.tasks.length ? [] : [el('p', 'empty', 'Nothing planned.')]), ...others.map(one), ...(some.length ? [el('h2', '', 'Open date')] : []), ...some.map(one), ...(done.length ? [el('h2', '', 'Done')] : []), ...done.slice(0, 20).map(one));
   });
   function one(t) {
     const words = scheduleWords(t, Date.now()), row = el('div', 'row');
-    if (!t.done) { const run = button('Do it now', 'button tiny', () => { mind.do.runTask(t.id); go('talk'); }); run.disabled = S.working; if (t.kind !== 'remind') row.append(run); row.append(button('Change', 'button tiny', () => edit(t)), button(t.paused ? 'Resume' : 'Pause', 'button tiny', () => t.paused && t.every === 'once' && !due({ ...t, paused: false }) ? edit(t) : mind.do.pauseTask(t.id))); } else row.append(button('Set again', 'button tiny', () => edit(t)));
+    if (!t.done && t.every === 'once') row.append(button('Done', 'button tiny', () => mind.do.finishTask(t.id)));
+    if (!t.done) { const run = button('Do it now', 'button tiny', () => { mind.do.runTask(t.id); go('talk'); }); run.disabled = S.working; if (t.kind !== 'remind') row.append(run); row.append(button(isOpen(t) ? 'Give it a date' : 'Change', 'button tiny', () => edit(t, isOpen(t))), isOpen(t) && !t.paused ? '' : button(t.paused ? 'Resume' : 'Pause', 'button tiny', () => t.paused && t.every === 'once' && !isOpen(t) && !due({ ...t, paused: false }) ? edit(t) : mind.do.pauseTask(t.id))); } else row.append(button('Set again', 'button tiny', () => edit(t)));
     row.append(sure('Delete', 'button tiny plain', 'Tap again to delete', () => mind.do.deleteTask(t.id)));
     return el('div', `task${t.paused ? ' off' : ''}`, el('h3', '', t.title),
-      el('p', 'when', t.done ? words : t.paused ? `Paused. ${words[0].toUpperCase()}${words.slice(1)}` : t.every === 'once' ? when(t) : `${when(t)}, then ${words}`),
+      el('p', 'when', t.done ? words : t.paused ? `Paused. ${words[0].toUpperCase()}${words.slice(1)}` : isOpen(t) ? '' : t.every === 'once' ? when(t) : `${when(t)}, then ${words}`),
       t.what === t.title ? null : el('p', 'what', t.what), t.running ? el('p', 'small', 'She is on it\u2026') : t.result ? el('p', 'small', t.result) : null, row);
   }
 }
@@ -180,14 +207,18 @@ function paintSettings() {
   fill('s-name', s.name); fill('s-manner', s.personality || PERSONALITY); fill('s-mode', s.mode); $('s-aloud').checked = s.aloud;
   $('push-text').textContent = { on: `Reminders reach this ${NAME}, also when MahAi is closed.`, pc: 'On this PC reminders come as Windows notifications while MahAi is running. Closing the window leaves her by the clock; only Quit there stops her.', off: `Reminders can reach this ${NAME} when MahAi is closed. Their words stay locked on the way; the service only sees the times. This makes a sync code as well, if you have none.`, install: 'First put MahAi on your Home Screen: in Safari tap Share, then Add to Home Screen, and open her from there. An iPhone allows this only for apps on the Home Screen.', denied: 'Notifications are switched off for MahAi. You can allow them in the Settings app of this device, under Notifications.', none: 'This browser can\u2019t show reminders while MahAi is closed.' }[p];
   $('push-go').hidden = !['on', 'off'].includes(p); if (!$('push-go').disabled) $('push-go').textContent = p === 'on' ? 'Switch off here' : 'Switch on';
-  $('pc-only').hidden = !pc; $('s-office').checked = s.office;
+  $('pc-only').hidden = !pc; plugView?.(); $('s-office').checked = s.office;
   $('s-search-text').textContent = s.serviceKey ? `She searches with your ${s.service} key.` : `She asks Google where your Gemini key allows it, and otherwise Parallel and Exa, which need no account for light use.${S.memo.answered ? ` Last answer: ${S.memo.answered}.` : ''}`;
   $('s-search-off').hidden = !s.serviceKey;
   $('sync-off').hidden = y.on; $('sync-on').hidden = !y.on; $('sync-show').textContent = y.code; $('sync-problem').textContent = y.problem;
   $('sync-last').textContent = y.busy ? 'Syncing\u2026' : y.last ? `In step since ${low(dayName(y.last, Date.now()))}, ${hm(y.last)}.` : 'Not synced yet.';
+  $('backup-last').textContent = S.memo.kept ? `Last backup from this ${NAME}: ${low(dayName(S.memo.kept, Date.now()))}, ${hm(S.memo.kept)}.` : `No backup has been made on this ${NAME} yet.`;
+  once('bin', [S.bin, ymd(Date.now())], () => $('bin').replaceChildren(...(S.bin.length ? [...S.bin.slice(0, 40).map(x => el('div', 'note', el('span', '', el('b', '', `${{ note: 'Note', task: 'Task', manner: 'Her personality' }[x.what]} ${x.why}, ${low(dayName(x.at, Date.now()))}. `), x.what === 'task' ? `${x.value.title}, ${scheduleWords(x.value, Date.now())}` : clip(x.value, 200)), button('Bring back', 'button tiny plain', () => mind.do.binBack(x.id)))),
+    el('p', 'row', sure('Empty this list', 'button tiny plain', 'Tap again to empty it', () => mind.do.binEmpty()))] : [el('p', 'empty', 'Nothing here.')])));
   $('count').textContent = `Requests to Gemini today, from this device: ${S.count}.`;
 }
 function paint() {
+  if (moving.gone) return;
   S = mind.state();
   $('setup').hidden = S.ready; $('app').hidden = !S.ready;
   if (!S.ready) { $('setup-key').hidden = S.hasKey; $('setup-who').hidden = !S.hasKey; if (S.hasKey) fill('who-text', PERSONALITY); return; }
@@ -247,12 +278,12 @@ $('view-talk').ondrop = e => { e.preventDefault(); attach([...e.dataTransfer.fil
 submit('note-form', () => { mind.do.addNote($('note-text').value); $('note-text').value = ''; });
 
 let editing = null, days = new Set();
-function edit(t) {
+function edit(t, dated) { // dated: an open task is about to get its date
   editing = t?.id || '';
   const later = new Date(Date.now() + 3600000);
   $('t-head').textContent = t ? 'Change task' : 'New task'; $('t-problem').textContent = '';
-  $('t-kind').value = t?.kind || 'remind'; $('t-what').value = t?.what || ''; $('t-title').value = t?.title || ''; $('t-every').value = t?.every || 'once';
-  $('t-date').value = t?.date && t.date >= ymd(Date.now()) ? t.date : ymd(t ? Date.now() + DAY : +later); $('t-time').value = t?.time || `${String(later.getHours()).padStart(2, '0')}:00`;
+  $('t-kind').value = t?.kind || 'remind'; $('t-what').value = t?.what || ''; $('t-title').value = t?.title || ''; $('t-every').value = t && isOpen(t) && !dated ? 'open' : t?.every || 'once';
+  $('t-date').value = t?.date && !isOpen(t) && t.date >= ymd(Date.now()) ? t.date : ymd(t ? Date.now() + DAY : +later); $('t-time').value = (t && !isOpen(t) && t.time) || `${String(later.getHours()).padStart(2, '0')}:00`;
   $('t-day').value = t?.day || 1; $('t-hours').value = t?.hours || 4; days = new Set(t?.days || [1]);
   fields(); $('task-dialog').showModal();
 }
@@ -262,6 +293,10 @@ function fields() {
   $('t-days').hidden = every !== 'week';
   $('t-days').replaceChildren(...[1, 2, 3, 4, 5, 6, 0].map(d => { const b = button(DAY_NAMES[d], '', () => { if (!days.delete(d)) days.add(d); fields(); }); b.setAttribute('aria-pressed', days.has(d)); return b; }));
 }
+const plan = createPlanning({ pick: t => edit(S.tasks.find(x => x.id === t.id) || t), moved: () => mind.do.set('show', plan.view()) });
+for (const b of $('t-views').children) b.onclick = () => mind.do.set('show', b.dataset.show);
+$('t-back').onclick = () => { plan.move(-1); draw(); }; $('t-on').onclick = () => { plan.move(1); draw(); }; $('t-today').onclick = () => { plan.today(); draw(); };
+$('t-repeats').onchange = draw; $('t-print').hidden = !DESK; $('t-print').onclick = () => print();
 $('t-every').onchange = fields; $('task-new').onclick = () => edit(null); $('t-cancel').onclick = () => $('task-dialog').close();
 $('task-dialog').onclick = e => { if (e.target === $('task-dialog')) $('task-dialog').close(); };
 submit('task-form', () => {
@@ -278,6 +313,7 @@ submit('manner-form', () => {
 });
 $('s-original').onclick = () => { $('s-manner').value = PERSONALITY; $('s-manner').dataset.changed = 1; $('s-saved').textContent = 'Not saved yet'; };
 $('s-aloud').onchange = e => mind.do.set('aloud', e.target.checked);
+const plugView = pc && createPlugView({ box: $('plugins'), plugins: device.plugins, el, button, sure });
 $('s-office').onchange = e => mind.do.set('office', e.target.checked);
 $('s-start').onchange = async e => { e.target.checked = await pc.invoke('autostart', { on: e.target.checked }).catch(() => !e.target.checked); };
 $('s-mode').onchange = e => mind.do.set('mode', e.target.value);
@@ -291,9 +327,38 @@ $('push-go').onclick = async () => {
 $('sync-start').onclick = () => mind.do.syncStart(); $('sync-now').onclick = () => mind.do.syncNow();
 submit('sync-form', () => { if (mind.do.syncJoin($('sync-code').value)) $('sync-code').value = ''; });
 $('sync-buttons').append(
+  sure('Change the code', 'button plain', 'Shut out all other devices?', async () => {
+    const reminded = push.state() === 'on', n = $('sync-new'); n.textContent = 'One moment\u2026';
+    if (reminded) await push.stop();
+    const problem = await mind.do.syncRenew(), silent = reminded && !problem ? await push.start() : '';
+    n.textContent = problem || `This is the new code. The old one opens nothing any more. Enter the new one on each device you want to keep.${silent ? ' Then switch the reminders on again, above.' : ''}`;
+  }),
   sure('Stop here', 'button plain', 'Tap again to stop', async () => { await push.stop(); mind.do.syncStop(); }),
   sure('Erase the shared copy', 'button plain', 'Erase it for all devices?', async () => { await push.stop(); mind.do.syncErase(); }));
 $('clear-row').append(sure('Clear the conversation', 'button', 'Clear it on all your devices?', () => { mind.do.clear(); go('talk'); }));
+
+// ------------------------------------------------------------ backup
+const SHARES = /iPhone|iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+submit('backup-form', async form => {
+  const word = $('backup-word').value, n = $('backup-state'); n.replaceChildren();
+  if (word.length < 8) return n.append('Choose a password of at least eight characters.');
+  if (word !== $('backup-again').value) return n.append('The two passwords are not the same.');
+  const file = await busy(form, () => mind.do.backup(word));
+  form.reset();
+  if (SHARES && navigator.canShare?.({ files: [file] })) { // an iPhone lets a page share only straight after a tap
+    const b = button('Choose where to keep it', 'button main', async () => { try { await navigator.share({ files: [file] }); mind.do.backupKept(); n.replaceChildren('Done.'); } catch (error) { if (error.name !== 'AbortError') n.append(' That did not work. Try again.'); } });
+    return n.append('The backup is ready. ', b);
+  }
+  const a = el('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  mind.do.backupKept(); n.append(`Saved as \u201c${file.name}\u201d with your downloads. Move it to a safe place, away from this device.`);
+});
+for (const [form, file, word, said] of [['restore-form', 'restore-file', 'restore-word', 'restore-state'], ['first-restore', 'first-file', 'first-word', 'first-state']]) submit(form, async f => {
+  const chosen = $(file).files[0]; $(said).textContent = '';
+  if (!chosen) { $(said).textContent = 'Choose the backup file first.'; return; }
+  const r = await busy(f, () => mind.do.restore(chosen, $(word).value));
+  $(said).textContent = r.problem || (r.messages + r.notes + r.tasks ? `Brought back: ${r.messages} messages, ${r.notes} notes, ${r.tasks} tasks.` : 'Everything in it was already here.');
+  if (!r.problem) f.reset();
+});
 
 // The keyboard of an iPhone covers the page instead of making it smaller.
 const fit = () => { const v = window.visualViewport, typing = v.height < innerHeight - 120; document.documentElement.style.setProperty('--tall', typing ? `${v.height}px` : ''); document.body.classList.toggle('typing-now', typing && document.activeElement === $('say')); if (typing) { scrollTo(0, 0); $('scroll').scrollTop = $('scroll').scrollHeight; } };
@@ -309,8 +374,9 @@ function start() {
     addEventListener('click', e => { const a = e.target.closest?.('a[href]'); if (a) { e.preventDefault(); pc.invoke('open_page', { url: a.href }); } });
   } else if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { type: 'module' }).catch(error => console.warn(error));
   navigator.storage?.persist?.();
-  const wake = () => { if (document.visibilityState === 'visible') { mind.tick(); mind.do.syncNow(); draw(); } };
+  moving.start();
+  const wake = () => { if (document.visibilityState === 'visible' && !moving.gone) { mind.tick(); mind.do.syncNow(); draw(); } };
   document.addEventListener('visibilitychange', wake); addEventListener('online', wake);
-  setInterval(() => { mind.tick(); draw(); }, 10000);
+  setInterval(() => { if (!moving.gone) { mind.tick(); draw(); } }, 10000);
   paint(); wake();
 }

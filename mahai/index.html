@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MahAi</title>
 <meta name="description" content="A professional assistant with a dry sense of humour.">
+<!-- What this page may load and speak to. The Windows app has the same list in tauri.conf.json, and page.mjs leaves this one out there. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://generativelanguage.googleapis.com https://quill.lambosoar.workers.dev https://mcp.parallel.ai https://mcp.exa.ai https://api.tavily.com https://en.wikipedia.org https://api.open-meteo.com https://geocoding-api.open-meteo.com; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#f3f5f2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101513" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -15,6 +17,7 @@
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="src/look.css">
+<link rel="stylesheet" href="src/planning.css">
 </head>
 <body>
 
@@ -24,6 +27,7 @@
     <section id="setup-key">
       <h1>MahAi</h1>
       <p class="lead">Your assistant. Professional, to the point, and not entirely without humour.</p>
+      <p class="callout" id="first-home" hidden><strong>On an iPhone, put her on the Home Screen first.</strong> In Safari tap Share, then Add to Home Screen, and open her from there. What you set up in Safari does not come along.</p>
       <p>She thinks with Google’s Gemini, so she needs a key of your own.</p>
       <p><a class="button" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a key from Google</a></p>
       <form id="key-form">
@@ -53,6 +57,17 @@
           <button class="button">Bring everything here</button>
         </form>
       </details>
+      <details id="from-backup">
+        <summary>I have a backup file</summary>
+        <form id="first-restore">
+          <label for="first-file">Backup file</label>
+          <input id="first-file" type="file">
+          <label for="first-word">Its password</label>
+          <input id="first-word" type="password" autocomplete="off">
+          <p class="small" id="first-state" role="status"></p>
+          <button class="button">Bring it back</button>
+        </form>
+      </details>
     </section>
   </div>
 </main>
@@ -69,6 +84,7 @@
 
   <section class="view" id="view-talk" aria-label="Talk">
     <div id="scroll"><div id="talk" aria-live="polite"></div></div>
+    <div id="keep-hint" class="callout" hidden></div>
     <div id="notice" role="alert" hidden></div>
     <div id="tray" hidden></div>
     <form id="composer">
@@ -81,9 +97,14 @@
 
   <section class="view page" id="view-tasks">
     <header><h1>Tasks</h1><button class="button" id="task-new">New task</button></header>
-    <p class="lead">You can also just tell her: “remind me at three to call the bank”, or “every weekday at eight, the news on coffee prices”.</p>
+    <p class="lead">You can also just tell her: “remind me at three to call the bank”, “every weekday at eight, the news on coffee prices”, or “put new chairs on my list, no date yet”.</p>
     <div id="closed-hint" class="callout" hidden></div>
+    <div id="t-bar">
+      <div class="seg" id="t-views" role="group" aria-label="Show the tasks as"><button type="button" data-show="list">List</button><button type="button" data-show="plan">Planning</button><button type="button" data-show="week">Week</button><button type="button" data-show="month">Month</button></div>
+      <div id="t-move" hidden><div class="seg"><button type="button" id="t-back" aria-label="Earlier">&#8249;</button><button type="button" id="t-today">Today</button><button type="button" id="t-on" aria-label="Later">&#8250;</button></div><label class="tick"><input type="checkbox" id="t-repeats" checked> Repeating</label><button type="button" class="button tiny" id="t-print">Print or PDF</button></div>
+    </div>
     <div id="tasks"></div>
+    <div id="planning" class="planview" hidden></div>
   </section>
 
   <section class="view page" id="view-notes">
@@ -95,6 +116,8 @@
 
   <section class="view page" id="view-settings">
     <header><h1>Settings</h1></header>
+
+    <div id="move" hidden></div>
 
     <h2>Her manner</h2>
     <form id="manner-form">
@@ -116,6 +139,9 @@
       <h2>Office</h2>
       <label class="switch"><input type="checkbox" id="s-office"> <span>Let MahAi use Excel, Word, PowerPoint and Outlook</span></label>
       <p class="lead">She reads the files that are open when you ask about them, and your mail and calendar in classic Outlook. She asks before she changes anything, keeps a copy from before in Documents, MahAi copies, and never sends a mail. What she reads goes to Google’s Gemini.</p>
+      <h2>Plugins</h2>
+      <p class="lead">Extras for other programs, from MahAi’s own address. What she reads with them goes to Google’s Gemini.</p>
+      <div id="plugins"></div>
     </div>
 
     <h2>Gemini</h2>
@@ -146,12 +172,38 @@
       <p class="code" id="sync-show"></p>
       <p class="small">Keep it to yourself: whoever has it can read everything shared. If you lose the code and all devices, nobody can open the shared copy again.</p>
       <p class="row"><button class="button" id="sync-now">Sync now</button> <span id="sync-buttons"></span></p>
+      <p class="small" id="sync-new" role="status"></p>
+      <p class="small">If a device is lost, change the code: the lost one gets nothing new from then on, but keeps what it already has. Cancel its Gemini key at Google as well.</p>
     </div>
     <p class="problem" id="sync-problem" role="alert"></p>
-    <p class="small">Everything is locked on this device before it leaves. The service in between can’t read it. Your keys are never shared.</p>
+    <p class="small">Everything is locked on this device before it leaves. The service in between can’t read it. Your keys are never shared, and they are locked in the storage of this device.</p>
+
+    <h2 id="backup-head">Backup</h2>
+    <p class="lead">One file with the conversation, notes, tasks and her manner, locked with a password you choose. Your keys and attached files are not in it. Without the password nobody can open it, and nobody can recover it for you.</p>
+    <p class="small" id="backup-last"></p>
+    <form id="backup-form">
+      <div class="pair"><p><label for="backup-word">Password</label><input id="backup-word" type="password" autocomplete="new-password"></p><p><label for="backup-again">Once more</label><input id="backup-again" type="password" autocomplete="new-password"></p></div>
+      <button class="button">Make a backup</button>
+      <p class="small" id="backup-state" role="status"></p>
+    </form>
+    <details><summary>Bring a backup back</summary>
+        <p class="small">It adds what is missing here and replaces nothing.</p>
+        <form id="restore-form">
+          <label for="restore-file">Backup file</label>
+          <input id="restore-file" type="file">
+          <label for="restore-word">Its password</label>
+          <input id="restore-word" type="password" autocomplete="off">
+          <p class="small" id="restore-state" role="status"></p>
+          <button class="button">Bring it back</button>
+        </form>
+    </details>
+    <details id="bin-box"><summary>Removed or replaced in the last 30 days</summary>
+      <p class="small">Notes, tasks and descriptions of her personality, kept on this device only.</p>
+      <div id="bin"></div>
+    </details>
 
     <h2>The conversation</h2>
-    <p class="lead">Clearing it can’t be undone. Notes and tasks stay.</p>
+    <p class="lead">Clearing it can’t be undone, except from a backup. Notes and tasks stay.</p>
     <p class="row" id="clear-row"></p>
     <p class="small" id="count"></p>
   </section>
@@ -166,7 +218,7 @@
     <label for="t-title">Short name</label>
     <input id="t-title" type="text" maxlength="60" placeholder="If you like">
     <label for="t-every">How often?</label>
-    <select id="t-every"><option value="once">Once</option><option value="day">Every day</option><option value="weekdays">Monday to Friday</option><option value="week">On certain days</option><option value="month">Every month</option><option value="hours">Every few hours</option></select>
+    <select id="t-every"><option value="once">Once</option><option value="open">Open date: no day yet</option><option value="day">Every day</option><option value="weekdays">Monday to Friday</option><option value="week">On certain days</option><option value="month">Every month</option><option value="hours">Every few hours</option></select>
     <div id="t-days" class="days" role="group" aria-label="Days"></div>
     <div class="pair">
       <p data-for="once"><label for="t-date">Date</label><input id="t-date" type="date"></p>
