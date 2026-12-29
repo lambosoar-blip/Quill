@@ -1,10 +1,32 @@
 // When tasks are due. A task counts from `since`: the moment it was set, or the last time it was done.
 import { HOUR, DAYS, ymd, trim, clip } from './words.js';
 
+// A task's time belongs to the time zone it was set in, so every device names the same moment, also on a journey.
+// Tasks without a zone (Maya's, and older ones) go by the clock of the device.
+export const here = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; } };
+const clocks = new Map();
+function clockIn(zone, at) { // what the clock on the wall shows there, as if it were UTC
+  if (!clocks.has(zone)) clocks.set(zone, new Intl.DateTimeFormat('en-GB', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }));
+  const p = Object.fromEntries(clocks.get(zone).formatToParts(at).map(x => [x.type, +x.value]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+}
+function moment(zone, y, m, d, hour, minute) { // m from 0
+  if (!zone) return new Date(y, m, d, hour, minute).getTime();
+  const wall = Date.UTC(y, m, d, hour, minute), first = wall - (clockIn(zone, wall) - wall);
+  return wall - (clockIn(zone, first) - first); // once more, for the days when the clocks change
+}
+const elsewhere = zone => { if (!zone || zone === here()) return ''; try { clockIn(zone, 0); return zone; } catch { return ''; } };
+
 export const KINDS = ['remind', 'search', 'write'], HOW_OFTEN = ['once', 'hours', 'day', 'weekdays', 'week', 'month'];
-const FIELDS = ['title', 'what', 'kind', 'every', 'time', 'days', 'day', 'hours', 'date', 'paused'];
+const FIELDS = ['title', 'what', 'kind', 'every', 'time', 'days', 'day', 'hours', 'date', 'zone', 'paused'];
+const USED = { once: ['date', 'time'], hours: ['hours'], day: ['time'], weekdays: ['time'], week: ['days', 'time'], month: ['day', 'time'] };
+export const rhythm = t => JSON.stringify([t.every, ...(USED[t.every] || []).map(f => t[f])]); // the same for tasks with the same times
 
 export function scheduleWords(t, now) {
+  const words = plainWords(t, now), place = t.every !== 'hours' && elsewhere(t.zone);
+  return place ? `${words} (${place.split('/').pop().replace(/_/g, ' ')} time)` : words;
+}
+function plainWords(t, now) {
   switch (t.every) {
     case 'once': return `once, ${t.date === ymd(now) ? 'today' : t.date} at ${t.time}`;
     case 'hours': return t.hours === 1 ? 'every hour' : `every ${t.hours} hours`;
@@ -16,22 +38,34 @@ export function scheduleWords(t, now) {
 }
 export function nextTime(t, after) { // 0 when there is none
   if (t.every === 'hours') return after + t.hours * HOUR;
-  const [hour, minute] = t.time.split(':').map(Number);
+  const [hour, minute] = t.time.split(':').map(Number), zone = elsewhere(t.zone);
   if (t.every === 'once') {
-    const [y, m, d] = t.date.split('-').map(Number), once = new Date(y, m - 1, d, hour, minute).getTime();
+    const [y, m, d] = t.date.split('-').map(Number), once = moment(zone, y, m - 1, d, hour, minute);
     return once > after ? once : 0;
   }
-  const start = new Date(after);
-  for (let i = 0; i < 400; i++) {
-    const day = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i, hour, minute), w = day.getDay();
-    if (day.getTime() <= after) continue;
-    if (t.every === 'day' || (t.every === 'weekdays' && w > 0 && w < 6) || (t.every === 'week' && t.days.includes(w))) return day.getTime();
-    if (t.every === 'month' && day.getDate() === Math.min(t.day, new Date(day.getFullYear(), day.getMonth() + 1, 0).getDate())) return day.getTime();
+  const now = new Date(after), start = zone ? new Date(clockIn(zone, after)) : new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  for (let i = 0; i < 400; i++) { // the days of the calendar there; UTC only serves to count them
+    const day = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate() + i)), w = day.getUTCDay(), [y, m, d] = [day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()];
+    if (!(t.every === 'day' || (t.every === 'weekdays' && w > 0 && w < 6) || (t.every === 'week' && t.days.includes(w)) || (t.every === 'month' && d === Math.min(t.day, new Date(Date.UTC(y, m + 1, 0)).getUTCDate())))) continue;
+    const at = moment(zone, y, m, d, hour, minute);
+    if (at > after) return at;
   }
   return 0;
 }
 export const due = t => t.paused ? 0 : nextTime(t, t.since);
 
+// "15:00", also "3:00 PM" or "15h30"; '' when it is no time.
+export function readTime(text) {
+  const m = /^(\d{1,2})(?:\s*[:.h]\s*(\d{2})(?::\d{2})?)?\s*(?:([ap])\.?\s?m\.?)?$/i.exec(trim(text));
+  if (!m || (!m[2] && !m[3])) return '';
+  let hour = +m[1];
+  if (m[3]) { if (hour < 1 || hour > 12) return ''; hour = hour % 12 + (/p/i.test(m[3]) ? 12 : 0); }
+  return hour > 23 || +(m[2] || 0) > 59 ? '' : `${String(hour).padStart(2, '0')}:${m[2] || '00'}`;
+}
+export function realDate(text) { // 31 February is none
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text || ''), d = m && new Date(Date.UTC(+m[1], m[2] - 1, +m[3]));
+  return !!d && d.getUTCMonth() === m[2] - 1 && d.getUTCDate() === +m[3];
+}
 // Puts a task together from what was asked and checks it. Gives { task } or { problem }.
 export function makeTask(old, asked, now) {
   const t = { ...old };
@@ -39,16 +73,18 @@ export function makeTask(old, asked, now) {
   t.what = clip(trim(t.what), 1500);
   if (!t.what) return { problem: 'Say what it is about.' };
   t.title = clip(trim(t.title), 60) || clip(t.what, 40);
-  if (!KINDS.includes(t.kind)) t.kind = 'remind';
+  t.kind ||= 'remind';
+  if (!KINDS.includes(t.kind)) return { problem: 'Choose what to do: remind, search or write.' };
   if (!HOW_OFTEN.includes(t.every)) return { problem: 'Choose how often.' };
-  const time = /^(\d{1,2}):(\d{2})/.exec(trim(t.time || '09:00'));
-  if (!time || +time[1] > 23 || +time[2] > 59) return { problem: 'The time should look like 08:30.' };
-  t.time = `${time[1].padStart(2, '0')}:${time[2]}`;
+  if (t.every === 'hours') t.time ||= '09:00'; // not used
+  if (!trim(t.time)) return { problem: 'The time is missing.' };
+  if (!(t.time = readTime(t.time))) return { problem: 'The time should look like 08:30.' };
   t.paused = !!t.paused;
   if (t.every === 'hours') { t.hours = Math.round(+t.hours); if (!(t.hours >= 1 && t.hours <= 168)) return { problem: 'Choose between 1 and 168 hours.' }; }
   if (t.every === 'week') { t.days = [...new Set([].concat(t.days || []).map(Number))].filter(d => d >= 0 && d <= 6).sort(); if (!t.days.length) return { problem: 'Choose at least one day.' }; }
   if (t.every === 'month') { t.day = Math.round(+t.day); if (!(t.day >= 1 && t.day <= 31)) return { problem: 'Choose a day from 1 to 31.' }; }
-  if (t.every === 'once' && !/^\d{4}-\d{2}-\d{2}$/.test(t.date || '')) return { problem: 'Choose a date.' };
+  if (t.every === 'once' && !(t.date = trim(t.date))) return { problem: 'Choose a date.' };
+  if (t.every === 'once' && !realDate(t.date)) return { problem: 'There is no such date.' };
   t.since = now;
   if (!t.paused && !nextTime(t, now)) return { problem: 'That moment has already passed.' };
   return { task: t };

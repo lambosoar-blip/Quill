@@ -6,7 +6,8 @@ import { createPush } from './push.js';
 import { ACCEPT } from './files.js';
 import { rich } from './rich.js';
 import { due, scheduleWords } from './schedule.js';
-import { DAY, dayName, hm, isWeb, spoken, ymd } from './words.js';
+import { move } from './move.js';
+import { DAY, clip, dayName, hm, isWeb, spoken, ymd } from './words.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, ...inside) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...inside.filter(x => x != null && x !== '')); return n; };
@@ -65,9 +66,9 @@ const once = (name, value, act) => { const mark = JSON.stringify(value); if (dra
 
 const store = await openStore(KEPT, error => { console.error(error); $('notice').hidden = false; $('notice').textContent = 'This device could not save the last change. It may be full.'; });
 const mind = createMind({ store, device, changed: draw, shared: () => push.post(), address: new URLSearchParams(location.search).get('service') && ['localhost', '127.0.0.1'].includes(location.hostname) ? new URLSearchParams(location.search).get('service') : '' });
-const push = createPush({ store, mind });
+const push = createPush({ store, mind }), moving = move({ $, el, button, sure, mind, push, copy, draw });
 
-async function copy(text, b) { try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch { b.textContent = 'Could not copy'; } setTimeout(() => { b.textContent = 'Copy'; }, 1800); }
+async function copy(text, b, words = 'Copy') { try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch { b.textContent = 'Could not copy'; } setTimeout(() => { b.textContent = words; }, 1800); }
 function draft(text) {
   const row = el('p'), c = button('Copy', 'button tiny plain', () => copy(text, c));
   row.append(c);
@@ -92,11 +93,14 @@ function message(m) {
   const box = el('article', 'msg her');
   if (m.label) box.append(el('div', 'label', m.label, m.due ? el('span', '', `was due ${low(dayName(m.due, Date.now()))}, ${hm(m.due)}`) : null));
   box.append(rich(m.text, m.sources, draft));
+  const back = key => (m.undo || []).some(u => (u.task || u.note) === key) ? button('Undo', 'button tiny plain', () => mind.do.takeBack(m.id, key)) : null;
   for (const s of m.saved || []) {
+    if (s.undone) { box.append(el('p', 'took', `Taken back: ${s.title}`)); continue; }
     const row = button('', 'set', () => go('tasks'));
     row.append(icon(SET), el('span', '', el('b', '', `${s.kind === 'remind' ? 'Reminder set' : 'Task set'}: ${low(s.when)}`), el('span', '', s.often ? `${s.title}, ${s.often}` : s.title)));
-    box.append(row);
+    box.append(el('div', 'setrow', row, back(s.id)));
   }
+  for (const n of m.noted || []) box.append(n.undone ? el('p', 'took', `Not kept: ${n.text}`) : el('div', 'setrow', el('p', 'took', `Noted: ${n.text}`), back(n.text)));
   if (m.actions) box.append(el('div', 'actions', ...m.actions.map(a => button(a.label, 'button tiny', () => { mind.do[a.name]?.(...a.args); mind.do.settle(m.id); }))));
   for (const p of m.plans || []) box.append(planCard(m, p));
   const under = el('div', 'under'), used = (m.sources || []).map((s, i) => ({ ...s, n: i + 1 })), cited = used.filter(s => m.text.includes(`[${s.n}]`));
@@ -134,6 +138,12 @@ function paintTalk() {
     const n = $('notice'), problem = S.notice || (S.waiting ? { text: 'She has not answered this yet.' } : null);
     n.hidden = !problem; n.replaceChildren();
     if (problem) n.append(el('div', '', problem.text), ...(problem.key ? [button('Settings', 'button tiny', () => go('settings'))] : []), button('Try again', 'button tiny', () => mind.do.retry()));
+  });
+  const bare = !S.sync.on && !S.memo.kept && !S.memo.keepLater && S.messages.length > 30 && !moving.old;
+  once('keep', [bare, moving.shown], () => {
+    const n = $('keep-hint'); n.hidden = !bare && !moving.shown;
+    if (moving.shown) n.replaceChildren('MahAi has an address of her own now, where nothing else can reach her data. ', button('Show me how to move', 'button tiny plain', () => { go('settings'); $('move').scrollIntoView(); }));
+    else if (bare) n.replaceChildren(`Everything is kept only on this ${NAME}. If it is lost, so is this. `, button('Make a backup', 'button tiny plain', () => { go('settings'); $('backup-head').scrollIntoView(); }), button('Later', 'button tiny plain', () => mind.do.keepLater()));
   });
   ready();
 }
@@ -185,9 +195,13 @@ function paintSettings() {
   $('s-search-off').hidden = !s.serviceKey;
   $('sync-off').hidden = y.on; $('sync-on').hidden = !y.on; $('sync-show').textContent = y.code; $('sync-problem').textContent = y.problem;
   $('sync-last').textContent = y.busy ? 'Syncing\u2026' : y.last ? `In step since ${low(dayName(y.last, Date.now()))}, ${hm(y.last)}.` : 'Not synced yet.';
+  $('backup-last').textContent = S.memo.kept ? `Last backup from this ${NAME}: ${low(dayName(S.memo.kept, Date.now()))}, ${hm(S.memo.kept)}.` : `No backup has been made on this ${NAME} yet.`;
+  once('bin', [S.bin, ymd(Date.now())], () => $('bin').replaceChildren(...(S.bin.length ? [...S.bin.slice(0, 40).map(x => el('div', 'note', el('span', '', el('b', '', `${{ note: 'Note', task: 'Task', manner: 'Her personality' }[x.what]} ${x.why}, ${low(dayName(x.at, Date.now()))}. `), x.what === 'task' ? `${x.value.title}, ${scheduleWords(x.value, Date.now())}` : clip(x.value, 200)), button('Bring back', 'button tiny plain', () => mind.do.binBack(x.id)))),
+    el('p', 'row', sure('Empty this list', 'button tiny plain', 'Tap again to empty it', () => mind.do.binEmpty()))] : [el('p', 'empty', 'Nothing here.')])));
   $('count').textContent = `Requests to Gemini today, from this device: ${S.count}.`;
 }
 function paint() {
+  if (moving.gone) return;
   S = mind.state();
   $('setup').hidden = S.ready; $('app').hidden = !S.ready;
   if (!S.ready) { $('setup-key').hidden = S.hasKey; $('setup-who').hidden = !S.hasKey; if (S.hasKey) fill('who-text', PERSONALITY); return; }
@@ -291,9 +305,38 @@ $('push-go').onclick = async () => {
 $('sync-start').onclick = () => mind.do.syncStart(); $('sync-now').onclick = () => mind.do.syncNow();
 submit('sync-form', () => { if (mind.do.syncJoin($('sync-code').value)) $('sync-code').value = ''; });
 $('sync-buttons').append(
+  sure('Change the code', 'button plain', 'Shut out all other devices?', async () => {
+    const reminded = push.state() === 'on', n = $('sync-new'); n.textContent = 'One moment\u2026';
+    if (reminded) await push.stop();
+    const problem = await mind.do.syncRenew(), silent = reminded && !problem ? await push.start() : '';
+    n.textContent = problem || `This is the new code. The old one opens nothing any more. Enter the new one on each device you want to keep.${silent ? ' Then switch the reminders on again, above.' : ''}`;
+  }),
   sure('Stop here', 'button plain', 'Tap again to stop', async () => { await push.stop(); mind.do.syncStop(); }),
   sure('Erase the shared copy', 'button plain', 'Erase it for all devices?', async () => { await push.stop(); mind.do.syncErase(); }));
 $('clear-row').append(sure('Clear the conversation', 'button', 'Clear it on all your devices?', () => { mind.do.clear(); go('talk'); }));
+
+// ------------------------------------------------------------ backup
+const SHARES = /iPhone|iPad/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+submit('backup-form', async form => {
+  const word = $('backup-word').value, n = $('backup-state'); n.replaceChildren();
+  if (word.length < 8) return n.append('Choose a password of at least eight characters.');
+  if (word !== $('backup-again').value) return n.append('The two passwords are not the same.');
+  const file = await busy(form, () => mind.do.backup(word));
+  form.reset();
+  if (SHARES && navigator.canShare?.({ files: [file] })) { // an iPhone lets a page share only straight after a tap
+    const b = button('Choose where to keep it', 'button main', async () => { try { await navigator.share({ files: [file] }); mind.do.backupKept(); n.replaceChildren('Done.'); } catch (error) { if (error.name !== 'AbortError') n.append(' That did not work. Try again.'); } });
+    return n.append('The backup is ready. ', b);
+  }
+  const a = el('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  mind.do.backupKept(); n.append(`Saved as \u201c${file.name}\u201d with your downloads. Move it to a safe place, away from this device.`);
+});
+for (const [form, file, word, said] of [['restore-form', 'restore-file', 'restore-word', 'restore-state'], ['first-restore', 'first-file', 'first-word', 'first-state']]) submit(form, async f => {
+  const chosen = $(file).files[0]; $(said).textContent = '';
+  if (!chosen) { $(said).textContent = 'Choose the backup file first.'; return; }
+  const r = await busy(f, () => mind.do.restore(chosen, $(word).value));
+  $(said).textContent = r.problem || (r.messages + r.notes + r.tasks ? `Brought back: ${r.messages} messages, ${r.notes} notes, ${r.tasks} tasks.` : 'Everything in it was already here.');
+  if (!r.problem) f.reset();
+});
 
 // The keyboard of an iPhone covers the page instead of making it smaller.
 const fit = () => { const v = window.visualViewport, typing = v.height < innerHeight - 120; document.documentElement.style.setProperty('--tall', typing ? `${v.height}px` : ''); document.body.classList.toggle('typing-now', typing && document.activeElement === $('say')); if (typing) { scrollTo(0, 0); $('scroll').scrollTop = $('scroll').scrollHeight; } };
@@ -309,8 +352,9 @@ function start() {
     addEventListener('click', e => { const a = e.target.closest?.('a[href]'); if (a) { e.preventDefault(); pc.invoke('open_page', { url: a.href }); } });
   } else if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { type: 'module' }).catch(error => console.warn(error));
   navigator.storage?.persist?.();
-  const wake = () => { if (document.visibilityState === 'visible') { mind.tick(); mind.do.syncNow(); draw(); } };
+  moving.start();
+  const wake = () => { if (document.visibilityState === 'visible' && !moving.gone) { mind.tick(); mind.do.syncNow(); draw(); } };
   document.addEventListener('visibilitychange', wake); addEventListener('online', wake);
-  setInterval(() => { mind.tick(); draw(); }, 10000);
+  setInterval(() => { if (!moving.gone) { mind.tick(); draw(); } }, 10000);
   paint(); wake();
 }

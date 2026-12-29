@@ -78,6 +78,11 @@ details { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 14px
 .draft { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .draft div { white-space: pre-wrap; padding: 14px 16px; } .draft p { display: flex; gap: 6px; border-top: 1px solid var(--line); padding: 5px 8px; margin: 0; }
 .set { display: flex; gap: 11px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin-top: 12px; width: 100%; text-align: left; font-size: 15px; line-height: 1.35; }
+.setrow { display: flex; align-items: center; gap: 8px; } .setrow > :first-child { flex: 1; min-width: 0; } .setrow > .button { flex: none; margin-top: 12px; }
+.took { color: var(--soft); font-size: 14.5px; line-height: 1.4; margin-top: 12px; overflow-wrap: anywhere; }
+.steps { padding-left: 22px; } .steps li { margin: 14px 0; } .steps li p { margin: 0 0 8px; }
+input[type=file] { display: block; width: 100%; font-size: 15px; } details form { margin-bottom: 10px; }
+#keep-hint { margin: 8px 16px; }
 .set svg { width: 24px; height: 24px; flex: none; color: var(--link); } .set b { display: block; font-weight: 650; } .set span span { color: var(--soft); }
 .under { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 13.5px; color: var(--soft); margin-top: 6px; align-items: center; }
 .under a, .under button { color: var(--soft); min-height: 32px; display: inline-flex; align-items: center; } .under button { border: 0; background: none; padding: 0; font-weight: 600; } .under :is(a, button):hover { color: var(--ink); }
@@ -112,3 +117,5 @@ dialog { border: 0; padding: 0; color: inherit; background: var(--page); width: 
   .page.on { padding-top: 40px; } #composer { margin-bottom: 20px; } .typing-now #nav { display: flex; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+#backup-form .button, #restore-form .button, #first-restore .button { margin: 12px 0 4px; } .setup a.main { text-align: center; }
+#sync-new:not(:empty) { margin-bottom: 10px; }

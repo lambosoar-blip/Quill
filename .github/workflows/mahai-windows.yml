@@ -44,6 +44,8 @@ jobs:
       - name: Try the installed app
         shell: pwsh
         run: |
+          node ../test/schedule.test.mjs
+          if ($LASTEXITCODE) { exit 1 }
           $office = Start-Process "$env:RUNNER_TEMP\PretendOffice.exe" -ArgumentList $env:OFFICE_LOG -PassThru
           for ($i = 0; $i -lt 40 -and -not ((Test-Path $env:OFFICE_LOG) -and (Get-Content $env:OFFICE_LOG)); $i++) { Start-Sleep -Milliseconds 250 }
           node test/windows.test.mjs

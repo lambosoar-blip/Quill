@@ -1,0 +1,8 @@
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://generativelanguage.googleapis.com https://quill.lambosoar.workers.dev https://mcp.parallel.ai https://mcp.exa.ai https://api.tavily.com https://en.wikipedia.org https://api.open-meteo.com https://geocoding-api.open-meteo.com; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
+  Cross-Origin-Opener-Policy: same-origin
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+/manifest.webmanifest
+  Access-Control-Allow-Origin: *

@@ -3,8 +3,8 @@
 import { peek } from './src/store.js';
 import { unlock } from './src/locks.js';
 
-const VERSION = 'mahai-v5';
-const FILES = ['./', 'index.html', 'src/app.js', 'src/mind.js', 'src/google.js', 'src/search.js', 'src/sync.js', 'src/locks.js', 'src/store.js', 'src/words.js', 'src/files.js', 'src/office.js', 'src/audit.js', 'src/ooxml.js', 'src/schedule.js', 'src/rich.js', 'src/push.js', 'src/look.css',
+const VERSION = 'mahai-v6';
+const FILES = ['./', 'src/app.js', 'src/mind.js', 'src/google.js', 'src/search.js', 'src/sync.js', 'src/locks.js', 'src/store.js', 'src/words.js', 'src/files.js', 'src/office.js', 'src/audit.js', 'src/ooxml.js', 'src/schedule.js', 'src/rich.js', 'src/push.js', 'src/backup.js', 'src/move.js', 'src/look.css',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
 self.addEventListener('install', event => event.waitUntil(
@@ -21,7 +21,7 @@ self.addEventListener('fetch', event => {
   event.respondWith(fetch(new Request(request.url, { cache: 'no-cache', credentials: 'same-origin' })).then(response => {
     if (response.ok) { const copy = response.clone(); event.waitUntil(caches.open(VERSION).then(cache => cache.put(request.url, copy))); }
     return response;
-  }).catch(async () => (await caches.match(request.url, { ignoreSearch: true })) || (request.mode === 'navigate' ? caches.match('index.html') : Response.error())));
+  }).catch(async () => (await caches.match(request.url, { ignoreSearch: true })) || (request.mode === 'navigate' ? caches.match('./') : Response.error())));
 });
 
 async function remind() {

@@ -1,16 +1,15 @@
-// The real page in Chromium, twice, with the real sync service on this computer and a pretend Google. `node mahai/test/app.test.mjs [pictures]`
+// The real page in Chromium, twice, served by the real sync service on this computer, and a pretend Google. `node mahai/test/app.test.mjs [pictures]`
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { rmSync, mkdirSync } from 'node:fs';
 import assert from 'node:assert';
 const { chromium } = createRequire(import.meta.url)('playwright');
-const ROOT = new URL('../../', import.meta.url).pathname, SERVICE = 'http://127.0.0.1:8798', PAGE = `http://127.0.0.1:8080/mahai/?service=${SERVICE}`, PICTURES = process.argv[2];
+const ROOT = new URL('../../', import.meta.url).pathname, SERVICE = 'http://127.0.0.1:8798', PAGE = `${SERVICE}/?service=${SERVICE}`, PICTURES = process.argv[2];
 if (PICTURES) mkdirSync(PICTURES, { recursive: true });
 rmSync(`${ROOT}sync-service/.wrangler`, { recursive: true, force: true });
 const woken = [], maker = createServer((q, r) => { woken.push(q.url); r.writeHead(201); r.end(); }).listen(8796);
-const kids = [spawn('npx', ['wrangler', 'dev', '--port', '8798', '--local', '--var', 'PUSH_TEST:http://127.0.0.1:8796'], { cwd: `${ROOT}sync-service`, detached: true, stdio: 'ignore', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } }),
-  spawn('python3', ['-m', 'http.server', '8080', '--bind', '127.0.0.1'], { cwd: ROOT, detached: true, stdio: 'ignore' })];
+const kids = [spawn('npx', ['wrangler', 'dev', '--port', '8798', '--local', '--var', 'PUSH_TEST:http://127.0.0.1:8796'], { cwd: `${ROOT}sync-service`, detached: true, stdio: 'ignore', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } })];
 const end = code => { kids.forEach(k => { try { process.kill(-k.pid); } catch { /* gone */ } }); maker.close(); process.exit(code); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const until = async (what, test, ms = 15000) => { for (const stop = Date.now() + ms; Date.now() < stop; await sleep(80)) if (await test()) return; throw new Error(`waited in vain: ${what}`); };
@@ -119,14 +118,14 @@ try {
   const soon = await q.evaluate(() => { const d = new Date(Date.now() + (new Date().getSeconds() > 45 ? 120000 : 60000)); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; });
   await desk.go('tasks'); await q.click('#task-new'); await q.fill('#t-what', 'Leave for the airport'); await q.fill('#t-title', 'Airport'); await q.fill('#t-date', await q.evaluate(() => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10))); await q.fill('#t-time', soon); await q.click('#task-form .main');
   await until('the times at the service', async () => !!(await fetchKept(q, 'push'))?.posted);
-  const worker = await p.evaluate(async () => (await navigator.serviceWorker.ready).active.scriptURL); assert(worker.endsWith('/mahai/sw.js'));
+  const worker = await p.evaluate(async () => (await navigator.serviceWorker.ready).active.scriptURL); assert(worker === `${SERVICE}/sw.js`);
   await p.goto('about:blank'); // closed
   await until('the wake-up call', () => woken.length > 0, 130000); assert.deepEqual(woken, ['/phone']);
   await until('the reminder on the desk', async () => { await desk.go('talk'); return /Leave for the airport/.test((await desk.words()).at(-1)); }, 15000); await desk.shot('9-reminder');
   const cdp = await phone.context.newCDPSession(p); let where; cdp.on('ServiceWorker.workerRegistrationUpdated', e => { where = e.registrations.at(-1)?.registrationId || where; });
-  await cdp.send('ServiceWorker.enable'); await p.goto('http://127.0.0.1:8080/mahai/icons/icon-192.png'); await until('the worker', () => where);
-  await cdp.send('ServiceWorker.deliverPushMessage', { origin: 'http://127.0.0.1:8080', registrationId: where, data: '' });
-  const shown = () => p.evaluate(async () => (await (await navigator.serviceWorker.getRegistration('/mahai/')).getNotifications()).map(n => [n.title, n.body]));
+  await cdp.send('ServiceWorker.enable'); await p.goto(`${SERVICE}/icons/icon-192.png`); await until('the worker', () => where);
+  await cdp.send('ServiceWorker.deliverPushMessage', { origin: SERVICE, registrationId: where, data: '' });
+  const shown = () => p.evaluate(async () => (await (await navigator.serviceWorker.getRegistration('/')).getNotifications()).map(n => [n.title, n.body]));
   await until('the notification', async () => (await shown()).length > 0); assert.deepEqual(await shown(), [['Airport', 'Leave for the airport']]);
   // Opening the phone afterwards shows the reminder once.
   await p.goto(PAGE); await p.waitForSelector('#say'); await until('step', async () => (await phone.words()).includes('Leave for the airport')); await sleep(1500);

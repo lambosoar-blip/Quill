@@ -5,6 +5,8 @@
   "main": "sync-service/src/index.js",
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
+  // MahAi's page, at an address that nothing else uses (mahai/.assetsignore says what stays out). Everything else goes to the service.
+  "assets": { "directory": "mahai" },
   "observability": { "enabled": false },
   "durable_objects": { "bindings": [{ "name": "LOCKERS", "class_name": "Locker" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Locker"] }],
