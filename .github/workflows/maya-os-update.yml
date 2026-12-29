@@ -1,0 +1,30 @@
+# Tries update-stick.sh on a real Mac, with a disk image that has the same start-up part as a Maya OS stick.
+name: Maya OS update script
+on:
+  push:
+    paths: ['maya-os/update-stick.sh', '.github/workflows/maya-os-update.yml']
+    branches-ignore: [main]
+jobs:
+  update:
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -eu
+          mkdir t web; head -c 4000000 /dev/urandom > web/maya-update-9.cpio; head -c 700000 /dev/urandom > web/BOOTX64.EFI; echo 'if' > web/start.cfg
+          s() { shasum -a 256 "$1" | cut -c1-64; }
+          sed "s/@V@/9/; s/@ROOT@/root-id-9/; s/@SUM@/$(s web/maya-update-9.cpio)/; s/@BOOT@/$(s web/BOOTX64.EFI)/; s/@START@/$(s web/start.cfg)/" maya-os/update-stick.sh > t/update.sh
+          (cd web; python3 -m http.server 8123 >/dev/null 2>&1 &); sleep 2; export MAYA_FROM=http://127.0.0.1:8123
+          echo '--- no stick'; if /bin/bash t/update.sh; then exit 1; fi
+          hdiutil create -size 16g -type SPARSE -layout NONE t/stick >/dev/null
+          D=$(hdiutil attach -nomount t/stick.sparseimage | head -1 | awk '{print $1}')
+          diskutil eraseDisk JHFS+ other GPT "$D" >/dev/null; diskutil list "$D"; diskutil unmountDisk "$D"
+          sudo newfs_msdos -F 32 -v MAYASTART "${D}s1" >/dev/null; mkdir v; sudo mount -t msdos "${D}s1" v
+          sudo mkdir -p v/EFI/BOOT; echo root-id-9 | sudo tee v/EFI/BOOT/BOOTX64.EFI >/dev/null; sudo umount v; hdiutil detach "$D"; sleep 2; hdiutil attach -nomount t/stick.sparseimage; diskutil list
+          echo '--- for real'; /bin/bash t/update.sh | tee out.txt; grep -q 'update is on the stick' out.txt
+          D=$(hdiutil attach -nomount t/stick.sparseimage | head -1 | awk '{print $1}'); sudo mount -t msdos "${D}s1" v
+          sudo find v -type f | sort
+          sudo cmp web/maya-update-9.cpio v/maya/update.cpio; sudo cmp web/BOOTX64.EFI v/EFI/BOOT/BOOTX64.EFI; sudo cmp web/start.cfg v/maya/start.cfg
+          sudo umount v
+          echo '--- a damaged download'; echo x >> web/maya-update-9.cpio; hdiutil attach -nomount t/stick.sparseimage; if /bin/bash t/update.sh; then exit 1; fi

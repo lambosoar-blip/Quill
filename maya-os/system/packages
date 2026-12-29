@@ -1,0 +1,7 @@
+initramfs-tools zstd linux-image-generic systemd-sysv systemd-timesyncd dbus dbus-user-session libpam-systemd polkitd pkexec sudo udev kmod
+network-manager wpasupplicant wireless-regdb iw pciutils curl nano less locales tzdata console-setup kbd
+xserver-xorg-core xserver-xorg-input-libinput xserver-xorg-video-radeon xserver-xorg-video-fbdev xserver-xorg-video-vesa xserver-xorg-legacy xinit x11-xserver-utils x11-xkb-utils openbox wmctrl xdotool dunst libnotify-bin
+libgl1-mesa-dri libglx-mesa0 libegl-mesa0 python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-javascriptcoregtk-4.1 python3-cryptography python3-venv python3-numpy cryptsetup-bin dmsetup gdisk fdisk util-linux
+pipewire pipewire-pulse pipewire-alsa wireplumber alsa-utils pulseaudio-utils gstreamer1.0-plugins-good gstreamer1.0-libav gstreamer1.0-pulseaudio
+fonts-noto-core fonts-noto-color-emoji fonts-liberation adwaita-icon-theme pcmanfm xdg-utils xdg-user-dirs brightnessctl bluez libspa-0.2-bluetooth poppler-utils unattended-upgrades systemd-zram-generator cloud-guest-utils e2fsprogs dosfstools
+firefox-esr

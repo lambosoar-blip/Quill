@@ -1,0 +1,21 @@
+/* Quill in Maya OS's colours. The page stays paper. */
+:root{--desk:#0e1315;--violet:#8fb9b8;--violet-wash:#dcecea;font-family:'Noto Sans',sans-serif}
+#os-bar{flex:none;display:flex;align-items:center;height:36px;padding:0 10px;background:#101517;color:#b9c4c5}
+#os-bar button{border:0;background:none;color:inherit;font:inherit;padding:5px 11px;border-radius:7px;cursor:pointer;outline:none}
+#os-bar button:hover,#os-bar button.on,#os-bar button:focus-visible{background:#22353a;color:#f1f5f4}
+#os-name{margin-left:auto;padding:0 8px;color:#8d9a9d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.os-menu{position:fixed;z-index:45;min-width:230px;padding:6px;background:#1b2427;border:1px solid #33454b;border-radius:11px;box-shadow:0 14px 40px rgba(0,0,0,.45);color:#e8eceb}
+.os-menu button{display:flex;justify-content:space-between;gap:26px;width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;padding:6px 10px 6px 26px;border-radius:7px;cursor:pointer;position:relative;outline:none}
+.os-menu button:hover,.os-menu button:focus-visible{background:#26343a}.os-menu span{color:#7f8d90}.os-menu .checked::before{content:'\2713';position:absolute;left:9px;color:#a9d6d2}
+.os-menu hr{border:0;border-top:1px solid #2c3b40;margin:5px 4px}
+#toolbar,#findbar{background:#141b1d;border-color:#232e32;padding:6px 12px}
+.tb,#toolbar select,#findbar button,#findbar input[type=text],#findbar input[type=search]{background:#1f292c;border-color:#33434a;color:#dfe5e4;border-radius:7px;-webkit-appearance:none;outline:none}
+.tb:hover,#findbar button:hover{background:#2a373b}.tb.on{background:#2f5157;border-color:#577f82}.lines i{background:#cfd8d7}#aiBtn{display:none}#findCount{color:#9fabad}
+#sheets>div{box-shadow:0 2px 14px rgba(0,0,0,.5)}#sheets>div,body.nopages #editor,body.nopages #scroller{background:#fbfaf6}#editor{caret-color:#1d6660}
+#modalBack{background:rgba(6,10,11,.6)}#modal{background:#1b2427;color:#e8eceb;border:1px solid #33454b;border-radius:14px}#modal .small{color:#9fabad}
+#modal input[type=text]{background:#141b1d;border-color:#38474c;color:#e8eceb;border-radius:8px}#modal input[type=text]:focus{outline-color:#8fb9b8}
+#modal button{background:#212b2e;border-color:#3d5257;color:#e8eceb;border-radius:8px}#modal button:hover{background:#2a373b}#modal button.primary{background:#8fb9b8;border-color:#8fb9b8;color:#10201f}#modal button.primary:hover{background:#a8cecb}
+#modal select{height:32px;border:1px solid #38474c;border-radius:8px;background:#141b1d;color:#e8eceb;padding:0 10px;font:inherit;margin:0 0 12px;width:100%;-webkit-appearance:none}
+.where{color:#9fabad;font-size:12px;margin:0 0 5px 2px}.pick{height:210px;overflow-y:auto;background:#141b1d;border:1px solid #2c3b40;border-radius:9px;padding:5px;margin-bottom:12px}.pick .small{padding:8px}
+#modal .pick button{display:block;width:100%;height:auto;border:0;background:none;text-align:left;padding:6px 10px;border-radius:6px;color:#b9d6d3}#modal .pick button.doc{color:#e8eceb}#modal .pick button:hover{background:#26343a}
+#aiPill,#menuPop{background:#1b2427;border-color:#33454b;color:#e8eceb}#menuPop .mi:hover{background:#26343a}#menuPop hr{border-color:#2c3b40}

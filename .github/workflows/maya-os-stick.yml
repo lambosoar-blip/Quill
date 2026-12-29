@@ -1,0 +1,29 @@
+# Tries make-stick.sh on a real Mac, with a small pretend image and a disk image in place of the stick.
+name: Maya OS stick script
+on:
+  push:
+    paths: ['maya-os/make-stick.sh', '.github/workflows/maya-os-stick.yml']
+    branches-ignore: [main]
+jobs:
+  stick:
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -eu
+          mkdir t; head -c 25165824 /dev/urandom > t/maya-os.img
+          SUM=$(shasum -a 256 t/maya-os.img | cut -c1-64); gzip t/maya-os.img
+          mkdir web; (cd web; split -b 9000000 -a 1 ../t/maya-os.img.gz p; mv pa maya-os-1; mv pb maya-os-2; mv pc maya-os-3; python3 -m http.server 8123 >/dev/null 2>&1 &) ; rm t/maya-os.img.gz; sleep 2
+          export MAYA_FROM=http://127.0.0.1:8123
+          sed "s/@SUM@/$SUM/; s/@BYTES@/25165824/; s/@PIECES@/3/" maya-os/make-stick.sh > t/make.sh
+          hdiutil create -size 8g -type SPARSE -layout NONE t/stick >/dev/null
+          D=$(hdiutil attach -nomount t/stick.sparseimage | head -1 | awk '{print $1}' | sed 's|/dev/||'); echo "disk: $D"; diskutil info $D
+          export MAYA_WANT="Disk Image"
+          echo '--- nobody chosen'; if printf '\n' | /bin/bash t/make.sh; then exit 1; fi
+          echo '--- a disk that is not offered'; if printf 'disk0\n' | /bin/bash t/make.sh; then exit 1; fi
+          echo '--- for real'; printf "$D\nshort\nAIzaTEST_KEY-0000000000000000000000000\nABCD-1234\n" | /bin/bash t/make.sh | tee out.txt
+          grep -q 'stick is ready' out.txt
+          D=$(hdiutil attach -nomount t/stick.sparseimage | head -1 | awk '{print $1}')
+          sudo dd if=$D bs=65536 skip=16 count=1 2>/dev/null | tr -d '\0'
+          sudo dd if=$D bs=65536 skip=16 count=1 2>/dev/null | tr -d '\0' | grep -q '"key":"AIzaTEST_KEY-0000000000000000000000000","sync":"ABCD-1234"'

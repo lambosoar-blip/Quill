@@ -1,0 +1,7 @@
+[Unit]
+Description=Maya OS: words when the screen does not start
+[Service]
+Type=oneshot
+StandardOutput=tty
+TTYPath=/dev/tty1
+ExecStart=/bin/sh -c 'printf "\\033c\\n\\n   Maya OS could not start its screen.\\n\\n   Hold the power button until the computer is off, start it again,\\n   and choose \\"Maya OS, simple picture\\" in the first menu.\\n\\n   Please send Claude a photo of these lines:\\n\\n"; grep -E "\\(EE\\)" /var/log/Xorg.0.log | tail -12'

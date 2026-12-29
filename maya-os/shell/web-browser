@@ -1,0 +1,6 @@
+#!/bin/sh
+# The browser: one address opens in it; without one, an open window comes to the front.
+if [ -z "$1" ] && wmctrl -xa Navigator.firefox-esr 2>/dev/null; then exit; fi
+# its own window buttons, in the line with the tabs
+export MOZ_GTK_TITLEBAR_DECORATION=client
+exec firefox-esr ${1:+"$1"}

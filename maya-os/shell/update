@@ -1,0 +1,11 @@
+#!/usr/bin/python3
+# Fetches the newest Maya OS and puts it in place. Run by maya.py through sudo; what it prints is shown to the user.
+import os, pathlib, shutil, subprocess, sys, tempfile, traceback
+sys.path.insert(0, '/usr/lib/maya'); import updates
+os.umask(0o022)
+if shutil.disk_usage('/var').free < 150_000_000: print('There is not enough room on the stick for the update.'); sys.exit(1)
+for old in pathlib.Path('/var/lib/maya').glob('update-*'): shutil.rmtree(old, ignore_errors=True)
+with tempfile.TemporaryDirectory(dir='/var/lib/maya', prefix='update-') as d:
+    try: p = updates.fetch(d)
+    except Exception: traceback.print_exc(); print('The update did not arrive whole. Please try again.'); sys.exit(1)
+    sys.exit(subprocess.run([sys.executable, p / 'apply.py'], stdout=sys.stderr).returncode)

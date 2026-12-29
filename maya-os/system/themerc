@@ -1,0 +1,27 @@
+# The frame of windows that aren't Maya's own, such as Pulse
+border.width: 1
+padding.width: 8
+padding.height: 6
+window.handle.width: 0
+window.client.padding.width: 0
+window.label.text.justify: left
+window.active.border.color: #33454b
+window.inactive.border.color: #26343a
+window.active.title.separator.color: #101517
+window.inactive.title.separator.color: #101517
+window.active.title.bg: flat solid
+window.active.title.bg.color: #101517
+window.inactive.title.bg: flat solid
+window.inactive.title.bg.color: #101517
+window.active.label.bg: parentrelative
+window.inactive.label.bg: parentrelative
+window.active.label.text.color: #e8eceb
+window.inactive.label.text.color: #8d9a9d
+window.active.button.unpressed.bg: parentrelative
+window.active.button.pressed.bg: parentrelative
+window.active.button.hover.bg: flat solid
+window.active.button.hover.bg.color: #22353a
+window.inactive.button.unpressed.bg: parentrelative
+window.active.button.unpressed.image.color: #b9c4c5
+window.active.button.hover.image.color: #f1f5f4
+window.inactive.button.unpressed.image.color: #6d7a7d

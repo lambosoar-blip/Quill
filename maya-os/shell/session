@@ -1,0 +1,16 @@
+#!/bin/sh
+# What runs for the user once the files are open.
+export GTK_THEME=Adwaita:dark NO_AT_BRIDGE=1 GTK_USE_PORTAL=0 MOZ_X11_EGL=1
+# Old graphics chips: the plain way of drawing pages is the safe one
+export WEBKIT_DISABLE_DMABUF_RENDERER=1
+# WebKit's fastest way of running pages stops on processors without SSE4, such as a Core 2 Duo; the plain way is enough here
+export JSC_useDFGJIT=0
+xsetroot -solid '#14191b' -cursor_name left_ptr
+xset s off -dpms
+/usr/bin/python3 -c 'import sys; sys.path.insert(0, "/usr/lib/maya"); import keyboards; keyboards.use(keyboards.now(), False)'
+/usr/bin/python3 -c 'import sys; sys.path.insert(0, "/usr/lib/maya"); import screen; screen.again()'
+dunst &
+# The sound system learns about Bluetooth headphones when it starts after their part has arrived
+[ -e /usr/libexec/bluetooth/bluetoothd ] && [ ! -e "$HOME/.cache/maya-bluetooth" ] && { mkdir -p "$HOME/.cache"; touch "$HOME/.cache/maya-bluetooth"; systemctl --user restart wireplumber.service & }
+openbox --config-file /usr/lib/maya/openbox.xml &
+exec /usr/bin/python3 /usr/lib/maya/maya.py

@@ -1,0 +1,13 @@
+#!/bin/sh
+# In the start-up system, before Maya OS itself runs: puts the update from the Mac in place (see update.sh).
+[ "$1" = prereqs ] && exit 0
+say() { printf '\n   %s\n' "$*" > /dev/console 2>/dev/null; }
+say 'Updating Maya OS. Leave the stick in; it goes on by itself in a few minutes.'
+R=${rootmnt:-/root}; A=$R/var/lib/maya/from-mac
+if mount -o remount,rw $R && mkdir -p $A && cp /maya-update.tar.gz /maya-inside $A/; then
+  for d in dev proc sys; do mount -o bind /$d $R/$d; done
+  if chroot $R /bin/sh /var/lib/maya/from-mac/maya-inside > $R/var/lib/maya/update.log 2>&1; then say 'The update is in place.'; else say 'The update did not go in. Maya OS starts as it was.'; fi
+  for d in sys proc dev; do umount $R/$d; done
+fi
+rm -rf $A; sync; mount -o remount,ro $R
+exit 0

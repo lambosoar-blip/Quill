@@ -1,0 +1,67 @@
+"""The locked part of the stick: everything the user has. Made at the first start in the space after Maya OS itself.
+The stick holds: 1 setup (what was pasted in Terminal), 2 start-up files, 3 Maya OS, 4 the locked part."""
+import json, os, pathlib, subprocess, time
+STATE = pathlib.Path('/var/lib/maya'); READY = STATE / 'ready'; NAME = 'maya-home'; HOME = pathlib.Path('/home/maya')
+CIPHER = ['--type', 'luks2', '--cipher', 'aes-xts-plain64', '--key-size', '256', '--pbkdf', 'argon2id', '--pbkdf-memory', '262144', '--iter-time', '1500']
+
+def sh(*c, **k): return subprocess.run(c, check=True, capture_output=True, **k)
+def part(n):
+    root = sh('findmnt', '-no', 'SOURCE', '/', text=True).stdout.strip()
+    disk = '/dev/' + sh('lsblk', '-no', 'PKNAME', root, text=True).stdout.split()[0]
+    return disk, disk + ('p' if disk[-1].isdigit() else '') + str(n)
+
+def setup():
+    """What the Terminal script left: MAYA1, then JSON, then zeros."""
+    try:
+        with open(part(1)[1], 'rb') as f: d = f.read(65536)
+        return json.loads(d[6:].split(b'\0')[0]) if d.startswith(b'MAYA1\n') else {}
+    except (OSError, ValueError, subprocess.CalledProcessError): return {}
+def forget_setup():
+    with open(part(1)[1], 'r+b') as f: f.write(b'\0' * 1048576); f.flush(); os.fsync(f.fileno())
+
+def unlock(word):
+    """False for a wrong password."""
+    if not pathlib.Path('/dev/mapper', NAME).exists():
+        r = subprocess.run(['cryptsetup', 'open', '--allow-discards', '--key-file', '-', part(4)[1], NAME], input=word.encode(), capture_output=True)
+        if r.returncode == 2: return False
+        if r.returncode: raise RuntimeError(r.stderr.decode())
+    mount(); return True
+def mount():
+    subprocess.run(['fsck.ext4', '-p', f'/dev/mapper/{NAME}'], capture_output=True)
+    if not os.path.ismount(HOME): sh('mount', '-o', 'noatime,commit=30,nosuid,nodev', f'/dev/mapper/{NAME}', str(HOME))
+    nets = HOME / '.networks'; nets.mkdir(mode=0o700, exist_ok=True); os.chown(nets, 0, 0)
+    place = '/etc/NetworkManager/system-connections'      # Wi-Fi passwords are kept in the locked part too
+    if not os.path.ismount(place): sh('mount', '--bind', str(nets), place)
+    subprocess.run(['nmcli', 'connection', 'reload'], capture_output=True)
+
+def grow(disk):
+    """The file for the stick is kept small. Here Maya OS gets the room it needs for updates."""
+    start = pathlib.Path('/sys/class/block', os.path.basename(part(3)[1]), 'start').read_text().strip()
+    sh('sgdisk', '-d', '3', '-n', f'3:{start}:+3450M', '-t', '3:8300', '-c', '3:maya-os', disk)
+    subprocess.run(['partx', '-u', disk], capture_output=True); subprocess.run(['udevadm', 'settle', '-t', '10'])
+    sh('resize2fs', part(3)[1])
+
+def make(word, first):
+    disk, mine = part(4)
+    subprocess.run(['cryptsetup', 'close', NAME], capture_output=True)
+    sh('sgdisk', '-e', disk)
+    subprocess.run(['sgdisk', '-d', '4', disk], capture_output=True)
+    grow(disk)
+    sh('sgdisk', '-n', '4:0:0', '-t', '4:8309', '-c', '4:maya-home', disk)
+    for _ in range(3):
+        subprocess.run(['partx', '-u', disk], capture_output=True); subprocess.run(['partx', '-a', '--nr', '4', disk], capture_output=True)
+        subprocess.run(['udevadm', 'settle', '-t', '10'])
+        if os.path.exists(mine): break
+        time.sleep(1)
+    subprocess.run(['wipefs', '-a', mine], capture_output=True)
+    sh('cryptsetup', 'luksFormat', '-q', *CIPHER, '--key-file', '-', mine, input=word.encode())
+    sh('cryptsetup', 'open', '--allow-discards', '--key-file', '-', mine, NAME, input=word.encode())
+    sh('mkfs.ext4', '-q', '-m', '1', '-L', 'maya-home', f'/dev/mapper/{NAME}')
+    mount()
+    sh('cp', '-rT', '/etc/skel', str(HOME))
+    hers = HOME / 'Maya'; hers.mkdir(mode=0o700, exist_ok=True)
+    first = {k: first[k] for k in ('key', 'sync') if first.get(k)}
+    if first: (hers / '.first.json').write_text(json.dumps(first)); (hers / '.first.json').chmod(0o600)
+    sh('chown', '-R', 'maya:maya', str(HOME)); os.chown(HOME / '.networks', 0, 0); HOME.chmod(0o700)
+    os.sync(); READY.write_text('1'); os.sync()
+    forget_setup()

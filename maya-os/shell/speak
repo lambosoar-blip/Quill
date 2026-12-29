@@ -1,0 +1,2 @@
+#!/bin/sh
+exec nice -n 5 /usr/lib/maya/voice-python/bin/python /usr/lib/maya/voice.py "$@"
