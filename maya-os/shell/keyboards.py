@@ -11,8 +11,9 @@ def now():
     except OSError: n = ''
     return n if any(n == x[0] for x in LIST) else 'us mac'
 def use(name, store=True):
+    """The Command key works as Ctrl, so that copy, paste and save are where a Mac has them."""
     if not any(name == x[0] for x in LIST): return
     layout, _, variant = name.partition(' ')
-    subprocess.run(['setxkbmap', '-layout', layout, '-variant', variant, '-model', 'pc105'], check=False)
+    subprocess.run(['setxkbmap', '-layout', layout, '-variant', variant, '-model', 'pc105', '-option', '', '-option', 'altwin:ctrl_win'], check=False)
     if store:
         with open(STORE, 'w') as f: f.write(name)

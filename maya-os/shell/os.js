@@ -12,20 +12,50 @@ var ICONS = {
   wifi: '<path d="M2.5 8a11 11 0 0 1 15 0M5 11a7.2 7.2 0 0 1 10 0M7.6 13.8a3.4 3.4 0 0 1 4.8 0"/><path d="M10 16.3v.1"/>', cable: '<path d="M4 4h12v8H4zM10 12v5M6.5 17h7"/>',
   none: '<path d="M2.5 8a11 11 0 0 1 15 0M5 11a7.2 7.2 0 0 1 10 0M10 16.3v.1M3 3l14 14"/>',
   sound: '<path d="M3 7.6v4.8h3l4 3.4V4.2L6 7.6z"/><path d="M13 7.4a3.6 3.6 0 0 1 0 5.2"/>', keys: '<path d="M2 5.5h16v9H2zM5 8.5h.1M8 8.5h.1M11 8.5h.1M14 8.5h.1M6 11.5h8"/>',
-  off: '<path d="M10 2.5v7M6 5a6.5 6.5 0 1 0 8 0"/>', wide: '<path d="M8 4H4v4M12 16h4v-4M4 4l5 5M16 16l-5-5"/>', close: '<path d="M5 5l10 10M15 5L5 15"/>', up: '<path d="M12 5l-5 5 5 5"/>'
+  off: '<path d="M10 2.5v7M6 5a6.5 6.5 0 1 0 8 0"/>', wide: '<path d="M8 4H4v4M12 16h4v-4M4 4l5 5M16 16l-5-5"/>', close: '<path d="M5 5l10 10M15 5L5 15"/>', up: '<path d="M12 5l-5 5 5 5"/>',
+  quill: '<path d="M16.8 3.2C11 3 6.4 6.6 5.4 13.6c5.6.3 10.6-3 11.4-10.4zM3.2 17l5.6-6.4"/>', play: '<circle cx="10" cy="10" r="7.5"/><path d="M8.3 6.900v6.200l5-3.100z"/>', calc: '<rect x="4" y="2.5" width="12" height="15" rx="2"/><path d="M7 6h6M7 10h.1M10 10h.1M13 10h.1M7 13.500h.1M10 13.500h.1M13 13.500h.1"/>',
+  notes: '<path d="M3.5 3.500h13v8.500l-4.5 4.500h-8.500zM12 16.500V12h4.500M6.5 7h7M6.5 10h4"/>', calendar: '<rect x="3" y="4.5" width="14" height="12.5" rx="2"/><path d="M3 8.500h14M7 2.500v3.500M13 2.500v3.5"/>', pulse: '<path d="M2 10.500h3.500l2-5.5 4 10.5 2.5-5h4"/>', update: '<path d="M10 3v9M6.3 8.500L10 12.200l3.7-3.700M3.5 16.500h13"/>',
+  back: '<path d="M15 4.500v11L7 10zM5 4.500v11"/>', next: '<path d="M5 4.500v11L13 10zM15 4.500v11"/>', go: '<path d="M6 4v12l10-6z"/>', hold: '<path d="M6.5 4.500v11M13.5 4.500v11"/>'
 };
 function icon(name, size) { var s = el('span'); s.style.display = 'flex'; s.innerHTML = '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 20 20">' + ICONS[name] + '</svg>'; return s; }
 
+// ---------------------------------------------------------------- the right side: one place, where each app has its pane
+var right = el('div'), panes = {}, shown = '', APPS = [], tiles = {}; right.id = 'right'; right.className = 'hidden'; $('main').appendChild(right);
+function shut() {
+  if (!shown) return;
+  var p = panes[shown]; if (p.hide) p.hide(); shown = ''; right.className = 'hidden'; $('main').classList.remove('wide'); mark();
+}
+function mark() { APPS.forEach(function (a) { tiles[a.id].classList.toggle('on', a.id === shown); }); if (OS.mini) OS.mini(shown); }
+// Gives the pane of an app and shows it. `build` runs once; `strip` puts the title beside the corner, to leave more room.
+function pane(id, title, build, strip) {
+  var p = panes[id];
+  if (!p) {
+    p = panes[id] = { box: el('div', 'pane' + (strip ? ' strip' : '')), title: el('div', 'title', title), body: el('div', 'body') }; p.box.id = 'pane-' + id;
+    var top = el('div', 'top'); top.appendChild(p.title);
+    [['wide', 'Wider', function () { $('main').classList.toggle('wide'); }], ['close', 'Close', shut]].forEach(function (x) { var b = button('', 'tool', x[2]); b.title = x[1]; b.setAttribute('aria-label', x[1]); b.appendChild(icon(x[0], 16)); top.appendChild(b); });
+    p.box.appendChild(top); p.box.appendChild(p.body); right.appendChild(p.box); if (build) build(p);
+  }
+  if (shown !== id) {
+    if (shown && panes[shown].hide) panes[shown].hide();
+    shown = id; Object.keys(panes).forEach(function (k) { panes[k].box.classList.toggle('hidden', k !== id); }); right.className = 'at-' + id; if (id !== 'quill') $('main').classList.remove('wide'); mark();
+    if (p.show) p.show();
+  }
+  return p;
+}
+OS.panes = { open: pane, shut: shut, shown: function () { return shown; }, el: el, button: button, icon: icon };
+
 // ---------------------------------------------------------------- launcher
-var APPS = [
-  { name: 'Web', icon: 'web', run: function (b) {
-    OS.post('web', ['']); if (document.hasFocus()) { var w = b.lastChild; w.textContent = 'Opening\u2026'; var back = function () { w.textContent = 'Web'; }; window.addEventListener('blur', back, { once: true }); setTimeout(back, 30000); }
-  } },
-  { name: 'Documents', icon: 'docs', id: 'docs-button', run: function () { if ($('docs')) shut(); else browse(at); } }
-];
-var launch = el('div'); launch.id = 'launch';
-APPS.forEach(function (a) { var b = button('', '', function () { a.run(b); }); if (a.id) b.id = a.id; b.appendChild(icon(a.icon, 22)); b.appendChild(el('span', '', a.name)); launch.appendChild(b); });
-$('side').insertBefore(launch, $('mini'));
+var launch = el('div'); launch.id = 'launch'; $('side').insertBefore(launch, $('mini'));
+OS.app = function (a) {   // { id, name, icon, open }
+  var b = tiles[a.id] = button('', '', function () { if (shown === a.id) shut(); else a.open(b); }); b.id = 'app-' + a.id;
+  b.appendChild(icon(a.icon, 20)); b.appendChild(el('span', '', a.name)); APPS.push(a); launch.appendChild(b);
+};
+OS.openApp = function (id) { var a = APPS.filter(function (x) { return x.id === id; })[0]; if (a && shown !== id) a.open(tiles[id]); return !!a; };
+OS.outside = function (name, start) { return function (b) {   // an app with a window of its own
+  start(); var w = b.lastChild; w.textContent = 'Opening\u2026'; var back = function () { w.textContent = name; }; window.addEventListener('blur', back, { once: true }); setTimeout(back, 30000);
+}; };
+OS.app({ id: 'web', name: 'Web', icon: 'web', open: OS.outside('Web', function () { OS.post('web', ['']); }) });
+OS.app({ id: 'docs', name: 'Documents', icon: 'docs', open: function () { browse(at); } });
 
 // ---------------------------------------------------------------- greeting and clock
 var hello = el('div'), helloIn = el('div'), greeting = el('h1'), today = el('p'), name = '';
@@ -55,6 +85,8 @@ function pop(which) {
 }
 document.addEventListener('mousedown', function (e) { var p = document.querySelector('.pop'); if (p && !p.contains(e.target) && !corner.contains(e.target)) closePop(); });
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePop(); });
+// Unsaved writing in Quill is kept aside first; it comes back at the next start.
+function leave(how) { Promise.resolve(OS.beforeLeaving && OS.beforeLeaving()).catch(function () {}).then(function () { OS.post('off', [how]); }); }
 var PANELS = {
   net: function (p) {
     p.appendChild(el('h3', '', 'Internet'));
@@ -82,8 +114,8 @@ var PANELS = {
   },
   off: function (p) {
     p.appendChild(el('h3', '', 'Good night?'));
-    p.appendChild(button('Switch off', 'button main', function () { OS.post('off', ['poweroff']); }));
-    p.appendChild(button('Start again', 'button', function () { OS.post('off', ['reboot']); }));
+    p.appendChild(button('Switch off', 'button main', function () { leave('poweroff'); }));
+    p.appendChild(button('Start again', 'button', function () { leave('reboot'); }));
     p.appendChild(el('p', 'small', 'Wait until the screen is black before you take the stick out.'));
   }
 };
@@ -116,16 +148,7 @@ OS.on('nets', function (r) {
 
 // ---------------------------------------------------------------- documents, at the right
 var at = '';
-function shut() { var d = $('docs'); if (d) d.parentNode.removeChild(d); document.body.classList.remove('wide'); $('docs-button').classList.remove('on'); }
-function pane() {
-  var d = $('docs');
-  if (!d) { d = el('div'); d.id = 'docs'; $('main').appendChild(d); $('docs-button').classList.add('on'); }
-  d.textContent = '';
-  var top = el('div', 'top'), path = el('div'); path.id = 'path'; top.appendChild(path);
-  [['wide', 'Wider', function () { document.body.classList.toggle('wide'); }], ['close', 'Close', shut]].forEach(function (x) { var b = button('', 'tool', x[2]); b.title = x[1]; b.setAttribute('aria-label', x[1]); b.appendChild(icon(x[0], 16)); top.appendChild(b); });
-  d.appendChild(top);
-  return d;
-}
+function shelfPane() { var p = pane('docs', ''); p.title.id = 'path'; p.title.textContent = ''; p.body.textContent = ''; return p.body; }
 function trail(path) {
   var p = $('path'), sofar = '';
   p.appendChild(button('My files', '', function () { browse(''); }));
@@ -133,9 +156,9 @@ function trail(path) {
 }
 function size(n) { return n < 1000 ? n + ' B' : n < 1e6 ? Math.round(n / 1000) + ' KB' : (n / 1e6).toFixed(1) + ' MB'; }
 function browse(path) {
-  var r = OS.ask('list', [path]), d = pane(), shelf = el('div'); shelf.id = 'shelf'; at = r.path; trail(at);
+  var r = OS.ask('list', [path]), d = shelfPane(), shelf = el('div'); shelf.id = 'shelf'; at = r.path; trail(at);
   r.files.forEach(function (f) {
-    var b = button('', 'file', function () { if (f.kind === 'folder') browse(f.path); else show(f.path); });
+    var b = button('', 'file', function () { if (f.kind === 'folder') browse(f.path); else if (!OS.openFile(f)) show(f.path); });
     b.appendChild(icon({ folder: 'docs', picture: 'picture', sound: 'music', film: 'picture' }[f.kind] || 'file')); b.appendChild(el('b', '', f.name)); b.title = f.name;
     b.appendChild(el('span', '', f.kind === 'folder' ? '' : new Date(f.at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' \u00b7 ' + size(f.size))); shelf.appendChild(b);
   });
@@ -143,7 +166,7 @@ function browse(path) {
   d.appendChild(shelf);
 }
 function show(path) {
-  var r = OS.ask('view', [path]), d = pane(), page = el('div'), n; page.id = 'page'; at = path.split('/').slice(0, -1).join('/'); trail(path);
+  var r = OS.ask('view', [path]), d = shelfPane(), page = el('div'), n; page.id = 'page'; at = path.split('/').slice(0, -1).join('/'); trail(path);
   if (r.kind === 'text') n = el('pre', '', r.text);
   else if (r.kind === 'picture') { n = el('img'); n.src = r.url; n.alt = ''; }
   else if (r.kind === 'film' || r.kind === 'sound') { n = el(r.kind === 'film' ? 'video' : 'audio'); n.controls = true; n.src = r.url; }
@@ -151,8 +174,9 @@ function show(path) {
   else n = el('pre', '', r.text || 'I can\u2019t show this kind of file yet.');
   page.appendChild(n); d.appendChild(page);
 }
+OS.openFile = function () { return false; };   // apps.js knows which app opens what
 OS.on('documents', function (w) {
-  if (w.find) { var hit = OS.ask('find', [w.folder, w.find]); if (hit) return show(hit); }
+  if (w.find) { var hit = OS.ask('find', [w.folder, w.find]); if (hit) return OS.openFile({ path: hit, name: hit.split('/').pop() }) || show(hit); }
   browse({ documents: 'Documents', downloads: 'Downloads', pictures: 'Pictures', music: 'Music', maya: 'Maya' }[w.folder] || '');
 });
 clock(); setInterval(clock, 5000); OS.post('net');

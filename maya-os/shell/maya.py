@@ -8,7 +8,7 @@ from gi.repository import Gdk, GLib, Gtk, WebKit2
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import keyboards
+import keyboards, updates
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path(os.environ.get('MAYA_FILES') or pathlib.Path.home()).resolve()
@@ -47,6 +47,23 @@ def listing(folder):
         except OSError: continue
         out.append({'name': p.name, 'path': str(p.relative_to(HOME)), 'kind': kind_of(p), 'size': s.st_size, 'at': s.st_mtime})
     return sorted(out, key=lambda f: (f['kind'] != 'folder', f['name'].lower()))
+
+def media():
+    """Every sound and film of the user, folder by folder."""
+    out = []
+    for base, dirs, files in os.walk(HOME):
+        dirs[:] = sorted((d for d in dirs if not d.startswith('.')), key=str.lower)
+        for f in sorted(files, key=str.lower):
+            p = pathlib.Path(base, f); k = kind_of(p)
+            if not f.startswith('.') and k in ('sound', 'film'): out.append({'name': f, 'path': str(p.relative_to(HOME)), 'kind': k})
+        if len(out) > 3000: break
+    return out
+
+def free_name(p):
+    """The same name, or "name 2" when there is one already."""
+    n, q = 2, p
+    while q.exists(): q = p.with_name(f'{p.stem} {n}{p.suffix}'); n += 1
+    return q
 
 def words_of(p):
     """The text of a Word or OpenDocument file, without its looks."""
@@ -152,6 +169,7 @@ class Maya:
         c = WebKit2.UserContentManager(); c.register_script_message_handler('maya'); c.connect('script-message-received::maya', self.message)
         s = WebKit2.Settings(allow_file_access_from_file_urls=True, media_playback_requires_user_gesture=False, enable_developer_extras=False,
                              enable_back_forward_navigation_gestures=False, enable_write_console_messages_to_stdout=bool(os.environ.get('MAYA_TEST')))
+        x = WebKit2.WebContext.get_default(); x.set_spell_checking_languages(['en_GB', 'fr_FR']); x.set_spell_checking_enabled(True); self.printing = None
         self.web = v = WebKit2.WebView(user_content_manager=c, settings=s)
         v.set_background_color(Gdk.RGBA(20/255, 25/255, 27/255, 1))
         v.connect('script-dialog', self.dialog); v.connect('decide-policy', self.policy); v.connect('context-menu', self.menu)
@@ -175,6 +193,22 @@ class Maya:
         for i in m.get_items():
             if i.get_stock_action() not in good: m.remove(i)
         return m.get_n_items() == 0
+
+    def paper(self, out, size, text):
+        """Makes a PDF of a text from Quill, in a page of its own that nobody sees.
+        WebKit prints a CSS pixel as 0.8 point instead of 0.75; the zoom puts that right, so that pages break as on the screen."""
+        v = WebKit2.WebView(settings=WebKit2.Settings(enable_javascript=False)); page = Gtk.PageSetup(); s = Gtk.PrintSettings(); bad = []
+        page.set_paper_size(Gtk.PaperSize.new({'A5': 'iso_a5', 'US Letter': 'na_letter', 'US Legal': 'na_legal'}.get(size, 'iso_a4')))
+        for side in ('top', 'bottom', 'left', 'right'): getattr(page, f'set_{side}_margin')(1, Gtk.Unit.INCH)
+        s.set_printer('Print to File'); s.set(Gtk.PRINT_SETTINGS_OUTPUT_FILE_FORMAT, 'pdf'); s.set(Gtk.PRINT_SETTINGS_OUTPUT_URI, out.as_uri())
+        op = WebKit2.PrintOperation.new(v); op.set_page_setup(page); op.set_print_settings(s)
+        def done(o):
+            self.printing = None; self.call('OS.got', 'pdf', '' if bad or not out.exists() else str(out.relative_to(HOME)))
+        op.connect('failed', lambda o, e: bad.append(e) or self.do_log(f'pdf: {e.message}')); op.connect('finished', done)
+        v.connect('load-changed', lambda w, e: op.print_() if e == WebKit2.LoadEvent.FINISHED else None)
+        self.printing = (v, op)
+        v.load_html('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><style>body{zoom:.9375}#editor>*,#editor li{break-inside:avoid}</style>'
+                    '<div id="scroller"><div id="desk"><div id="editor">' + text + '</div></div></div>', (HERE / 'web/quill/').as_uri() + '/')
 
     def js(self, code): self.web.evaluate_javascript(code, -1, None, None, None, None)
     def call(self, f, *args): self.js(f'{f}({",".join(json.dumps(a) for a in args)});0')
@@ -248,13 +282,28 @@ class Maya:
         return min(100, round(float(m[1]) * 100)) if m else 60
     def ask_keyboards(self): return {'now': keyboards.now(), 'list': keyboards.LIST}
 
+    # ---- for the apps beside her (apps.js and apps/quill/bridge.js)
+    def ask_exists(self, path): return inside(path).exists()
+    def ask_bytes(self, path):
+        p = inside(path)
+        return base64.b64encode(p.read_bytes()).decode() if p.is_file() else None
+    def ask_saveBytes(self, path, data):
+        p = inside(path)
+        try: keep(p, base64.b64decode(data))
+        except OSError as e: return {'ok': False, 'error': 'The stick is full.' if e.errno == 28 else e.strerror}
+        return {'ok': True, 'name': p.name, 'path': str(p.relative_to(HOME)), 'dir': str(p.parent.relative_to(HOME)) if p.parent != HOME else ''}
+    def ask_fonts(self): return sorted({f.get_name() for f in self.window.get_pango_context().list_families() if not f.get_name().startswith('.')})
+    def ask_clipboard(self): return Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).wait_for_text()
+    def do_pdf(self, path, size, text): p = inside(path); self.paper(free_name(p.with_name(re.sub(r'\.(docx|odt|rtf|txt|md|doc)$', '', p.name) + '.pdf')), size, text)
+    def ask_media(self): return media()
+
     # ---- messages
     def message(self, c, r):
         try:
             m = json.loads(r.get_js_value().to_string()); getattr(self, 'do_' + m['name'])(*m['args'])
         except Exception as e: self.do_log(f'message: {e!r}')
     def do_loaded(self):
-        self.loaded = True; self.focus(); self.watch(True); GLib.timeout_add_seconds(5, lambda: self.tick() and False)
+        self.loaded = True; updates.works(); self.focus(); self.watch(True); GLib.timeout_add_seconds(5, lambda: self.tick() and False)
     def do_firstDone(self, left):
         if any(json.loads(left).values()): keep(FIRST, left)
         else: FIRST.unlink(missing_ok=True)
@@ -271,6 +320,32 @@ class Maya:
     def do_web(self, url):
         if url and re.match(r'https?://', url): subprocess.Popen(['/usr/lib/maya/web-browser', url], start_new_session=True, **QUIET)
         else: subprocess.Popen(['/usr/lib/maya/web-browser'], start_new_session=True, **QUIET)
+    def do_pulse(self): subprocess.Popen(['pulse-monitor'], start_new_session=True, **QUIET)
+    def do_gemini(self, ident, url, headers, body):
+        def go():
+            status, text, _, problem = fetch('POST', url, json.loads(headers), body, True)
+            self.later('OS.got', 'quill', [ident, {'status': status, 'text': text or problem}])
+        self.background(go)
+    def do_googleDoc(self, ident, doc):
+        def go():
+            try:
+                q = urllib.request.urlopen(f'https://docs.google.com/document/d/{doc}/export?format=docx', timeout=40); d = q.read(60_000_000)
+                r = {'data': base64.b64encode(d).decode()} if d[:2] == b'PK' else {'error': 'private'}
+            except urllib.error.HTTPError: r = {'error': 'private'}
+            except Exception: r = {'error': 'offline'}
+            self.later('OS.got', 'quill', [ident, r])
+        self.background(go)
+    def do_news(self): self.background(lambda: self.later('OS.got', 'news', updates.news()))
+    def do_update(self):
+        def go():
+            r = run('sudo', '-n', '/usr/lib/maya/update', wait=1800)
+            if r.returncode: print('update:', r.stderr.strip(), file=sys.stderr)
+            self.later('OS.got', 'updated', '' if r.returncode == 0 else r.stdout.strip() or 'The update could not be put in place. Everything is as it was.')
+        self.background(go)
+    def do_renew(self):   # the session starts again by itself, see maya-session.service
+        others = [l for l in run('wmctrl', '-lx', wait=5).stdout.splitlines() if ' maya.Maya ' not in l]
+        if others: return self.call('OS.got', 'renew', 'Close the browser and other windows first, then press it again.')
+        self.do_hush(); run('sync'); Gtk.main_quit()
     def do_net(self): self.watch(True)
     def do_scan(self): self.background(lambda: self.later('OS.got', 'nets', nets()))
     def do_join(self, name, word):
@@ -313,7 +388,7 @@ def read_text_all(p):
 def keep(p, text):
     """All or nothing, so that pulling the stick out never leaves half a file."""
     fd, t = tempfile.mkstemp(dir=p.parent, prefix='.new-')
-    with os.fdopen(fd, 'w', encoding='utf-8') as f: f.write(text); f.flush(); os.fsync(f.fileno())
+    with os.fdopen(fd, 'wb') as f: f.write(text if isinstance(text, bytes) else text.encode()); f.flush(); os.fsync(f.fileno())
     os.replace(t, p)
 
 if __name__ == '__main__':

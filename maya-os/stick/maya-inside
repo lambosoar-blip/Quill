@@ -1,0 +1,5 @@
+# Inside Maya OS's own files. The update is taken off the start-up part first, so that it can never run twice.
+cd /var/lib/maya/from-mac
+modprobe vfat; modprobe nls_cp437; modprobe nls_iso8859-1
+mount /boot/efi && { rm -f /boot/efi/maya/update.cpio; sync; umount /boot/efi; }
+tar -xzf maya-update.tar.gz && python3 payload/apply.py

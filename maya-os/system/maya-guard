@@ -1,0 +1,13 @@
+#!/usr/bin/python3
+# Before the password at every start: a new version that did not come up twice makes way for the one before it.
+import ctypes, os, pathlib, shutil
+s = pathlib.Path('/var/lib/maya'); trial, good = s / 'trial', s / 'good'; now, old = '/usr/lib/maya', '/usr/lib/maya.other'
+try:
+    if trial.exists():
+        n = int(trial.read_text() or 0); v = pathlib.Path(now, 'version').read_text().strip()
+        if good.read_text().strip() == v: trial.unlink(); shutil.rmtree(old, ignore_errors=True)
+        elif n < 2: trial.write_text(str(n + 1)); os.sync()
+        elif os.path.isdir(old):
+            trial.unlink(); os.sync()
+            ctypes.CDLL(None).syscall(316, -100, now.encode(), -100, old.encode(), 2); os.sync()
+except Exception as e: print('guard:', e)   # never in the way of a start
