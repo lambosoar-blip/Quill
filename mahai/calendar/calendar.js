@@ -10,7 +10,9 @@ const $ = id => document.getElementById(id), el = (tag, cls, ...inside) => { con
 const press = (cls, act, ...inside) => { const b = el('button', cls, ...inside); b.type = 'button'; b.onclick = act; return b; };
 const say = (t, how) => new Intl.DateTimeFormat('en-GB', how).format(t);
 const KIND = { remind: 'Reminder', search: 'Look-up', write: 'Writing' }, PARTS = [['Morning', 0, 12], ['Afternoon', 12, 17], ['Evening', 17, 24]], SPAN = 14;
-const kept = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch { /* not kept then */ } } };
+// At an address of its own the page remembers the code in this browser. Opened as a file it keeps it only for the tab, since files may share what they store.
+const HOSTED = location.protocol.startsWith('http'), box = () => HOSTED ? localStorage : sessionStorage, NAME = 'mahai planning ';
+const kept = { get: k => { try { return box().getItem(NAME + k); } catch { return null; } }, set: (k, v) => { try { if (v) box().setItem(NAME + k, v); else box().removeItem(NAME + k); } catch { /* not kept then */ } } };
 
 let keys = null, seen = 0, known = new Map(), last = 0, trouble = '', busy = false, sample = null, view = kept.get('view') || 'plan', at = Date.now(), drawn = '';
 const device = dice(8).map(b => b.toString(16).padStart(2, '0')).join('');
@@ -95,7 +97,7 @@ function month(all, now, repeats) {
 function draw() {
   const on = !!(keys && last) || !!sample; $('enter').hidden = on; $('app').hidden = !on; if (!on) return;
   const all = tasks(), now = Date.now(), repeats = $('repeats').checked, often = throughout(all);
-  $('state').textContent = sample ? 'This is an example with invented tasks.' : trouble ? `${trouble} Shown as of ${hm(last)}.` : `As MahAi had it at ${hm(last)}. It looks for changes every minute.`; $('close').textContent = sample ? 'Close the example' : 'Close the planning';
+  $('state').textContent = sample ? 'This is an example with invented tasks.' : trouble ? `${trouble} Shown as of ${hm(last)}.` : `As MahAi had it at ${hm(last)}. It looks for changes every minute.`; $('close').textContent = sample ? 'Close the example' : HOSTED ? 'Forget the code' : 'Close the planning';
   const same = JSON.stringify([all, view, at, repeats, hm(now)]); if (same === drawn) return; drawn = same; // a tap or a selection isn't disturbed for nothing
   for (const b of $('views').children) if (b.dataset.view === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   const strip = often.length && repeats ? el('p', 'strip', `All day long: ${often.map(t => `${t.title}, ${scheduleWords(t, now)}`).join('; ')}`) : null;
@@ -108,11 +110,13 @@ const move = n => { if (view === 'month') { const d = new Date(at); at = new Dat
 $('code').oninput = () => { const code = find($('code').value), n = $('code').value.replace(/[^0-9a-z]/gi, '').length; if (code) $('code').value = showCode(code); $('code-problem').textContent = ''; $('code-count').textContent = !n ? '' : code ? 'The code is complete.' : `${n} of 25 characters${n === 25 ? ', but one of them is not right' : ''}`; };
 $('code-form').onsubmit = async e => { e.preventDefault(); const b = $('open'); b.disabled = true; b.textContent = 'One moment\u2026'; $('code-problem').textContent = ''; try { $('code-problem').textContent = await open($('code').value); if (keys) $('code').value = $('code-count').textContent = ''; } finally { b.disabled = false; b.textContent = 'Open the planning'; draw(); } };
 $('example').onclick = () => { sample = example(Date.now()); at = Date.now(); draw(); };
-$('close').onclick = () => { keys = null; sample = null; known = new Map(); last = 0; drawn = ''; at = Date.now(); kept.set('code', ''); $('page').replaceChildren(); draw(); };
+$('close').onclick = () => { if (!sample) kept.set('code', ''); keys = null; sample = null; known = new Map(); last = 0; drawn = ''; at = Date.now(); $('page').replaceChildren(); draw(); };
 for (const b of $('views').children) b.onclick = () => show(b.dataset.view);
 $('back').onclick = () => move(-1); $('on').onclick = () => move(1); $('today').onclick = () => { at = Date.now(); draw(); };
 $('repeats').onchange = draw; $('print').onclick = () => print(); $('card').onclick = e => { if (e.target === $('card')) $('card').close(); };
 let day = dayStart(Date.now());
 const tick = () => { const now = dayStart(Date.now()); if (now !== day) { if (dayStart(at) === day) at = Date.now(); day = now; } if (document.visibilityState === 'visible') { if (keys && Date.now() - last > 55000) look(); draw(); } };
 setInterval(tick, 15000); document.addEventListener('visibilitychange', tick); addEventListener('online', tick);
-const before = kept.get('code'); if (before) open(before).then(problem => { $('code-problem').textContent = problem; draw(); }); else draw();
+$('code-kept').textContent = HOSTED ? 'This browser remembers it until you press \u201cForget the code\u201d, so use the page only on a computer of your own.' : 'It is forgotten when you close this tab.';
+const before = kept.get('code');
+if (before) open(before).then(problem => { if (problem) { $('code').value = showCode(before); $('code-problem').textContent = problem; } draw(); }); else draw(); // without a connection the code stays, ready for another try
