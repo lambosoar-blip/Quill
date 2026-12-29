@@ -14,6 +14,8 @@ field() { diskutil info "$1" | sed -n "s|^ *$2: *||p" | head -1; }
 [ "$(uname)" = Darwin ] || stop "This is for a Mac."
 FILE=""
 for f in "$HERE/maya-os.img.gz" "$HOME/Downloads/maya-os.img.gz"; do [ -f "$f" ] && { FILE=$f; break; }; done
+image() { gunzip -c "$FILE"; }
+
 say "Maya OS stick"
 if [ -z "$FILE" ]; then
   FILE="$HOME/Downloads/maya-os.img.gz"; PART="$HOME/Downloads/maya-os-pieces"; mkdir -p "$PART"
