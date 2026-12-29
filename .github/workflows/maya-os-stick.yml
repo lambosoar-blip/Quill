@@ -14,15 +14,13 @@ jobs:
           set -eu
           mkdir t; head -c 25165824 /dev/urandom > t/maya-os.img
           SUM=$(shasum -a 256 t/maya-os.img | cut -c1-64); gzip t/maya-os.img
-          mkdir web; mv t/maya-os.img.gz web/; (cd web; python3 -m http.server 8123 >/dev/null 2>&1 &) ; sleep 2
-          export MAYA_FROM=http://127.0.0.1:8123/maya-os.img.gz
-          sed "s/@SUM@/$SUM/; s/@BYTES@/25165824/" maya-os/make-stick.sh > t/make.sh
+          mkdir web; (cd web; split -b 9000000 -a 1 ../t/maya-os.img.gz p; mv pa maya-os-1; mv pb maya-os-2; mv pc maya-os-3; python3 -m http.server 8123 >/dev/null 2>&1 &) ; rm t/maya-os.img.gz; sleep 2
+          export MAYA_FROM=http://127.0.0.1:8123
+          sed "s/@SUM@/$SUM/; s/@BYTES@/25165824/; s/@PIECES@/3/" maya-os/make-stick.sh > t/make.sh
           hdiutil create -size 8g -type SPARSE -layout NONE t/stick >/dev/null
           D=$(hdiutil attach -nomount t/stick.sparseimage | head -1 | awk '{print $1}' | sed 's|/dev/||'); echo "disk: $D"; diskutil info $D
           export MAYA_WANT="Disk Image"
           echo '--- nobody chosen'; if printf '\n' | /bin/bash t/make.sh; then exit 1; fi
-          echo '--- three zipped pieces, one of them already unzipped, from here on'; rm ~/Downloads/maya-os.img.gz
-          (cd t; split -b 9000000 -a 1 ../web/maya-os.img.gz p; mv pa maya-os-1.bin; mv pb maya-os-2.bin; mv pc maya-os-3.bin; zip -q0 maya-os-1.zip maya-os-1.bin; zip -q0 maya-os-3.zip maya-os-3.bin; rm maya-os-1.bin maya-os-3.bin)
           echo '--- a disk that is not offered'; if printf 'disk0\n' | /bin/bash t/make.sh; then exit 1; fi
           echo '--- for real'; printf "$D\nshort\nAIzaTEST_KEY-0000000000000000000000000\nABCD-1234\n" | /bin/bash t/make.sh | tee out.txt
           grep -q 'stick is ready' out.txt

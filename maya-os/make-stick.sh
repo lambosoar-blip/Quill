@@ -5,7 +5,7 @@
 set -u
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
 SUM="@SUM@"; BYTES=@BYTES@     # filled in when the image is made
-FROM="${MAYA_FROM:-https://github.com/lambosoar-blip/Quill/releases/download/maya-os-1/maya-os.img.gz}"
+FROM="${MAYA_FROM:-https://raw.githubusercontent.com/lambosoar-blip/Quill/maya-os-image}"; PIECES=@PIECES@
 HERE=$(cd "$(dirname "$0")" && pwd)
 say() { printf '\n%s\n' "$*"; }
 stop() { say "$*"; say "Nothing more was done."; exit 1; }
@@ -14,27 +14,26 @@ field() { diskutil info "$1" | sed -n "s|^ *$2: *||p" | head -1; }
 [ "$(uname)" = Darwin ] || stop "This is for a Mac."
 FILE=""
 for f in "$HERE/maya-os.img.gz" "$HOME/Downloads/maya-os.img.gz"; do [ -f "$f" ] && { FILE=$f; break; }; done
-# or the image in three pieces, still zipped or already unzipped by Safari
-piece() { for d in "$HERE" "$HOME/Downloads"; do for f in "$d/maya-os-$1.bin" "$d/maya-os-$1.zip"; do [ -f "$f" ] && { echo "$f"; return; }; done; done; }
-show() { case "$1" in *.zip) unzip -p "$1";; *) cat "$1";; esac; }
-image() { if [ "$FILE" = pieces ]; then for n in 1 2 3; do show "$(piece $n)"; done | gunzip -c; else gunzip -c "$FILE"; fi; }
-if [ -z "$FILE" ] && [ -n "$(piece 1)$(piece 2)$(piece 3)" ]; then
-  for n in 1 2 3; do [ -n "$(piece $n)" ] || stop "maya-os-$n.zip is missing. Put it in your Downloads folder."; done; FILE=pieces
-fi
-
 say "Maya OS stick"
 if [ -z "$FILE" ]; then
-  FILE="$HOME/Downloads/maya-os.img.gz"
-  echo "Downloading Maya OS (1.1 GB) into Downloads. If it is interrupted, start this again and it goes on from there."
+  FILE="$HOME/Downloads/maya-os.img.gz"; PART="$HOME/Downloads/maya-os-pieces"; mkdir -p "$PART"
+  echo "Downloading Maya OS (1.1 GB, in $PIECES pieces) into Downloads."
+  echo "If it is interrupted, start this again and it goes on from there."
   # -k: an old Mac doesn't know today's certificates. The fingerprint above decides whether the file is the right one.
-  for n in 1 2 3 4 5; do
-    curl -fkL -C - --connect-timeout 30 --speed-limit 100 --speed-time 60 -o "$FILE.part" "$FROM" && { mv "$FILE.part" "$FILE"; break; }
-    [ $n -lt 5 ] && { echo "The connection dropped. Trying again."; sleep 5; }
+  for p in $(seq 1 "$PIECES"); do
+    [ -f "$PART/$p" ] && continue
+    echo "Piece $p of $PIECES"
+    for n in 1 2 3 4 5; do
+      curl -fkL -# -C - --connect-timeout 30 --speed-limit 100 --speed-time 60 -o "$PART/$p.part" "$FROM/maya-os-$p" && { mv "$PART/$p.part" "$PART/$p"; break; }
+      [ $n -lt 5 ] && { echo "The connection dropped. Trying again."; sleep 5; }
+    done
+    [ -f "$PART/$p" ] || stop "The download did not finish. Start this again to go on from where it stopped."
   done
-  [ -f "$FILE" ] || stop "The download did not finish. Start this again to go on from where it stopped."
+  for p in $(seq 1 "$PIECES"); do cat "$PART/$p" || exit 1; done > "$FILE.part" && mv "$FILE.part" "$FILE" || stop "The pieces could not be joined. Is the disk full?"
+  rm -r "$PART"
 fi
 echo "Checking the download. This takes a minute or two."
-[ "$(image | shasum -a 256 | cut -c1-64)" = "$SUM" ] || stop "The download is damaged. Move the maya-os files in Downloads to the Trash and get them again."
+[ "$(image | shasum -a 256 | cut -c1-64)" = "$SUM" ] || stop "The download is damaged. Move the maya-os files in Downloads to the Trash and start this again."
 echo "The download is complete."
 
 # only whole disks that are on USB, outside the Mac, and hold 7 to 260 GB

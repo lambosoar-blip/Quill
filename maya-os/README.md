@@ -2,7 +2,7 @@
 
 A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007 iMac (Core 2 Duo, 3 GB) running OS X 10.11, whose own disk is never touched. 2.6 GB on the stick, which must hold 8 GB or more.
 
-- `build.sh <work folder> [base wifi voice fit image]`: makes `maya-os.img` on an Ubuntu 24.04 machine, as root. `pack.sh` compresses it for the release page and fills in the Terminal script.
+- `build.sh <work folder> [base wifi voice fit image]`: makes `maya-os.img` on an Ubuntu 24.04 machine, as root. `pack.sh` cuts it into pieces for the branch `maya-os-image` and fills in the Terminal script.
 - `make-stick.sh`: what the user runs on the Mac. It offers only USB disks outside the Mac, downloads the image, checks it and the finished stick, and puts the Gemini key on it.
 - `shell/`: what replaces `mac/Maya/app/main.m` here. `patch.py` fits Maya's own window and mind (`mac/Maya/web`, `brain.js`) at build time; those files stay the Mac's.
 - `system/`: Ubuntu's side: packages, start-up, menu.
