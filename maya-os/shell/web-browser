@@ -1,0 +1,4 @@
+#!/bin/sh
+# The browser: one address opens in it; without one, an open window comes to the front.
+if [ -z "$1" ] && wmctrl -xa Navigator.firefox 2>/dev/null; then exit; fi
+exec firefox ${1:+"$1"}

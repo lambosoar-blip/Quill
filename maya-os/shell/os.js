@@ -1,0 +1,157 @@
+// What Maya OS adds around her page: the greeting, the corner (Wi-Fi, sound, keyboard, off), the launcher, the documents.
+// A new app later needs one line in APPS.
+(function () {
+'use strict';
+var $ = function (id) { return document.getElementById(id); };
+function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+function button(text, cls, act) { var b = el('button', cls, text); b.onclick = act; return b; }
+var ICONS = {
+  web: '<circle cx="10" cy="10" r="7.5"/><path d="M2.5 10h15M10 2.5c5 5 5 10 0 15M10 2.5c-5 5-5 10 0 15"/>',
+  docs: '<path d="M2.5 5.5v10h15v-8H9.5l-2-2z"/>', file: '<path d="M5 2.5h7l3.5 3.5v11.5H5zM12 2.5V6h3.5"/>',
+  picture: '<path d="M3 4h14v12H3zM3 14l4-4 3 3 3-4 4 4"/>', music: '<path d="M7.5 15V4.5l8-1.5v10.5"/><circle cx="5.7" cy="15" r="1.8"/><circle cx="13.7" cy="13.5" r="1.8"/>',
+  wifi: '<path d="M2.5 8a11 11 0 0 1 15 0M5 11a7.2 7.2 0 0 1 10 0M7.6 13.8a3.4 3.4 0 0 1 4.8 0"/><path d="M10 16.3v.1"/>', cable: '<path d="M4 4h12v8H4zM10 12v5M6.5 17h7"/>',
+  none: '<path d="M2.5 8a11 11 0 0 1 15 0M5 11a7.2 7.2 0 0 1 10 0M10 16.3v.1M3 3l14 14"/>',
+  sound: '<path d="M3 7.6v4.8h3l4 3.4V4.2L6 7.6z"/><path d="M13 7.4a3.6 3.6 0 0 1 0 5.2"/>', keys: '<path d="M2 5.5h16v9H2zM5 8.5h.1M8 8.5h.1M11 8.5h.1M14 8.5h.1M6 11.5h8"/>',
+  off: '<path d="M10 2.5v7M6 5a6.5 6.5 0 1 0 8 0"/>', wide: '<path d="M8 4H4v4M12 16h4v-4M4 4l5 5M16 16l-5-5"/>', close: '<path d="M5 5l10 10M15 5L5 15"/>', up: '<path d="M12 5l-5 5 5 5"/>'
+};
+function icon(name, size) { var s = el('span'); s.style.display = 'flex'; s.innerHTML = '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 20 20">' + ICONS[name] + '</svg>'; return s; }
+
+// ---------------------------------------------------------------- launcher
+var APPS = [
+  { name: 'Web', icon: 'web', run: function () { OS.post('web', ['']); } },
+  { name: 'Documents', icon: 'docs', id: 'docs-button', run: function () { if ($('docs')) shut(); else browse(at); } }
+];
+var launch = el('div'); launch.id = 'launch';
+APPS.forEach(function (a) { var b = button('', '', a.run); if (a.id) b.id = a.id; b.appendChild(icon(a.icon, 22)); b.appendChild(el('span', '', a.name)); launch.appendChild(b); });
+$('side').insertBefore(launch, $('mini'));
+
+// ---------------------------------------------------------------- greeting and clock
+var hello = el('div'), helloIn = el('div'), greeting = el('h1'), today = el('p'), name = '';
+hello.id = 'hello'; hello.appendChild(helloIn); helloIn.appendChild(greeting); helloIn.appendChild(today);
+$('view-talk').insertBefore(hello, $('talk-scroll'));
+function clock() {
+  var d = new Date(), h = d.getHours();
+  greeting.textContent = (h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') + (name ? ', ' + name : '') + (h < 5 ? '?' : '.');
+  today.textContent = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('clock').textContent = (h < 10 ? '0' : '') + h + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
+}
+OS.on('state', function (s) { if (s.settings.name !== name) { name = s.settings.name; clock(); } });
+
+// ---------------------------------------------------------------- the corner
+var corner = el('div'), net = null, open = '';
+corner.id = 'corner';
+var time = el('span'); time.id = 'clock'; corner.appendChild(time);
+[['net', 'none', 'Internet'], ['sound', 'sound', 'Sound'], ['keys', 'keys', 'Keyboard and password'], ['off', 'off', 'Switch off']].forEach(function (x) {
+  var b = button('', '', function () { pop(x[0]); }); b.id = 'c-' + x[0]; b.title = x[2]; b.setAttribute('aria-label', x[2]); b.appendChild(icon(x[1])); corner.appendChild(b);
+});
+document.body.appendChild(corner);
+function closePop() { var p = document.querySelector('.pop'); if (p) p.parentNode.removeChild(p); if (open) $('c-' + open).classList.remove('on'); open = ''; }
+function pop(which) {
+  var was = open; closePop(); if (was === which) return;
+  open = which; $('c-' + which).classList.add('on');
+  var p = el('div', 'pop'); document.body.appendChild(p); PANELS[which](p);
+}
+document.addEventListener('mousedown', function (e) { var p = document.querySelector('.pop'); if (p && !p.contains(e.target) && !corner.contains(e.target)) closePop(); });
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePop(); });
+var PANELS = {
+  net: function (p) {
+    p.appendChild(el('h3', '', 'Internet'));
+    var state = el('p', 'small', net ? net.words : ''), list = el('div'); state.id = 'net-words'; list.id = 'nets'; p.appendChild(state); p.appendChild(list);
+    list.appendChild(el('p', 'small', 'Looking for networks\u2026')); OS.post('scan');
+  },
+  sound: function (p) {
+    p.appendChild(el('h3', '', 'Sound'));
+    var r = el('input'); r.type = 'range'; r.min = 0; r.max = 100; r.value = OS.ask('volume'); r.setAttribute('aria-label', 'Volume');
+    r.oninput = function () { OS.post('setVolume', [+r.value]); }; p.appendChild(r);
+  },
+  keys: function (p) {
+    p.appendChild(el('h3', '', 'Keyboard'));
+    var k = OS.ask('keyboards'), s = el('select');
+    k.list.forEach(function (x) { var o = el('option', '', x[1]); o.value = x[0]; s.appendChild(o); }); s.value = k.now; s.setAttribute('aria-label', 'Keyboard');
+    s.onchange = function () { OS.post('setKeyboard', [s.value]); }; p.appendChild(s);
+    p.appendChild(el('h3', '', 'Start-up password'));
+    var f = ['The one you use now', 'The new one', 'The new one again'].map(function (w) { var i = el('input', 'field'); i.type = 'password'; i.placeholder = w; i.setAttribute('aria-label', w); i.style.margin = '6px 0'; p.appendChild(i); return i; });
+    var word = el('p', 'problem'), go = button('Change it', 'button', function () {
+      if (f[1].value.length < 6) { word.textContent = 'Use at least 6 characters.'; return; }
+      if (f[1].value !== f[2].value) { word.textContent = 'The two new ones are not the same.'; return; }
+      go.disabled = true; word.textContent = ''; OS.post('password', [f[0].value, f[1].value]);
+    });
+    word.id = 'pass-word'; go.id = 'pass-go'; p.appendChild(go); p.appendChild(word);
+  },
+  off: function (p) {
+    p.appendChild(el('h3', '', 'Good night?'));
+    p.appendChild(button('Switch off', 'button main', function () { OS.post('off', ['poweroff']); }));
+    p.appendChild(button('Start again', 'button', function () { OS.post('off', ['reboot']); }));
+    p.appendChild(el('p', 'small', 'Wait until the screen is black before you take the stick out.'));
+  }
+};
+OS.on('password', function (problem) { if (!$('pass-word')) return; $('pass-go').disabled = false; $('pass-word').textContent = problem || 'Changed.'; });
+OS.on('net', function (n) {
+  net = n; var b = $('c-net'); b.replaceChild(icon(n.kind), b.firstChild); b.title = n.words;
+  if ($('net-words')) $('net-words').textContent = n.words;
+  OS.online(n.online);
+});
+OS.on('nets', function (r) {
+  var list = $('nets'); if (!list || list.querySelector('input')) return;
+  list.textContent = '';
+  if (r.problem) list.appendChild(el('p', 'problem', r.problem));
+  r.list.forEach(function (n) {
+    var b = button('', 'net', function () {
+      if (n.now) return;
+      if (!n.locked || n.known) { list.textContent = ''; list.appendChild(el('p', 'small', 'Joining ' + n.name + '\u2026')); return OS.post('join', [n.name, '']); }
+      list.textContent = ''; list.appendChild(el('p', '', n.name));
+      var i = el('input', 'field'); i.type = 'password'; i.placeholder = 'Wi-Fi password'; i.setAttribute('aria-label', 'Wi-Fi password'); list.appendChild(i);
+      var see = el('label', 'check'), tick = el('input'); tick.type = 'checkbox'; tick.onchange = function () { i.type = tick.checked ? 'text' : 'password'; }; see.appendChild(tick); see.appendChild(document.createTextNode('Show it')); list.appendChild(el('p')).appendChild(see);
+      function join() { var w = i.value; list.textContent = ''; list.appendChild(el('p', 'small', 'Joining ' + n.name + '\u2026')); OS.post('join', [n.name, w]); }
+      i.onkeydown = function (e) { if (e.key === 'Enter') join(); };
+      list.appendChild(button('Join', 'button main', join)); i.focus();
+    });
+    b.appendChild(el('span', '', n.name)); b.appendChild(el('span', '', n.now ? 'Connected' : n.known ? 'Known' : n.locked ? 'Password' : 'Open')); list.appendChild(b);
+  });
+  if (!r.list.length) list.appendChild(el('p', 'small', r.wifi ? 'No networks found yet.' : 'This computer\u2019s Wi-Fi did not start. A network cable works without any setting.'));
+  list.appendChild(button('Look again', 'button tiny', function () { OS.post('scan'); }));
+});
+
+// ---------------------------------------------------------------- documents, at the right
+var at = '';
+function shut() { var d = $('docs'); if (d) d.parentNode.removeChild(d); document.body.classList.remove('wide'); $('docs-button').classList.remove('on'); }
+function pane() {
+  var d = $('docs');
+  if (!d) { d = el('div'); d.id = 'docs'; $('main').appendChild(d); $('docs-button').classList.add('on'); }
+  d.textContent = '';
+  var top = el('div', 'top'), path = el('div'); path.id = 'path'; top.appendChild(path);
+  [['wide', 'Wider', function () { document.body.classList.toggle('wide'); }], ['close', 'Close', shut]].forEach(function (x) { var b = button('', 'tool', x[2]); b.title = x[1]; b.setAttribute('aria-label', x[1]); b.appendChild(icon(x[0], 16)); top.appendChild(b); });
+  d.appendChild(top);
+  return d;
+}
+function trail(path) {
+  var p = $('path'), sofar = '';
+  p.appendChild(button('My files', '', function () { browse(''); }));
+  path.split('/').filter(Boolean).forEach(function (part) { sofar += (sofar ? '/' : '') + part; var to = sofar; p.appendChild(document.createTextNode(' / ')); p.appendChild(button(part, '', function () { browse(to); })); });
+}
+function size(n) { return n < 1000 ? n + ' B' : n < 1e6 ? Math.round(n / 1000) + ' KB' : (n / 1e6).toFixed(1) + ' MB'; }
+function browse(path) {
+  var r = OS.ask('list', [path]), d = pane(), shelf = el('div'); shelf.id = 'shelf'; at = r.path; trail(at);
+  r.files.forEach(function (f) {
+    var b = button('', 'file', function () { if (f.kind === 'folder') browse(f.path); else show(f.path); });
+    b.appendChild(icon({ folder: 'docs', picture: 'picture', sound: 'music', film: 'picture' }[f.kind] || 'file')); b.appendChild(el('b', '', f.name)); b.title = f.name;
+    b.appendChild(el('span', '', f.kind === 'folder' ? '' : new Date(f.at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' \u00b7 ' + size(f.size))); shelf.appendChild(b);
+  });
+  if (!r.files.length) shelf.appendChild(el('p', 'empty', 'Nothing here yet. What you download in the browser arrives in Downloads.'));
+  d.appendChild(shelf);
+}
+function show(path) {
+  var r = OS.ask('view', [path]), d = pane(), page = el('div'), n; page.id = 'page'; at = path.split('/').slice(0, -1).join('/'); trail(path);
+  if (r.kind === 'text') n = el('pre', '', r.text);
+  else if (r.kind === 'picture') { n = el('img'); n.src = r.url; n.alt = ''; }
+  else if (r.kind === 'film' || r.kind === 'sound') { n = el(r.kind === 'film' ? 'video' : 'audio'); n.controls = true; n.src = r.url; }
+  else if (r.kind === 'pdf') { n = el('iframe'); n.src = r.url; }
+  else n = el('pre', '', r.text || 'I can\u2019t show this kind of file yet.');
+  page.appendChild(n); d.appendChild(page);
+}
+OS.on('documents', function (w) {
+  if (w.find) { var hit = OS.ask('find', [w.folder, w.find]); if (hit) return show(hit); }
+  browse({ documents: 'Documents', downloads: 'Downloads', pictures: 'Pictures', music: 'Music', maya: 'Maya' }[w.folder] || '');
+});
+clock(); setInterval(clock, 5000); OS.post('net');
+})();

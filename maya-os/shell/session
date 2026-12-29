@@ -1,0 +1,11 @@
+#!/bin/sh
+# What runs for the user once the files are open.
+export GTK_THEME=Adwaita:dark NO_AT_BRIDGE=1 GTK_USE_PORTAL=0 MOZ_X11_EGL=1
+# Old graphics chips: the plain way of drawing pages is the safe one
+export WEBKIT_DISABLE_DMABUF_RENDERER=1
+xsetroot -solid '#14191b' -cursor_name left_ptr
+xset s off -dpms
+/usr/bin/python3 -c 'import sys; sys.path.insert(0, "/usr/lib/maya"); import keyboards; keyboards.use(keyboards.now(), False)'
+dunst &
+openbox --config-file /usr/lib/maya/openbox.xml &
+exec /usr/bin/python3 /usr/lib/maya/maya.py

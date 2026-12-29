@@ -1,0 +1,27 @@
+/* What Maya OS adds around her page: greeting, corner, launcher, documents. */
+body{font-family:'Noto Sans',sans-serif}
+#s-voice-tip,.line:has(>label>#s-login){display:none}
+#corner{position:fixed;top:14px;right:18px;z-index:20;display:flex;align-items:center;gap:4px;background:rgba(20,25,27,.82);border-radius:12px;padding:3px}
+#corner button{border:0;background:none;border-radius:9px;height:34px;min-width:34px;padding:0 9px;color:#b9c4c5;cursor:pointer;outline:none;display:flex;align-items:center;gap:7px}
+#corner button:hover,#corner button:focus-visible,#corner button.on{background:#22353a;color:#f1f5f4}
+#corner svg,#launch svg,#docs svg{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#clock{padding:0 10px;color:#e8eceb;font-variant-numeric:tabular-nums}
+.pop{position:fixed;top:62px;right:18px;z-index:21;width:330px;max-height:calc(100% - 90px);overflow-y:auto;background:#1b2427;border:1px solid #33454b;border-radius:14px;padding:16px 18px;box-shadow:0 14px 40px rgba(0,0,0,.45)}
+.pop h3{margin:0 0 10px}.pop h3:not(:first-child){margin-top:20px}.pop .button{margin:4px 6px 4px 0}
+.net{display:flex;width:100%;justify-content:space-between;border:0;background:none;text-align:left;padding:8px 10px;border-radius:8px;cursor:pointer;outline:none}.net:hover,.net:focus-visible{background:#26343a}.net span:last-child{color:#8d9a9d;font-size:12px}
+.pop input[type=range]{width:100%}
+#hello{flex:none;padding:24px 30px 0}#hello>div{max-width:680px;margin:0 auto}#hello h1{margin:0}#hello p{color:#9fabad;margin:2px 0 0}
+#launch{flex:none;padding:10px 12px 12px;border-top:1px solid #232e32;display:flex;gap:8px}
+#launch button{flex:1;border:1px solid #2a383d;background:#1b2427;border-radius:11px;padding:10px 6px 8px;cursor:pointer;outline:none;color:#c5cfcf;font-size:12.5px;display:flex;flex-direction:column;align-items:center;gap:5px}
+#launch button:hover,#launch button:focus-visible,#launch button.on{background:#22353a;color:#f1f5f4;border-color:#46686a}
+#docs{width:38%;min-width:380px;max-width:760px;flex:none;background:#101517;border-left:1px solid #232e32;display:flex;flex-direction:column;padding-top:60px;min-height:0}
+body.wide #docs{width:auto;flex:1;max-width:none}body.wide #content{display:none}
+#docs .top{flex:none;display:flex;align-items:center;gap:6px;padding:0 14px 10px 20px}
+#path{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#9fabad}#path button{border:0;background:none;padding:2px 3px;color:#a9d6d2;cursor:pointer;outline:none}#path button:hover{text-decoration:underline}
+#docs .tool{border:0;background:none;border-radius:8px;padding:6px 8px;color:#9fabad;cursor:pointer;outline:none}#docs .tool:hover,#docs .tool:focus-visible{background:#22353a;color:#f1f5f4}
+#shelf{flex:1;overflow-y:auto;padding:0 12px 20px;min-height:0}
+.file{display:flex;align-items:center;gap:11px;width:100%;border:0;background:none;text-align:left;border-radius:9px;padding:8px 10px;cursor:pointer;outline:none}
+.file:hover,.file:focus-visible{background:#1b2427}.file svg{color:#8fb9b8}.file b{font-weight:400;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.file span{color:#8d9a9d;font-size:12px;flex:none}
+#page{flex:1;min-height:0;overflow:auto;margin:0 12px 12px;background:#1b2427;border-radius:10px;cursor:text}
+#page pre{margin:0;padding:22px 26px;white-space:pre-wrap;word-wrap:break-word;font:15px/1.65 'Noto Sans',sans-serif;-webkit-user-select:text;user-select:text}
+#page img,#page video{display:block;max-width:100%;margin:0 auto}#page audio{display:block;width:calc(100% - 40px);margin:40px 20px}#page iframe{display:block;border:0;width:100%;height:100%}

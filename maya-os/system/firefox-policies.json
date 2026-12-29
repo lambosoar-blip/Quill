@@ -1,0 +1,13 @@
+{"policies": {
+  "DisableTelemetry": true, "DisableFirefoxStudies": true, "DontCheckDefaultBrowser": true, "OverrideFirstRunPage": "", "OverridePostUpdatePage": "",
+  "UserMessaging": {"ExtensionRecommendations": false, "FeatureRecommendations": false, "SkipOnboarding": true, "MoreFromMozilla": false},
+  "DownloadDirectory": "${home}/Downloads", "PromptForDownloadLocation": false,
+  "Preferences": {
+    "browser.cache.disk.enable": {"Value": false, "Status": "default"},
+    "browser.cache.memory.capacity": {"Value": 131072, "Status": "default"},
+    "browser.sessionstore.interval": {"Value": 120000, "Status": "default"},
+    "dom.ipc.processCount": {"Value": 2, "Status": "default"},
+    "browser.tabs.inTitlebar": {"Value": 1, "Status": "default"},
+    "browser.tabs.unloadOnLowMemory": {"Value": true, "Status": "default"},
+    "media.av1.enabled": {"Value": false, "Status": "default"}
+  }}}
