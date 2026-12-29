@@ -1,5 +1,5 @@
 // MahAi's planning in a browser. It opens the shared copy with the sync code, keeps only the tasks, and never writes anything there.
-import { readCode } from '../src/sync.js';
+import { readCode, showCode } from '../src/sync.js';
 import { dice, hmac, unlock } from '../src/locks.js';
 import { nextTime, scheduleWords } from '../src/schedule.js';
 import { dayName, hm, trim } from '../src/words.js';
@@ -23,7 +23,7 @@ async function look() { // '' when all is well
     for (let more = true; more;) {
       let r; try { r = await fetch(`${ADDRESS}/sync`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${mine.auth}` }, body: JSON.stringify({ room: mine.room.slice(0, 32), device, since: seen, put: [] }) }); } catch { return trouble = 'No connection. It will try again.'; }
       if (mine !== keys) return '';
-      if (r.status === 404) return trouble = 'There is no MahAi with this code. Was it changed, or was sharing stopped?';
+      if (r.status === 404) return trouble = 'The code is well formed, but no MahAi is sharing with it. In MahAi, open Settings, Your other devices: it must say when she was last in step. If it shows a problem, press \u201cSync now\u201d there, then try again.';
       if (r.status === 403) return trouble = 'This code was not accepted.';
       if (!r.ok) return trouble = `The sync service has a problem (${r.status}). It will try again.`;
       const d = await r.json(), records = await Promise.all(d.items.map(async x => { try { return JSON.parse(await unlock(mine.enc, mine.mac, x.id, x.blob)); } catch { return null; } }));
@@ -34,12 +34,22 @@ async function look() { // '' when all is well
     last = Date.now(); return trouble = '';
   } finally { busy = false; if (keys) draw(); }
 }
+// The code may come with words around it, as when a whole paragraph was copied.
+const find = said => { const words = said.toUpperCase().replace(/U/g, 'V'); return readCode(words) || (words.match(/[0-9A-Z]{5}(?:[^0-9A-Z]+[0-9A-Z]{5}){4}|[0-9A-Z]{25}/g) || []).map(readCode).find(Boolean) || ''; }; // there is never a U in a code
+const keysOf = async (code, who) => { const names = ['room', 'auth', 'enc', 'mac'], made = await Promise.all(names.map(n => hmac(null, code.slice(0, 24), `${who} ${n}`))); return Object.fromEntries(names.map((n, i) => [n, made[i]])); };
+async function mayas(code) { // is it the code of Maya, the other app?
+  const k = await keysOf(code, 'maya');
+  try { return (await fetch(`${ADDRESS}/sync`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${k.auth}` }, body: JSON.stringify({ room: k.room.slice(0, 32), device, since: 0, put: [] }) })).ok; } catch { return false; }
+}
+function wrong(words) {
+  const n = words.toUpperCase().replace(/[^0-9A-Z]/g, '').length;
+  return !n ? 'Paste the code first.' : n < 25 ? `Only ${n} of the 25 characters are here. Copy the whole code.` : n > 25 ? `There are ${n} characters here, and a code has 25. Paste only the code.` : 'One of the characters is not right. Compare it with the code in MahAi, or copy it again.';
+}
 async function open(words) {
-  const code = readCode(words); if (!code) return 'This code is not complete, or has a wrong letter.';
-  const names = ['room', 'auth', 'enc', 'mac'], made = await Promise.all(names.map(n => hmac(null, code.slice(0, 24), `mahai ${n}`)));
-  keys = Object.fromEntries(names.map((n, i) => [n, made[i]])); seen = 0; known = new Map(); last = 0; trouble = ''; sample = null;
+  const code = find(words); if (!code) return wrong(words);
+  keys = await keysOf(code, 'mahai'); seen = 0; known = new Map(); last = 0; trouble = ''; sample = null;
   const problem = await look();
-  if (!last) { keys = null; return problem.replace(' It will try again.', ' Try again in a moment.'); }
+  if (!last) { keys = null; if (/no MahAi is sharing/.test(problem) && await mayas(code)) return 'This is Maya\u2019s code. MahAi has a code of her own: open MahAi, not Maya, then Settings, Your other devices.'; return problem.replace(' It will try again.', ' Try again in a moment.'); }
   kept.set('code', code); return '';
 }
 const tasks = () => (sample || [...known.values()].map(x => x.task).filter(Boolean)).filter(good);
@@ -95,7 +105,8 @@ function draw() {
 function show(v) { view = v; kept.set('view', v); draw(); scrollTo(0, 0); }
 const move = n => { if (view === 'month') { const d = new Date(at); at = new Date(d.getFullYear(), d.getMonth() + n, 1).getTime(); } else at = addDays(at, n * (view === 'week' ? 7 : SPAN)); draw(); };
 
-$('code-form').onsubmit = async e => { e.preventDefault(); const b = $('open'); b.disabled = true; b.textContent = 'One moment\u2026'; $('code-problem').textContent = ''; try { $('code-problem').textContent = await open($('code').value); if (keys) $('code').value = ''; } finally { b.disabled = false; b.textContent = 'Open the planning'; draw(); } };
+$('code').oninput = () => { const code = find($('code').value), n = $('code').value.replace(/[^0-9a-z]/gi, '').length; if (code) $('code').value = showCode(code); $('code-problem').textContent = ''; $('code-count').textContent = !n ? '' : code ? 'The code is complete.' : `${n} of 25 characters${n === 25 ? ', but one of them is not right' : ''}`; };
+$('code-form').onsubmit = async e => { e.preventDefault(); const b = $('open'); b.disabled = true; b.textContent = 'One moment\u2026'; $('code-problem').textContent = ''; try { $('code-problem').textContent = await open($('code').value); if (keys) $('code').value = $('code-count').textContent = ''; } finally { b.disabled = false; b.textContent = 'Open the planning'; draw(); } };
 $('example').onclick = () => { sample = example(Date.now()); at = Date.now(); draw(); };
 $('close').onclick = () => { keys = null; sample = null; known = new Map(); last = 0; drawn = ''; at = Date.now(); kept.set('code', ''); $('page').replaceChildren(); draw(); };
 for (const b of $('views').children) b.onclick = () => show(b.dataset.view);

@@ -14,8 +14,9 @@
   <p>Everything MahAi has on her list, as a planning you can read or print. It only reads: changes are made in MahAi.</p>
   <form id="code-form">
     <label for="code">Sync code</label>
-    <input id="code" type="password" autocomplete="off" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX">
-    <p class="small">In MahAi: Settings, Your other devices. Treat it like a password, because it opens everything MahAi knows. It goes nowhere from here and is forgotten when you close this tab.</p>
+    <input id="code" type="text" name="mahai-planning" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX">
+    <p class="small" id="code-count" role="status"></p>
+    <p class="small">In MahAi: Settings, Your other devices. If there is no code yet, press “Make a code” there first. Maya’s code is a different one. Treat it like a password, because it opens everything MahAi knows. It goes nowhere from here and is forgotten when you close this tab.</p>
     <p class="problem" id="code-problem" role="status"></p>
     <p class="row"><button class="button main" id="open">Open the planning</button><button class="button" type="button" id="example">Look at an example</button></p>
   </form>
