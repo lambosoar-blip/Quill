@@ -19,6 +19,7 @@ printf '[zram0]\nzram-size = min(ram, 3072)\ncompression-algorithm = zstd\n' > /
 printf 'vm.swappiness=120\nvm.dirty_background_bytes=16777216\nvm.dirty_bytes=67108864\n' > /etc/sysctl.d/90-maya.conf
 # security updates by themselves; the kernel stays, because the Wi-Fi driver belongs to it
 printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\nAPT::Periodic::AutocleanInterval "3";\n' > /etc/apt/apt.conf.d/20auto-upgrades
+printf 'Unattended-Upgrade::Origins-Pattern { "origin=Ubuntu,archive=noble-security"; "site=packages.mozilla.org"; };\nUnattended-Upgrade::Remove-Unused-Dependencies "false";\n' > /etc/apt/apt.conf.d/52maya
 apt-mark hold linux-image-generic $(dpkg-query -W -f '${Package}\n' 'linux-image-[0-9]*' 'linux-modules*' | grep generic) >/dev/null
 echo RESUME=none > /etc/initramfs-tools/conf.d/resume
 mkdir -p /etc/initramfs-tools/scripts/init-top

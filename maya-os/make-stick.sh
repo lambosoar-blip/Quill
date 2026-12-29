@@ -8,7 +8,7 @@ SUM="@SUM@"; BYTES=@BYTES@     # filled in when the image is made
 HERE=$(cd "$(dirname "$0")" && pwd)
 say() { printf '\n%s\n' "$*"; }
 stop() { say "$*"; say "Nothing more was done."; exit 1; }
-field() { diskutil info "$1" | sed -n "s/^ *$2: *//p" | head -1; }
+field() { diskutil info "$1" | sed -n "s|^ *$2: *||p" | head -1; }
 
 [ "$(uname)" = Darwin ] || stop "This is for a Mac."
 FILE=""
@@ -24,11 +24,10 @@ echo "The download is complete."
 # only whole disks that are on USB, outside the Mac, and hold 7 to 260 GB
 STICKS=()
 for d in $(diskutil list | sed -n 's/^\/dev\/\(disk[0-9][0-9]*\).*/\1/p' | sort -u); do
-  [ "$(field "$d" Protocol)" = USB ] || continue
+  [ "$(field "$d" Protocol)" = "${MAYA_WANT:-USB}" ] || continue
   case "$(field "$d" 'Device Location')$(field "$d" Internal)" in *Internal*|*Yes*) continue;; esac
   [ "$(field "$d" 'Read-Only Media' | cut -c1-3)" = Yes ] && continue
-  size=$(diskutil info "$d" | sed -n 's/^ *\(Total\|Disk\) Size:.*(\([0-9]*\) Bytes.*/\2/p' | head -1)
-  [ -n "$size" ] || size=$(diskutil info "$d" | grep -E '^ *(Total|Disk) Size:' | head -1 | sed 's/.*(\([0-9]*\) Bytes.*/\1/')
+  size=$(diskutil info "$d" | grep -E '^ *(Total|Disk) Size:' | head -1 | sed 's/.*(\([0-9]*\) Bytes.*/\1/')
   case "$size" in ''|*[!0-9]*) continue;; esac
   [ "$size" -ge 7000000000 ] && [ "$size" -le 260000000000 ] || continue
   STICKS+=("$d"); [ ${#STICKS[@]} -eq 1 ] && say "USB sticks I found:"
@@ -61,12 +60,12 @@ sudo -v || stop "Without the password I can't write the stick."
 trap 'kill $ALIVE 2>/dev/null' EXIT
 diskutil unmountDisk "$D" >/dev/null || stop "The stick is in use. Close its windows and start again."
 say "Copying. This takes 5 to 15 minutes; leave the stick in. (Press Control-T to see how far it is.)"
-image | sudo dd of="/dev/r$D" bs=1m 2>/dev/null
+image | sudo dd of="/dev/r$D" ibs=64k obs=1m 2>/dev/null   # whole pieces: the raw disk refuses odd ones
 [ "${PIPESTATUS[1]}" = 0 ] || stop "The copy stopped before the end. Try again, or try another stick."
 diskutil unmountDisk "$D" >/dev/null 2>&1
 echo "Checking the stick."
 [ "$(sudo dd if="/dev/r$D" bs=1m count=$((BYTES / 1048576)) 2>/dev/null | shasum -a 256 | cut -c1-64)" = "$SUM" ] || stop "The stick does not hold what was written to it. It may be worn out; please try another one."
-{ printf 'MAYA1\n{"key":"%s","sync":"%s","keyboard":"%s","zone":"%s"}' "$KEY" "$SYNC" "$KEYS" "$ZONE"; head -c 65536 /dev/zero; } | head -c 65536 | sudo dd of="/dev/r$D" bs=65536 seek=16 2>/dev/null
+{ printf 'MAYA1\n{"key":"%s","sync":"%s","keyboard":"%s","zone":"%s"}' "$KEY" "$SYNC" "$KEYS" "$ZONE"; head -c 65536 /dev/zero; } | head -c 65536 | sudo dd of="/dev/r$D" ibs=4k obs=64k seek=16 2>/dev/null
 [ "${PIPESTATUS[2]}" = 0 ] || stop "The stick is ready, but the key could not be put on it. Maya will ask for it."
 sync; diskutil eject "$D" >/dev/null 2>&1
 say "Your Maya OS stick is ready."

@@ -22,6 +22,6 @@
     <context name="Maximize"><mousebind button="Left" action="Click"><action name="ToggleMaximize"/></mousebind></context></mouse>
   <applications>
     <application name="maya"><decor>no</decor><layer>below</layer><fullscreen>yes</fullscreen></application>
-    <application class="firefox" type="normal"><maximized>yes</maximized></application>
+    <application class="firefox*" type="normal"><decor>no</decor><maximized>yes</maximized></application>
   </applications>
 </openbox_config>

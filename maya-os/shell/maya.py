@@ -36,7 +36,7 @@ def kind_of(p):
     e = p.suffix.lower()
     return 'picture' if e in PICTURES else 'sound' if e in SOUNDS else 'film' if e in FILMS else 'pdf' if e == '.pdf' else 'text' if e in TEXTS else 'words' if e in ('.docx', '.odt') else 'other'
 
-def shown(p): return not p.name.startswith('.') and not (p.parent == HERS and p.suffix in ('.json', '.damaged'))
+def shown(p): return not p.name.startswith('.') and p.name != 'lost+found' and not (p.parent == HERS and p.suffix in ('.json', '.damaged'))
 
 def listing(folder):
     out = []

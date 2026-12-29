@@ -18,11 +18,13 @@ function icon(name, size) { var s = el('span'); s.style.display = 'flex'; s.inne
 
 // ---------------------------------------------------------------- launcher
 var APPS = [
-  { name: 'Web', icon: 'web', run: function () { OS.post('web', ['']); } },
+  { name: 'Web', icon: 'web', run: function (b) {
+    OS.post('web', ['']); if (document.hasFocus()) { var w = b.lastChild; w.textContent = 'Opening\u2026'; var back = function () { w.textContent = 'Web'; }; window.addEventListener('blur', back, { once: true }); setTimeout(back, 30000); }
+  } },
   { name: 'Documents', icon: 'docs', id: 'docs-button', run: function () { if ($('docs')) shut(); else browse(at); } }
 ];
 var launch = el('div'); launch.id = 'launch';
-APPS.forEach(function (a) { var b = button('', '', a.run); if (a.id) b.id = a.id; b.appendChild(icon(a.icon, 22)); b.appendChild(el('span', '', a.name)); launch.appendChild(b); });
+APPS.forEach(function (a) { var b = button('', '', function () { a.run(b); }); if (a.id) b.id = a.id; b.appendChild(icon(a.icon, 22)); b.appendChild(el('span', '', a.name)); launch.appendChild(b); });
 $('side').insertBefore(launch, $('mini'));
 
 // ---------------------------------------------------------------- greeting and clock
