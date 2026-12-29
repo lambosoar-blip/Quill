@@ -14,7 +14,13 @@ field() { diskutil info "$1" | sed -n "s|^ *$2: *||p" | head -1; }
 [ "$(uname)" = Darwin ] || stop "This is for a Mac."
 FILE=""
 for f in "$HERE/maya-os.img.gz" "$HOME/Downloads/maya-os.img.gz"; do [ -f "$f" ] && { FILE=$f; break; }; done
-image() { gunzip -c "$FILE"; }
+# or the image in three pieces, still zipped or already unzipped by Safari
+piece() { for d in "$HERE" "$HOME/Downloads"; do for f in "$d/maya-os-$1.bin" "$d/maya-os-$1.zip"; do [ -f "$f" ] && { echo "$f"; return; }; done; done; }
+show() { case "$1" in *.zip) unzip -p "$1";; *) cat "$1";; esac; }
+image() { if [ "$FILE" = pieces ]; then for n in 1 2 3; do show "$(piece $n)"; done | gunzip -c; else gunzip -c "$FILE"; fi; }
+if [ -z "$FILE" ] && [ -n "$(piece 1)$(piece 2)$(piece 3)" ]; then
+  for n in 1 2 3; do [ -n "$(piece $n)" ] || stop "maya-os-$n.zip is missing. Put it in your Downloads folder."; done; FILE=pieces
+fi
 
 say "Maya OS stick"
 if [ -z "$FILE" ]; then
@@ -28,7 +34,7 @@ if [ -z "$FILE" ]; then
   [ -f "$FILE" ] || stop "The download did not finish. Start this again to go on from where it stopped."
 fi
 echo "Checking the download. This takes a minute or two."
-[ "$(image | shasum -a 256 | cut -c1-64)" = "$SUM" ] || stop "The file $FILE is damaged. Move it to the Trash and start this again."
+[ "$(image | shasum -a 256 | cut -c1-64)" = "$SUM" ] || stop "The download is damaged. Move the maya-os files in Downloads to the Trash and get them again."
 echo "The download is complete."
 
 # only whole disks that are on USB, outside the Mac, and hold 7 to 260 GB
