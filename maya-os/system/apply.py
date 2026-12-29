@@ -23,4 +23,21 @@ os.chown(good, *(lambda u: (u.pw_uid, u.pw_gid))(pwd.getpwnam('maya')))
 if now.exists():
     if ctypes.CDLL(None, use_errno=True).syscall(316, -100, os.fsencode(now), -100, os.fsencode(new), 2): sys.exit(os.strerror(ctypes.get_errno()))   # renameat2, exchange
 else: new.rename(now)
-os.sync(); print('done')
+os.sync()
+# Parts of Ubuntu that the first image lacks, as proper packages, so that they get their security updates too. From this
+# folder when they fit what is on the stick; else fresh from Ubuntu. Without them only Bluetooth and reading PDFs are missing.
+WANTED = ('bluez', 'libspa-0.2-bluetooth', 'poppler-utils'); parts = sorted((here / 'parts').glob('*.deb')); info = root / 'var/lib/dpkg/info'
+def lacks(): return [w for w in WANTED if not (info / f'{w}.list').exists() and not (info / f'{w}:amd64.list').exists()]
+if parts and str(root) == '/' and lacks():
+    env = {**os.environ, 'DEBIAN_FRONTEND': 'noninteractive', 'LC_ALL': 'C.UTF-8', 'PATH': '/usr/sbin:/usr/bin:/sbin:/bin'}; get = ['apt-get', '-y', '-q', '--no-install-recommends', '-o', 'DPkg::Lock::Timeout=120', '-o', 'APT::Sandbox::User=root']
+    def do(*c):
+        try: return subprocess.run(c, env=env, stdin=subprocess.DEVNULL, stdout=sys.stderr, timeout=600).returncode == 0
+        except (OSError, subprocess.TimeoutExpired) as e: print(e, file=sys.stderr); return False
+    do('dpkg', '--configure', '-a')
+    # also where apt keeps downloads: when its lists know the same version, it looks for the file there, not in this folder
+    cache = pathlib.Path('/var/cache/apt/archives'); cache.mkdir(parents=True, exist_ok=True); copies = [cache / p.name for p in parts]
+    for p, c in zip(parts, copies): shutil.copy(p, c)
+    if not do(*get, 'install', *map(str, parts)) and lacks(): do('apt-get', '-q', 'update') and do(*get, 'install', *WANTED)
+    for c in copies: c.unlink(missing_ok=True)
+    print('parts still missing:', lacks(), file=sys.stderr); os.sync()
+print('done')

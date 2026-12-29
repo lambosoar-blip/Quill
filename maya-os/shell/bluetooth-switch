@@ -1,0 +1,19 @@
+#!/bin/sh
+# Bluetooth, on or off, as root (see bluetooth.py). It is off at every start: a Bluetooth keyboard of an old Mac works
+# through the Mac's own Bluetooth chip without any of this, also for the password, and must never be lost.
+case "$1" in
+  on)
+    modprobe btusb 2>/dev/null
+    for d in /sys/bus/usb/devices/*; do [ "$(cat $d/idVendor 2>/dev/null):$(cat $d/idProduct 2>/dev/null)" = 05ac:1000 ] && /usr/lib/udev/hid2hci --method=csr --mode=hci --devpath="$(readlink -f $d | cut -c5-)" && sleep 3; done
+    for r in /sys/class/rfkill/*; do [ "$(cat $r/type 2>/dev/null)" = bluetooth ] && echo 0 > $r/soft; done
+    ls /sys/class/bluetooth/hci* >/dev/null 2>&1 || { sleep 2; ls /sys/class/bluetooth/hci* >/dev/null 2>&1 || exit 3; }
+    mkdir -p /run/maya; touch /run/maya/bluetooth-on; systemctl start bluetooth.service;;
+  off)
+    systemctl stop bluetooth.service; rm -f /run/maya/bluetooth-on
+    [ "$2" = again ] || exit 0
+    # the chip starts afresh, as when the computer was switched on, and passes the keyboard on by itself again
+    for h in /sys/class/bluetooth/hci?; do
+      d=$(readlink -f "$h/device/.." 2>/dev/null) || continue; [ "$(cat "$d/../idVendor" 2>/dev/null)" = 0a5c ] && d=$(readlink -f "$d/..")
+      [ -e "$d/authorized" ] && { echo 0 > "$d/authorized"; sleep 1; echo 1 > "$d/authorized"; }
+    done; exit 0;;
+esac

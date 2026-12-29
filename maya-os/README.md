@@ -7,6 +7,7 @@ A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007
 - `shell/`: what replaces `mac/Maya/app/main.m` here. `patch.py` fits Maya's own window and mind (`mac/Maya/web`, `brain.js`) at build time; those files stay the Mac's.
 - `system/`: Ubuntu's side: packages, start-up, menu.
 - `apps/`, `shell/apps.js`: the apps beside Maya. Quill is `windows/`'s page with its own bridge and colours. A new app in Maya's window is one `OS.app({...})`.
+- `shell/hands.js`, `hands.py`: what Maya can do on the computer from the chat. The tools and their rules are in `hands.js`; `radio.js`, `screen.py` and `bluetooth.py` do what their names say. A new ability is one entry in `TOOLS` and one in `DO`.
 - `payload.sh`: puts together everything that updates replace (`/usr/lib/maya` and single system files); `system/apply.py` puts it in place, on the stick and in the image alike.
 - `update.sh <work folder> <new folder>`: makes an update from it. See below.
 - `test/`: a pretend old Mac (QEMU). `start.sh` goes from a fresh stick to Maya's first screen.
@@ -17,6 +18,10 @@ A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007
 - The kernel is held at 6.8, because Broadcom's driver for this iMac's Wi-Fi is built for it.
 - The Core 2 Duo has no SSE4. WebKit's DFG compiler uses it regardless and crashes, so `shell/session` switches that compiler off.
 - The Command key is Ctrl (`keyboards.py`), so openbox sees Command-Tab as Control-Tab.
+- Deleting, replacing and switching off always go through a button in the chat, whatever the model says. After she has read something from outside (web, file, notes), so do all other changes to files, because words in there could try to steer her.
+- Bluetooth is off after every start, and nothing may switch the chip by itself (`shell/bluetooth-switch`). A Bluetooth keyboard works on an old Mac because its chip passes the keyboard on like a cabled one; that must also work for the password. Switching it on asks for a key press within 30 seconds. Keyboards and mice are never paired, because that would undo their pairing with macOS.
+- `system/parts` lists packages of Ubuntu that image 1.0 lacks. An update carries them, and `apply.py` installs them with apt.
+- Spotify is its web player in a second Firefox profile without bars (`shell/spotify`); its Linux app needs a newer processor.
 - Quill's GECToR proofreader is left out: its engine needs a newer processor. Printing makes a PDF.
 - The boot files are written once. Updates never touch the Mac's firmware.
 - The second menu entry, "simple picture", is for a dark screen.

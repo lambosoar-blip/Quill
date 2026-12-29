@@ -13,6 +13,7 @@ function openQuill(path) {
   if (path && !quill.wanted) quill.contentWindow.QuillOS.open(path);
   setTimeout(function () { try { quill.contentWindow.focus(); quill.contentDocument.getElementById('editor').focus(); } catch (e) {} }, 60);
 }
+OS.quillWindow = function () { return quill && quill.contentWindow; };
 OS.app({ id: 'quill', name: 'Quill', icon: 'quill', open: function () { openQuill(); } });
 OS.on('quill', function (a) { if (quill && quill.contentWindow.QuillOS) quill.contentWindow.QuillOS.got(a[0], a[1]); });
 OS.beforeLeaving = function () { return quill && quill.contentWindow.QuillOS ? quill.contentWindow.QuillOS.keep() : null; };
@@ -23,7 +24,7 @@ OS.draft = function () {
 };
 
 // ---------------------------------------------------------------- player
-var film = el('video'), list = [], now = -1, ui = null, mini = el('div'); film.preload = 'metadata'; film.setAttribute('playsinline', ''); mini.id = 'mini-player'; mini.className = 'hidden';
+var film = el('video'), list = [], now = -1, ui = null, mini = el('div'); film.preload = 'metadata'; film.setAttribute('playsinline', ''); mini.id = 'mini-player'; mini.className = 'hidden mini';
 $('side').insertBefore(mini, $('launch'));
 function title(f) { return f ? f.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ') : ''; }
 function clock(s) { s = Math.max(0, Math.round(s || 0)); var h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + two(m) : m) + ':' + two(s % 60); }
@@ -31,6 +32,7 @@ function start(i) {
   if (i < 0 || i >= list.length) return;
   now = i; ui.problem.textContent = ''; film.src = OS.ask('view', [list[i].path]).url; film.play().catch(function () {}); drawPlayer();
 }
+film.addEventListener('play', function () { if (OS.lastHeard !== 'player' || OS.radio && OS.radio.on()) OS.quiet('player'); });
 function step(d) { if (d < 0 && film.currentTime > 4) film.currentTime = 0; else start(now + d); }
 function toggle() { if (now < 0) start(0); else if (film.paused) film.play().catch(function () {}); else film.pause(); }
 function drawPlayer() {
@@ -45,17 +47,32 @@ function times() { if (!ui) return; ui.at.textContent = clock(film.currentTime);
 function player() {
   return P.open('player', 'Player', function (p) {
     ui = { stage: el('div', 'stage'), now: el('div', 'playing'), at: el('span'), end: el('span'), seek: el('input'), shelf: el('div', 'shelf'), problem: el('p', 'problem') };
-    ui.stage.appendChild(film); film.onclick = toggle; film.ondblclick = full; p.body.appendChild(ui.stage);
+    ui.stage.appendChild(film); film.onclick = toggle; film.ondblclick = function () { full(); }; p.body.appendChild(ui.stage);
     var bar = el('div', 'transport'), line = el('div', 'seek'), keys = el('div', 'keys'); bar.appendChild(ui.now); bar.appendChild(ui.problem); bar.appendChild(line); bar.appendChild(keys);
     ui.seek.type = 'range'; ui.seek.min = 0; ui.seek.max = 1000; ui.seek.value = 0; ui.seek.setAttribute('aria-label', 'Place in the recording');
     ui.seek.oninput = function () { ui.sliding = true; if (isFinite(film.duration)) ui.at.textContent = clock(ui.seek.value / 1000 * film.duration); }; ui.seek.onchange = function () { ui.sliding = false; if (isFinite(film.duration)) film.currentTime = ui.seek.value / 1000 * film.duration; };
     line.appendChild(ui.at); line.appendChild(ui.seek); line.appendChild(ui.end);
     ui.play = tool('go', 'Play', toggle, 20); ui.play.classList.add('big'); keys.appendChild(tool('back', 'Previous', function () { step(-1); })); keys.appendChild(ui.play); keys.appendChild(tool('next', 'Next', function () { step(1); }));
-    var f = tool('wide', 'Full screen', full); f.classList.add('film-only'); keys.appendChild(f); p.body.appendChild(bar); p.body.appendChild(ui.shelf);
+    var f = tool('wide', 'Full screen', function () { full(); }); f.classList.add('film-only'); keys.appendChild(f); p.body.appendChild(bar); p.body.appendChild(ui.shelf);
     p.show = shelf; shelf();
   });
 }
-function full() { if (document.fullscreenElement) document.exitFullscreen(); else if (list[now] && list[now].kind === 'film') film.requestFullscreen(); }
+// Maya's window fills the screen already, so a film that fills the window fills the screen.
+function full(yes) { var f = list[now], on = typeof yes === 'boolean' ? yes : !ui.stage.classList.contains('full'); if (on && (!f || f.kind !== 'film')) return false; ui.stage.classList.toggle('full', on); document.body.classList.toggle('cinema', on); return true; }
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && ui && ui.stage.classList.contains('full')) { e.stopPropagation(); full(false); } }, true);
+OS.quiet = function (who) { OS.lastHeard = who; if (who !== 'player') film.pause(); if (who !== 'radio' && OS.radio && OS.radio.on()) OS.radio.stop(); OS.hand('elsewhere', { do: 'pause' }); };
+OS.player = {
+  on: function () { return now >= 0 && !film.paused && !film.ended; }, name: function () { return title(list[now]); }, pause: function () { film.pause(); },
+  play: function () { if (now < 0) return 'Nothing was playing.'; film.play().catch(function () {}); return title(list[now]) + ' goes on.'; },
+  step: function (d) { if (d > 0 && now >= list.length - 1) return 'That was the last one.'; if (d < 0) film.currentTime = 0; step(d); return 'Now: ' + title(list[now]) + '.'; },
+  full: function (yes) { if (!ui) return 'No film is open.'; if (yes) player(); return full(yes) ? yes ? 'The film fills the screen. Escape brings the rest back.' : 'The rest of the screen is back.' : 'No film is open.'; },
+  find: function (words) {
+    var w = words.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean), best = -1, most = 0; player(); shelf(); if (!list.length) return 'There is no music and there are no films in the files of the user.';
+    list.forEach(function (f, i) { var n = f.name.toLowerCase(), t = f.path.toLowerCase(), s = w.filter(function (x) { return t.indexOf(x) >= 0; }).length + w.filter(function (x) { return n.indexOf(x) >= 0; }).length / 100; if (s > most) { most = s; best = i; } });
+    if (!w.length || /^(music|something|anything|my music|a song)$/i.test(words.trim())) { best = 0; while (best < list.length - 1 && list[best].kind !== 'sound') best++; } else if (best < 0 || most < (w.length + 1) / 2 - .01) return 'No file has a name like that. There are ' + list.length + ', such as: ' + list.slice(0, 12).map(title).join('; ') + '.';
+    start(best); return 'Playing ' + title(list[best]) + '.';
+  }
+};
 function shelf() {
   var was = list[now] && list[now].path; list = OS.ask('media'); now = -1; list.forEach(function (f, i) { if (f.path === was) now = i; });
   ui.shelf.textContent = ''; var place = null;
@@ -123,10 +140,20 @@ OS.app({ id: 'calc', name: 'Calculator', icon: 'calc', open: function () {
 } });
 
 // ---------------------------------------------------------------- sticky notes
+var notes = null, notesPane = null;
+function stickies() { return notes || (notes = read('stickies.json', [])); }
+function keepNotes() { OS.ask('write', ['stickies.json', JSON.stringify(stickies())]); if (notesPane) notesPane(); }
+OS.stickies = {   // for Maya, when the user asks her
+  all: function () { return stickies().map(function (n) { return n.text; }).filter(function (t) { return t.trim(); }); },
+  find: function (words) { var w = words.toLowerCase().split(/\s+/).filter(Boolean); return this.all().filter(function (t) { t = t.toLowerCase(); return w.length && w.every(function (x) { return t.indexOf(x) >= 0; }); }); },
+  add: function (text) { var a = stickies(); a.unshift({ text: text.slice(0, 5000), colour: a.length ? (a[0].colour + 1) % COLOURS.length : 0, at: Date.now() }); keepNotes(); },
+  change: function (old, text) { stickies().forEach(function (n) { if (n.text === old) { n.text = text; n.at = Date.now(); old = null; } }); keepNotes(); },
+  remove: function (text) { var a = stickies(), i = a.map(function (n) { return n.text; }).indexOf(text); if (i < 0) return false; a.splice(i, 1); keepNotes(); return true; }
+};
 var COLOURS = ['#f3e3a1', '#cfe3b4', '#bfe0e2', '#f0c9bd', '#dccdeb'];
 OS.app({ id: 'notes', name: 'Notes', icon: 'notes', open: function () {
   P.open('notes', 'Notes', function (p) {
-    var all = read('stickies.json', []), wall = el('div', 'wall'), late, gone = el('p', 'gone');
+    var all = stickies(), wall = el('div', 'wall'), late, gone = el('p', 'gone');
     function keep() { clearTimeout(late); late = 0; OS.ask('write', ['stickies.json', JSON.stringify(all)]); }
     function soon() { clearTimeout(late); late = setTimeout(keep, 700); }
     function fit(t) { t.style.height = 'auto'; t.style.height = Math.max(96, t.scrollHeight) + 'px'; }
@@ -139,10 +166,10 @@ OS.app({ id: 'notes', name: 'Notes', icon: 'notes', open: function () {
         foot.appendChild(button('Remove', 'link', function () { all.splice(i, 1); keep(); draw(); gone.textContent = ''; if (n.text.trim()) { gone.appendChild(document.createTextNode('Removed. ')); gone.appendChild(button('Bring it back', 'link', function () { all.splice(i, 0, n); keep(); gone.textContent = ''; draw(); })); } }));
         card.appendChild(t); card.appendChild(foot); wall.appendChild(card); fit(t); if (focus === n) t.focus();
       });
-      if (!all.length) wall.appendChild(el('p', 'empty', 'No notes yet. They stay on this stick, and Maya doesn\u2019t read them.'));
+      if (!all.length) wall.appendChild(el('p', 'empty', 'No notes yet. They stay on this stick. Maya reads them only when you ask her about them.'));
     }
     var add = button('New note', 'button', function () { var n = { text: '', colour: all.length ? (all[0].colour + 1) % COLOURS.length : 0, at: Date.now() }; all.unshift(n); keep(); draw(n); }); add.id = 'note-new';
-    var row = el('div', 'row'); row.appendChild(add); row.appendChild(gone); p.body.appendChild(row); p.body.appendChild(wall); p.show = p.hide = function () { if (late) keep(); }; draw();
+    var row = el('div', 'row'); row.appendChild(add); row.appendChild(gone); p.body.appendChild(row); p.body.appendChild(wall); p.show = p.hide = function () { if (late) keep(); }; notesPane = draw; draw();
   });
 } });
 
@@ -180,8 +207,9 @@ OS.app({ id: 'calendar', name: 'Calendar', icon: 'calendar', open: function () {
   }); drawCalendar();
 } });
 
-// ---------------------------------------------------------------- Pulse, and updates
-OS.app({ id: 'pulse', name: 'Pulse', icon: 'pulse', open: OS.outside('Pulse', function () { OS.post('pulse'); }) });
+// ---------------------------------------------------------------- Spotify, Pulse, and updates
+OS.app({ id: 'spotify', name: 'Spotify', icon: 'spotify', outside: true, open: OS.outside('Spotify', function () { OS.post('spotify'); }) });
+OS.app({ id: 'pulse', name: 'Pulse', icon: 'pulse', outside: true, open: OS.outside('Pulse', function () { OS.post('pulse'); }) });
 var news = null, state = 'idle';
 function drawUpdate() {
   var b = $('app-update'); if (b) b.classList.toggle('news', !!(news && news.newer)); var box = $('update-box'); if (!box) return; box.textContent = '';
@@ -196,7 +224,8 @@ function drawUpdate() {
   if (news.newer) { box.appendChild(button('Update Maya OS', 'button main', function () { state = 'working'; drawUpdate(); OS.post('update'); })); say('Your files, your conversation and your password stay as they are.', 'small'); }
   else box.appendChild(button('Look again', 'button', function () { news = null; drawUpdate(); OS.post('news'); }));
 }
-OS.on('news', function (n) { news = n; if (state !== 'working') drawUpdate(); });
+var asking = []; OS.on('news', function (n) { news = n; if (state !== 'working') drawUpdate(); asking.splice(0).forEach(function (f) { f(n); }); });
+OS.updating = { look: function (done) { if (state === 'working') return done({ problem: 'An update is being put in place right now.' }); if (state === 'done') return done({ problem: 'The update is in place; the button in the Update pane opens the new version.' }); asking.push(done); OS.post('news'); }, install: function () { state = 'working'; drawUpdate(); OS.post('update'); } };
 OS.on('updated', function (problem) { state = problem ? 'idle' : 'done'; if (problem) news.problem = problem; drawUpdate(); });
 OS.on('renew', function (problem) { if ($('update-problem')) $('update-problem').textContent = problem; });
 OS.app({ id: 'update', name: 'Update', icon: 'update', open: function () { P.open('update', 'Update Maya OS', function (p) { var b = el('div'); b.id = 'update-box'; p.body.appendChild(b); }); drawUpdate(); if (!news || news.problem) OS.post('news'); } });

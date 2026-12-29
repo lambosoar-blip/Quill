@@ -1,0 +1,32 @@
+#!/bin/sh
+# Spotify in a window of its own: the web player, in a Firefox that shares nothing with the browser and shows no bars.
+# (Spotify's own Linux app needs a newer processor than a Core 2 Duo.)
+wmctrl -xa Navigator.Spotify 2>/dev/null && exit
+P="$HOME/.local/share/maya-spotify"; mkdir -p "$P/chrome"; exec 9>"$P/.starting"; flock -n 9 || exit 0   # already on its way
+cat > "$P/user.js" <<'J'
+user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+user_pref("media.eme.enabled", true);
+user_pref("media.gmp-widevinecdm.enabled", true);
+user_pref("media.autoplay.default", 0);
+user_pref("browser.startup.page", 0);
+user_pref("browser.sessionstore.resume_from_crash", false);
+user_pref("browser.tabs.inTitlebar", 0);
+user_pref("browser.link.open_newwindow", 2);
+user_pref("browser.warnOnQuitShortcut", false);
+user_pref("permissions.default.desktop-notification", 2);
+user_pref("signon.rememberSignons", false);
+J
+# windows that Spotify opens, such as signing in with Google, do show their address
+cat > "$P/chrome/userChrome.css" <<'C'
+#TabsToolbar, #PersonalToolbar { visibility: collapse !important; }
+:root:not([chromehidden~="toolbar"]) #nav-bar { visibility: collapse !important; }
+C
+# the part that plays protected music is there already when the browser has fetched it
+if [ ! -e "$P/prefs.js" ]; then
+  for d in "$HOME"/.mozilla/firefox/*/ "$HOME"/.config/mozilla/firefox/*/; do
+    if [ -d "$d/gmp-widevinecdm" ] && grep -q 'media.gmp-widevinecdm.version' "$d/prefs.js"; then
+      cp -r "$d/gmp-widevinecdm" "$P/" && grep 'media\.gmp-widevinecdm\.' "$d/prefs.js" > "$P/prefs.js"; break
+    fi
+  done
+fi
+exec firefox-esr --no-remote --profile "$P" --class Spotify --new-window https://open.spotify.com/

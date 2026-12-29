@@ -62,6 +62,7 @@ window.quill = {
   viewState: function () { return Promise.resolve(); },
   docState: function (s) { state = s; $('os-name').textContent = (s.name || 'Untitled') + (s.dirty ? ' \u2022 not saved yet' : ''); if (!s.dirty) forget(); return Promise.resolve(); },
   chooseSavePath: function (o) {
+    if (given) { var to = given; given = ''; return Promise.resolve(to); }
     var folder = 'Documents', name = String(o.name || 'Untitled').replace(/\.(docx|odt|rtf|txt|md|doc|html?)$/i, ''), dir = o.dir || 'Documents';
     return box('Save as', function (m, row, end) {
       var i = el('input'); i.type = 'text'; i.value = name === 'Untitled' ? '' : name; i.placeholder = 'Name of the text'; i.spellcheck = false; m.appendChild(i);
@@ -102,7 +103,7 @@ window.quill = {
   on: function (name, f) { hears[name] = f; },
   onDrop: function () {}
 };
-var waiting = {}, count = 0;
+var waiting = {}, count = 0, given = '', paper = null;
 function answer(name, args) { return new Promise(function (done) { waiting[++count] = done; OS.post(name, [count].concat(args)); }); }
 function say(text) { var t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(say.t); say.t = setTimeout(function () { t.hidden = true; }, 4200); }
 
@@ -120,9 +121,38 @@ var changed = false; setInterval(function () { if (changed) { changed = false; k
 document.addEventListener('input', function (e) { if (e.target.id === 'editor') changed = true; }, true);
 
 // ---- what Maya's page may ask
+function inline(t) { return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*(\S.*?)\*/g, '<i>$1</i>'); }
+function html(text) {   // the little Markdown that Maya writes
+  return String(text).replace(/\r/g, '').split(/\n\s*\n|\n(?=#|- )/).filter(function (p) { return p.trim(); }).map(function (p) {
+    p = p.trim(); var h = /^(#{1,3})\s+(.*)$/.exec(p); if (h) return '<h' + h[1].length + '>' + inline(h[2]) + '</h' + h[1].length + '>'; if (/^- /.test(p)) return '<ul><li>' + inline(p.slice(2)) + '</li></ul>'; return '<p>' + inline(p).replace(/\n/g, '<br>') + '</p>';
+  }).join('').replace(/<\/ul><ul>/g, '').replace(/<\/p>(?=<[ph])|<\/ul>(?=<[ph])/g, '$&<p><br></p>');
+}
 window.QuillOS = {
   open: function (path) { if (hears['load-doc'] && window.quillReady) openPath(path); else held = { path: path, name: path.split('/').pop(), ext: (/\.([^.]+)$/.exec(path) || ['', 'txt'])[1].toLowerCase(), dirty: false }; },
   keep: keepAside, got: function (id, r) { var f = waiting[id]; delete waiting[id]; if (f) f(r); },
+  path: function () { return state.path || ''; }, name: function () { return state.name || 'Untitled'; },
+  fresh: function (name, text) {
+    if (state.dirty) return 'Nothing was changed: the text open in Quill, \u201c' + state.name + '\u201d, has words that are not saved. Ask the user whether to save it first.';
+    load({ path: null, name: name || 'Untitled', ext: 'html', bytes: new TextEncoder().encode('<!doctype html><meta charset="utf-8"><body>' + (html(text) || '<p></p>')), dirty: true }); changed = true; return 'It is in Quill now, not saved yet.';
+  },
+  add: function (text) {
+    var e = $('editor'), s = window.getSelection(), r = document.createRange(), empty = !e.innerText.trim(), last = e.lastElementChild; e.focus();
+    if (empty) r.selectNodeContents(last || e); else { r.selectNodeContents(last || e); r.collapse(false); } s.removeAllRanges(); s.addRange(r);
+    if (!empty) { document.execCommand('insertParagraph'); if (last && last.tagName === 'P' && !/^\s*(#|- )/.test(text)) document.execCommand('insertParagraph'); } document.execCommand('insertHTML', false, html(text)); changed = true; e.lastElementChild.scrollIntoView({ block: 'nearest' });
+    return state.dirty ? 'Added at the end of \u201c' + state.name + '\u201d. Not saved yet.' : 'The words could not be added.';
+  },
+  change: function (find, text) {
+    var e = $('editor'), w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), all = '', at = [], n, want = find.replace(/[\s#*]+/g, '');
+    while ((n = w.nextNode())) for (var i = 0; i < n.length; i++) if (!/[\s#*]/.test(n.data[i])) { all += n.data[i]; at.push([n, i]); }
+    var p = want ? all.indexOf(want) : -1; if (p < 0) return 'That passage is not in the text; it has to be copied exactly. Nothing was changed.'; if (all.indexOf(want, p + 1) >= 0) return 'That passage is there more than once. Give a longer piece. Nothing was changed.';
+    var r = document.createRange(), z = at[p + want.length - 1], s = window.getSelection(); r.setStart(at[p][0], at[p][1]); r.setEnd(z[0], z[1] + 1); e.focus(); s.removeAllRanges(); s.addRange(r);
+    if (!text) document.execCommand('delete'); else if (/\n\s*\n|^#|^- /m.test(text)) document.execCommand('insertHTML', false, html(text)); else document.execCommand('insertHTML', false, inline(text)); changed = true;
+    return 'The passage in \u201c' + state.name + '\u201d is changed. Not saved yet; Undo in Quill brings the old words back.';
+  },
+  save: function (path) {
+    given = path || ''; return Promise.resolve(window.quillTest.command(path ? 'save-as' : 'save')).then(function () { given = ''; return state.dirty || !state.path ? 'It was not saved.' : 'Saved as ' + state.path + '.'; }, function () { given = ''; return 'It was not saved.'; });
+  },
+  pdf: function () { return new Promise(function (done) { if (!$('editor').innerText.trim()) return done('There is no text in Quill to make a PDF of.'); paper = done; choose('pdf'); }); },
   text: function () { var t = $('editor').innerText.trim(); return { name: state.name, text: t }; }
 };
 
@@ -158,5 +188,5 @@ document.addEventListener('keydown', function (e) {
   if (e.key === 'F7') { e.preventDefault(); e.stopImmediatePropagation(); }
   if (e.ctrlKey && !e.altKey && e.code === 'KeyP') { e.preventDefault(); e.stopImmediatePropagation(); choose('pdf'); }
 }, true);
-OS.on('pdf', function (name) { say(name ? 'Saved in ' + name.split('/').slice(0, -1).join(' / ') + ' as ' + name.split('/').pop() : 'The PDF could not be made.'); });
+OS.on('pdf', function (name) { if (paper) { paper(name ? 'The PDF is saved: ' + name : 'The PDF could not be made.'); paper = null; } say(name ? 'Saved in ' + name.split('/').slice(0, -1).join(' / ') + ' as ' + name.split('/').pop() : 'The PDF could not be made.'); });
 })();

@@ -8,7 +8,7 @@ from gi.repository import Gdk, GLib, Gtk, WebKit2
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import keyboards, updates
+import bluetooth, hands, keyboards, screen, updates
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path(os.environ.get('MAYA_FILES') or pathlib.Path.home()).resolve()
@@ -108,9 +108,11 @@ def fetch(method, url, headers, body, follow):
         except UnicodeDecodeError: t = d.decode('latin-1')
         return r.status, t, r.headers.get('Location') or '', ''
     try:
-        q = urllib.request.Request(url, body.encode() if body else None, headers, method=method)
+        # says who it is: Cloudflare, where the sync service lives, turns Python's own name away
+        q = urllib.request.Request(url, body.encode() if body else None, {'User-Agent': 'MayaOS/' + updates.mine(), **headers}, method=method)
         opener = urllib.request.build_opener() if follow else urllib.request.build_opener(Stay)
-        with opener.open(q, timeout=90 if follow else 12) as r: return read(r)
+        # Gemini sends its answer in one go: a model that is silent for this long is stuck, and brain.js asks another
+        with opener.open(q, timeout=40 if ':generateContent' in url else 90 if follow else 12) as r: return read(r)
     except urllib.error.HTTPError as e:
         try: return read(e)
         except Exception as x: return 0, '', '', f'{x} (-1005)'
@@ -159,6 +161,7 @@ def join(name, word):
 
 class Maya:
     def __init__(self):
+        hands.m = bluetooth.m = sys.modules[__name__]; bluetooth.tell = self.later
         self.http = threading.BoundedSemaphore(8)
         self.voice = None; self.speaking = ''; self.loaded = False; self.active = True; self.net = None; self.crashes = 0
         HERS.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -262,6 +265,7 @@ class Maya:
         except (OSError, KeyError, zipfile.BadZipFile): return {'kind': 'text', 'text': 'This file could not be opened.'}
         return {'kind': k, 'url': p.as_uri()}
     def ask_find(self, folder, words):
+        if inside(words).is_file(): return str(inside(words).relative_to(HOME))
         root = HOME / folder.capitalize() if folder and (HOME / folder.capitalize()).is_dir() else HOME
         want = [w for w in re.split(r'\W+', words.lower()) if w]
         best = None
@@ -320,6 +324,7 @@ class Maya:
     def do_web(self, url):
         if url and re.match(r'https?://', url): subprocess.Popen(['/usr/lib/maya/web-browser', url], start_new_session=True, **QUIET)
         else: subprocess.Popen(['/usr/lib/maya/web-browser'], start_new_session=True, **QUIET)
+    def do_spotify(self): subprocess.Popen(['/usr/lib/maya/spotify'], start_new_session=True, **QUIET)
     def do_pulse(self): subprocess.Popen(['pulse-monitor'], start_new_session=True, **QUIET)
     def do_gemini(self, ident, url, headers, body):
         def go():
@@ -335,6 +340,16 @@ class Maya:
             except Exception: r = {'error': 'offline'}
             self.later('OS.got', 'quill', [ident, r])
         self.background(go)
+    HANDS = {'files': hands.find, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'windows': hands.windows, 'elsewhere': hands.elsewhere, 'stations': hands.stations,
+             'screen': screen.change, 'screenNow': screen.now, 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.off, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect}
+    def do_hand(self, ident, name, args):   # slow things for hands.js; the answer comes back as OS.got('hand', …)
+        def go():
+            try: r = self.HANDS[name](**args)
+            except Exception as e: r = None; GLib.idle_add(lambda e=e: self.do_log(f'hand {name}: {e!r}') and False)
+            self.later('OS.got', 'hand', [ident, r])
+        self.background(go)
+    def do_btAnswer(self, yes): bluetooth.answer(yes)
+    def do_front(self): self.background(hands.windows, 'show_maya')
     def do_news(self): self.background(lambda: self.later('OS.got', 'news', updates.news()))
     def do_update(self):
         def go():

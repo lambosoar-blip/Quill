@@ -15,6 +15,8 @@ var ICONS = {
   off: '<path d="M10 2.5v7M6 5a6.5 6.5 0 1 0 8 0"/>', wide: '<path d="M8 4H4v4M12 16h4v-4M4 4l5 5M16 16l-5-5"/>', close: '<path d="M5 5l10 10M15 5L5 15"/>', up: '<path d="M12 5l-5 5 5 5"/>',
   quill: '<path d="M16.8 3.2C11 3 6.4 6.6 5.4 13.6c5.6.3 10.6-3 11.4-10.4zM3.2 17l5.6-6.4"/>', play: '<circle cx="10" cy="10" r="7.5"/><path d="M8.3 6.900v6.200l5-3.100z"/>', calc: '<rect x="4" y="2.5" width="12" height="15" rx="2"/><path d="M7 6h6M7 10h.1M10 10h.1M13 10h.1M7 13.500h.1M10 13.500h.1M13 13.500h.1"/>',
   notes: '<path d="M3.5 3.500h13v8.500l-4.5 4.500h-8.500zM12 16.500V12h4.500M6.5 7h7M6.5 10h4"/>', calendar: '<rect x="3" y="4.5" width="14" height="12.5" rx="2"/><path d="M3 8.500h14M7 2.500v3.500M13 2.500v3.5"/>', pulse: '<path d="M2 10.500h3.500l2-5.5 4 10.5 2.5-5h4"/>', update: '<path d="M10 3v9M6.3 8.500L10 12.200l3.7-3.700M3.5 16.500h13"/>',
+  spotify: '<circle cx="10" cy="10" r="7.5"/><path d="M6 7.800c2.900-.8 5.900-.5 8.300.9M6.500 10.500c2.400-.6 4.700-.4 6.800.8M7 13c1.900-.4 3.700-.3 5.200.6"/>',
+  radio: '<rect x="2.500" y="7" width="15" height="10" rx="2"/><circle cx="7" cy="12" r="2.400"/><path d="M12.500 10.500h2.500M12.500 13.500h2.500M5 7l9.500-4"/>', bt: '<path d="M5.500 6l9 8-4.500 3.500v-15L14.500 6l-9 8"/>', lamp: '<circle cx="10" cy="10" r="3.300"/><path d="M10 2.500v1.500M10 16v1.500M2.500 10H4M16 10h1.500M4.700 4.700l1 1M14.300 14.300l1 1M15.300 4.700l-1 1M5.700 14.300l-1 1"/>',
   back: '<path d="M15 4.500v11L7 10zM5 4.500v11"/>', next: '<path d="M5 4.500v11L13 10zM15 4.500v11"/>', go: '<path d="M6 4v12l10-6z"/>', hold: '<path d="M6.5 4.500v11M13.5 4.500v11"/>'
 };
 function icon(name, size) { var s = el('span'); s.style.display = 'flex'; s.innerHTML = '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 20 20">' + ICONS[name] + '</svg>'; return s; }
@@ -46,15 +48,16 @@ OS.panes = { open: pane, shut: shut, shown: function () { return shown; }, el: e
 
 // ---------------------------------------------------------------- launcher
 var launch = el('div'); launch.id = 'launch'; $('side').insertBefore(launch, $('mini'));
-OS.app = function (a) {   // { id, name, icon, open }
+OS.app = function (a) {   // { id, name, icon, open, outside: a window of its own, after: the app it stands behind }
   var b = tiles[a.id] = button('', '', function () { if (shown === a.id) shut(); else a.open(b); }); b.id = 'app-' + a.id;
-  b.appendChild(icon(a.icon, 20)); b.appendChild(el('span', '', a.name)); APPS.push(a); launch.appendChild(b);
+  b.appendChild(icon(a.icon, 20)); b.appendChild(el('span', '', a.name)); APPS.push(a); launch.insertBefore(b, a.after && tiles[a.after] ? tiles[a.after].nextSibling : null);
 };
 OS.openApp = function (id) { var a = APPS.filter(function (x) { return x.id === id; })[0]; if (a && shown !== id) a.open(tiles[id]); return !!a; };
+OS.apps = function () { return APPS; };
 OS.outside = function (name, start) { return function (b) {   // an app with a window of its own
   start(); var w = b.lastChild; w.textContent = 'Opening\u2026'; var back = function () { w.textContent = name; }; window.addEventListener('blur', back, { once: true }); setTimeout(back, 30000);
 }; };
-OS.app({ id: 'web', name: 'Web', icon: 'web', open: OS.outside('Web', function () { OS.post('web', ['']); }) });
+OS.app({ id: 'web', name: 'Web', icon: 'web', outside: true, open: OS.outside('Web', function () { OS.post('web', ['']); }) });
 OS.app({ id: 'docs', name: 'Documents', icon: 'docs', open: function () { browse(at); } });
 
 // ---------------------------------------------------------------- greeting and clock
@@ -73,7 +76,7 @@ OS.on('state', function (s) { if (s.settings.name !== name) { name = s.settings.
 var corner = el('div'), net = null, open = '';
 corner.id = 'corner';
 var time = el('span'); time.id = 'clock'; corner.appendChild(time);
-[['net', 'none', 'Internet'], ['sound', 'sound', 'Sound'], ['keys', 'keys', 'Keyboard and password'], ['off', 'off', 'Switch off']].forEach(function (x) {
+[['net', 'none', 'Internet'], ['bt', 'bt', 'Bluetooth'], ['sound', 'sound', 'Sound and screen'], ['keys', 'keys', 'Keyboard and password'], ['off', 'off', 'Switch off']].forEach(function (x) {
   var b = button('', '', function () { pop(x[0]); }); b.id = 'c-' + x[0]; b.title = x[2]; b.setAttribute('aria-label', x[2]); b.appendChild(icon(x[1])); corner.appendChild(b);
 });
 document.body.appendChild(corner);
@@ -85,8 +88,11 @@ function pop(which) {
 }
 document.addEventListener('mousedown', function (e) { var p = document.querySelector('.pop'); if (p && !p.contains(e.target) && !corner.contains(e.target)) closePop(); });
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePop(); });
+OS.wifi = function (name) { wanted = name; if (open !== 'net') pop('net'); else OS.post('scan'); };
+var wanted = '';
 // Unsaved writing in Quill is kept aside first; it comes back at the next start.
 function leave(how) { Promise.resolve(OS.beforeLeaving && OS.beforeLeaving()).catch(function () {}).then(function () { OS.post('off', [how]); }); }
+OS.leave = leave;
 var PANELS = {
   net: function (p) {
     p.appendChild(el('h3', '', 'Internet'));
@@ -97,6 +103,27 @@ var PANELS = {
     p.appendChild(el('h3', '', 'Sound'));
     var r = el('input'); r.type = 'range'; r.min = 0; r.max = 100; r.value = OS.ask('volume'); r.setAttribute('aria-label', 'Volume');
     r.oninput = function () { OS.post('setVolume', [+r.value]); }; p.appendChild(r);
+    p.appendChild(el('h3', '', 'Brightness of the screen')); var b = el('input'), late; b.type = 'range'; b.min = 15; b.max = 100; b.setAttribute('aria-label', 'Brightness'); p.appendChild(b); var under = el('p', 'small'); p.appendChild(under);
+    function look() { OS.hand('screenNow', {}, function (n) {
+      if (!n) return; b.value = n.level; under.textContent = '';
+      if (n.lamp) under.appendChild(button(n.way === 'light' ? 'The screen doesn\u2019t get darker' : 'Use the lamp of the screen again', 'link', function () { OS.hand('screen', { level: +b.value, way: n.way === 'light' ? 'picture' : 'light' }, look); }));
+    }); }
+    b.oninput = function () { clearTimeout(late); late = setTimeout(function () { OS.hand('screen', { level: +b.value }); }, 120); }; look();
+  },
+  bt: function (p) {
+    p.appendChild(el('h3', '', 'Bluetooth')); var words = el('p', 'small'), list = el('div'); p.appendChild(words); p.appendChild(list);
+    function busy(t) { list.textContent = ''; words.textContent = t; }
+    function show(note) { OS.hand('btState', {}, function (s) {
+      if (!s) return; list.textContent = '';
+      if (!s.on) { words.textContent = (note ? note + ' ' : '') + 'Bluetooth is off. It is off after every start, because your keyboard works without it.'; list.appendChild(button('Switch on', 'button main', function () { busy('Switching on\u2026'); OS.bluetooth(function (bad) { if (bad) show(bad); else look(); }); })); return; }
+      words.textContent = note || (s.list.length ? '' : 'Nothing found. A new device must first be in pairing mode.');
+      s.list.forEach(function (d) {
+        var b = button('', 'net', function () { if (d.typing) return; busy(d.connected ? 'Disconnecting\u2026' : 'Connecting to ' + d.name + '\u2026'); OS.hand(d.connected ? 'btDisconnect' : 'btConnect', { name: d.name }, show); });
+        b.appendChild(el('span', '', d.name)); b.appendChild(el('span', '', d.typing ? 'Works by itself' : d.connected ? 'Connected' : d.paired ? 'Known' : 'New')); list.appendChild(b); });
+      list.appendChild(button('Look for devices', 'button tiny', look)); list.appendChild(button('Switch off', 'button tiny', function () { busy('Switching off\u2026'); OS.hand('btOff', { again: true }, function () { show(); }); }));
+    }); }
+    function look() { busy('Looking for devices\u2026'); OS.hand('btLook', {}, function () { show(); }); }
+    show();
   },
   keys: function (p) {
     p.appendChild(el('h3', '', 'Keyboard'));
@@ -140,8 +167,9 @@ OS.on('nets', function (r) {
       i.onkeydown = function (e) { if (e.key === 'Enter') join(); };
       list.appendChild(button('Join', 'button main', join)); i.focus();
     });
-    b.appendChild(el('span', '', n.name)); b.appendChild(el('span', '', n.now ? 'Connected' : n.known ? 'Known' : n.locked ? 'Password' : 'Open')); list.appendChild(b);
+    b.appendChild(el('span', '', n.name)); b.appendChild(el('span', '', n.now ? 'Connected' : n.known ? 'Known' : n.locked ? 'Password' : 'Open')); list.appendChild(b); b.wants = n.name;
   });
+  if (wanted) { var w = Array.prototype.filter.call(list.childNodes, function (b) { return b.wants === wanted; })[0]; wanted = ''; if (w) return w.click(); }
   if (!r.list.length) list.appendChild(el('p', 'small', r.wifi ? 'No networks found yet.' : 'This computer\u2019s Wi-Fi did not start. A network cable works without any setting.'));
   list.appendChild(button('Look again', 'button tiny', function () { OS.post('scan'); }));
 });
@@ -163,6 +191,7 @@ function browse(path) {
     b.appendChild(el('span', '', f.kind === 'folder' ? '' : new Date(f.at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' \u00b7 ' + size(f.size))); shelf.appendChild(b);
   });
   if (!r.files.length) shelf.appendChild(el('p', 'empty', 'Nothing here yet. What you download in the browser arrives in Downloads.'));
+  if (at === 'Bin' && r.files.length) { var e = button('Empty the bin', 'button tiny', function () { if (!e.sure) { e.sure = true; e.textContent = 'Really delete all of it for good?'; return; } OS.hand('change', { do: 'empty_bin' }, function () { browse('Bin'); }); }); shelf.insertBefore(e, shelf.firstChild); shelf.insertBefore(el('p', 'small pad-x', 'Ask Maya to put something back where it was.'), shelf.firstChild); }
   d.appendChild(shelf);
 }
 function show(path) {
@@ -174,10 +203,11 @@ function show(path) {
   else n = el('pre', '', r.text || 'I can\u2019t show this kind of file yet.');
   page.appendChild(n); d.appendChild(page);
 }
+OS.refresh = function () { browse(at); };
 OS.openFile = function () { return false; };   // apps.js knows which app opens what
 OS.on('documents', function (w) {
   if (w.find) { var hit = OS.ask('find', [w.folder, w.find]); if (hit) return OS.openFile({ path: hit, name: hit.split('/').pop() }) || show(hit); }
-  browse({ documents: 'Documents', downloads: 'Downloads', pictures: 'Pictures', music: 'Music', maya: 'Maya' }[w.folder] || '');
+  browse({ documents: 'Documents', downloads: 'Downloads', pictures: 'Pictures', music: 'Music', maya: 'Maya', bin: 'Bin' }[w.folder] || '');
 });
 clock(); setInterval(clock, 5000); OS.post('net');
 })();
