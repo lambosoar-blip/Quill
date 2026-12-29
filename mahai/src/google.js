@@ -88,7 +88,7 @@ function firstToSpeak(key, model, queue, bodyFor, opt, rest) {
 }
 
 // opt: search (its limits are counted apart), pinned (the model that made the last tool call), heard(text so far),
-// again() when a new attempt starts, first (how long to wait for the first word), used(model) for the count.
+// again() when a new attempt starts, first (how long to wait for the first word), enough (she may have nothing to add), used(model) for the count.
 export async function ask(key, models, body, opt = {}) {
   const tag = opt.search ? 'search ' : '', awake = models.filter(m => (resting.get(tag + m) || 0) < Date.now());
   const queue = [...(awake.length ? awake : models)];
@@ -108,7 +108,7 @@ export async function ask(key, models, body, opt = {}) {
     detail = `${model} ${status} ${clip(why, 300)}`;
     if (status === 200) {
       opt.used?.(model);
-      if (answer.text || answer.calls.length) return answer;
+      if (answer.text || answer.calls.length || (opt.enough && answer.stop === 'STOP')) return answer;
       if (/SAFETY|PROHIBITED|BLOCKLIST|SPII/.test(answer.stop)) throw new Trouble('blocked', answer.stop);
     } else if (!status) { // one lost connection is common and means little
       if (++lost > 2) throw new Trouble(how, why);

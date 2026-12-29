@@ -41,7 +41,7 @@ try {
   execFileSync('python3', [`${ROOT}test/office/make.py`, files]); const { readdirSync } = await import('node:fs'); // an Office file joined to a message
   const book = readdirSync(files).find(f => f.endsWith('.xlsx')); await p.setInputFiles('#pick', `${files}/${book}`); await until('the file', async () => (await p.textContent('body')).includes(book)); google = () => 'Read.'; await p.fill('#say', 'And this?'); await p.keyboard.press('Enter'); await until('the reading', async () => JSON.stringify(asked.at(-1).contents).includes('WHAT FIXED RULES FOUND'));
 
-  await p.click('#nav [data-view=settings]'); assert(await p.isChecked('#s-office')); assert(await p.isChecked('#s-start')); if (PICTURES) await p.screenshot({ path: `${PICTURES}/pc-settings.png` });
+  await p.click('#nav [data-view=settings]'); await until('the settings', async () => await p.isChecked('#s-office') && await p.isChecked('#s-start')); if (PICTURES) await p.screenshot({ path: `${PICTURES}/pc-settings.png` });
   await p.evaluate(() => window.mahaiTick()); assert.deepEqual(errors, []); bad = 0; console.log('All well.');
 } catch (e) { console.log(e); }
 await browser.close(); web.close(); process.exit(bad);
