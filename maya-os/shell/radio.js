@@ -5,10 +5,16 @@ var P = OS.panes, el = P.el, button = P.button, icon = P.icon, $ = function (id)
 var KNOWN = [
   ['Jazz', [
     { name: 'WBGO', also: 'jazz 88.3 newark', place: 'Newark, jazz', urls: ['https://ais-sa8.cdnstream1.com/3629_128.mp3'] },
+    { name: 'WBGO TOO', also: 'wbgo2 2 two hd2 the jazz bee', place: 'Newark, jazz, second channel', urls: ['https://ais-sa8.cdnstream1.com/3630_128.mp3'] },
     { name: 'Jazz24', also: 'knkx', place: 'Seattle, jazz', urls: ['https://knkx-live-a.edge.audiocdn.com/6285_256k'] },
     { name: 'KCSM Jazz 91', also: '', place: 'San Mateo, jazz', urls: ['http://ice7.securenetsystems.net/KCSM2'] },
     { name: 'WDCB', also: 'jazz blues', place: 'Chicago, jazz and blues', urls: ['http://wdcb-ice.streamguys.org/wdcb128'] },
     { name: 'WKCR', also: 'columbia university', place: 'New York, jazz and more', urls: ['https://wkcr.streamguys1.com:80/live'] }]],
+  ['France and the world', [
+    { name: 'France Culture', also: 'radio france', place: 'Paris, talk and ideas', urls: ['https://icecast.radiofrance.fr/franceculture-hifi.aac', 'https://icecast.radiofrance.fr/franceculture-midfi.mp3'] },
+    { name: 'France Musique', also: 'radio france', place: 'Paris, classical and jazz', urls: ['https://icecast.radiofrance.fr/francemusique-hifi.aac', 'https://icecast.radiofrance.fr/francemusique-midfi.mp3'] },
+    { name: 'RFI', also: 'monde radio france internationale', place: 'Paris, world news in French', urls: ['https://rfimonde-96k.ice.infomaniak.ch/rfimonde-96k.mp3', 'http://live02.rfi.fr/rfimonde-32.mp3'] },
+    { name: 'BBC World Service', also: 'news', place: 'London, world news', urls: ['https://stream.live.vc.bbcmedia.co.uk/bbc_world_service', 'http://stream.live.vc.bbcmedia.co.uk/bbc_world_service'] }]],
   ['NPR and its stations', [
     { name: 'NPR', also: 'national public radio news', place: 'News and talk', urls: ['https://npr-ice.streamguys1.com/live.mp3'] },
     { name: 'WNYC FM', also: '93.9', place: 'New York', urls: ['https://fm939.wnyc.org/wnycfm', 'https://fm939.wnyc.org/wnycfm.aac'] },
