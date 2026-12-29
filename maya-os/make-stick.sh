@@ -53,10 +53,10 @@ for d in $(diskutil list | sed -n 's/^\/dev\/\(disk[0-9][0-9]*\).*/\1/p' | sort 
 done
 [ ${#STICKS[@]} -gt 0 ] || stop "I see no USB stick of 8 GB or more. Plug one in and start again."
 say "Everything on the stick you choose will be erased, for good."
-printf 'Type its name to go on (for example %s), or just press Return to stop: ' "${STICKS[0]}"
+printf 'To go on, type the short name at the start of its line, such as %s. To stop, just press Return: ' "${STICKS[0]}"
 read -r D
 OK=""; for d in "${STICKS[@]}"; do [ "$D" = "$d" ] && OK=1; done
-[ -n "$OK" ] || stop "No stick chosen."
+[ -n "$OK" ] || stop "That is not one of the short names in the list, so no stick was chosen."
 
 say "Paste your Gemini key and press Return. (To enter it later, just press Return.)"
 while :; do
