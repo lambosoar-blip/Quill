@@ -411,16 +411,17 @@ async function answer() {
     node.className = 'message assistant';
     $('messages').append(node);
     activeAssistantNode = node;
-    let received = false;
+    let received = false, searching = false;
     const sources = [];
     for await (const chunk of stream) {
-      if (chunk.searching) setStatus(`${MODELS[currentModel].name} · searching the web`, 'busy');
+      if (chunk.searching) { searching = true; setStatus(`${MODELS[currentModel].name} · searching the web`, 'busy'); }
       if (chunk.source && !sources.some(s => s.url === chunk.source.url)) sources.push(chunk.source);
       const piece = chunk.choices?.[0]?.delta?.content || '';
       if (!piece) continue;
       received = true;
       assistant.content += piece;
       node.textContent = assistant.content;
+      if (searching) { searching = false; setStatus(`${MODELS[currentModel].name} · answering`, 'busy'); }
       face?.say(piece);
       scrollToBottom();
     }
