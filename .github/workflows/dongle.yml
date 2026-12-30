@@ -14,6 +14,19 @@ env:
   COMMIT: d7503dff0118deae7499279972c52292bdb7951e
 
 jobs:
+  check:
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: The internet check
+        run: |
+          mac/Dongle/test/verdict.sh
+          mac/Dongle/Check\ internet.command
+          cat ~/Desktop/Internet\ check.txt
+          mac/Dongle/Check\ internet.command "$(route -n get default | awk '/interface:/{print $2}')"
+          cat ~/Desktop/Internet\ check.txt
+
   build:
     runs-on: macos-15-intel
     timeout-minutes: 40
@@ -30,7 +43,7 @@ jobs:
           cd "$RUNNER_TEMP/driver" && ./Create_Build.tool
           F="$RUNNER_TEMP/out/Dongle for Big Sur"; mkdir -p "$F/parts"
           cd "$GITHUB_WORKSPACE/mac/Dongle"
-          cp Install.command Remove.command Report.command "Read me first.txt" "$F/"
+          cp Install.command Remove.command Report.command "Check internet.command" "Read me first.txt" "$F/"
           cp common.sh "$F/parts/"
           B="$RUNNER_TEMP/driver/Build/Release"
           ditto "$B/macOS-RTL-WIFI.kext" "$F/parts/macOS-RTL-WIFI.kext"

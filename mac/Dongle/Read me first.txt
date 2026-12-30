@@ -39,6 +39,9 @@ could also install a driver. "To undo everything", below, switches it back on.
    Your Wi-Fi password is kept in a file only your account can open, but only
    lightly scrambled, not in Apple's Keychain.
 
+CONNECTED, BUT NO INTERNET
+   Open "Check internet.command" the same way. It says which step fails.
+
 IF IT DOESN'T CONNECT
    Open "Report.command" the same way. It puts "Dongle report.txt" on your
    Desktop. Bring that back on your drive.
