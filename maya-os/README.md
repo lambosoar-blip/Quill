@@ -23,6 +23,7 @@ A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007
 - `bluetooth.py` must hold on to its line to bluetoothd: without it GLib hangs up after every call, and each search ends a moment after it began.
 - About that key press: A Bluetooth keyboard works on an old Mac because its chip passes the keyboard on like a cabled one; that must also work for the password. Switching it on asks for a key press within 30 seconds. Keyboards and mice are never paired, because that would undo their pairing with macOS.
 - `system/parts` lists packages of Ubuntu that image 1.0 lacks. An update carries them, and `apply.py` installs them with apt.
+- On Intel's Haswell chips (MacBook Air 2013) Firefox shows dark pages when it draws with the chip; `shell/drawing.py` decides at each start, by a policy, whether it may.
 - Spotify is its web player in a second Firefox profile without bars (`shell/spotify`); its Linux app needs a newer processor.
 - The voice chat (`shell/talk.js`, `shell/ear.py`): the microphone is open only while it is the user's turn, and every sound output is muted meanwhile. What was muted is kept in `Maya/muted.json` and undone at the next start, because the sound system remembers it. A recording stays in memory; Google writes it down, and the words then go the way of a typed message.
 - The looks of the chat are colours in `shell/looks.css`, one line each, and a name in `shell/looks.js` and `shell/hands.js`.
