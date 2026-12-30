@@ -13,6 +13,8 @@ echo x | sudo tee /Library/LaunchAgents/Wlan.Software.plist
 test -d "$KEXT"; test -d "$APP"; plutil -lint "$AGENT"
 test ! -e /Library/Extensions/RtWlanU.kext; test ! -e "/Library/Application Support/WLAN"
 cat "$STORE/install.txt"
+if grep -iE "validating|invalid|undefined|unresolved|could not (resolve|find)" "$STORE/install.txt"; then exit 1; fi
+kmutil showloaded --list-only 2>/dev/null | grep rtlwifi || echo "not loaded yet (waits for approval or a restart)"
 codesign --verify --strict "$KEXT"
 sleep 6; open "$APP"; sleep 4; pgrep -lf RTLWiFiBar
 "$D/Report.command"; head -80 "$HOME/Desktop/Dongle report.txt"

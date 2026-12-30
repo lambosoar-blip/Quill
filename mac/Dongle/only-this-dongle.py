@@ -6,5 +6,8 @@ all_ = d["IOKitPersonalities"]
 keep = {k: v for k, v in all_.items() if k.startswith("RTL8188EU-")}
 assert any(v["idVendor"] == 0x0BDA and v["idProduct"] == 0x8179 for v in keep.values())
 d["IOKitPersonalities"] = keep
+# macOS refuses this key's value "None" when the driver sits in /Library/Extensions; it only passes
+# through a Hackintosh bootloader. Absent is the normal state.
+d.pop("OSBundleRequired", None)
 plistlib.dump(d, open(p, "wb"))
 print(f"{len(keep)} of {len(all_)} dongles kept")
