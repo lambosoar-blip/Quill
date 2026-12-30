@@ -313,7 +313,7 @@ class Maya:
             m = json.loads(r.get_js_value().to_string()); getattr(self, 'do_' + m['name'])(*m['args'])
         except Exception as e: self.do_log(f'message: {e!r}')
     def do_loaded(self):
-        self.loaded = True; updates.works(); self.focus(); self.watch(True); GLib.timeout_add_seconds(5, lambda: self.tick() and False)
+        self.loaded = True; self.background(bluetooth.start); updates.works(); self.focus(); self.watch(True); GLib.timeout_add_seconds(5, lambda: self.tick() and False)
     def do_firstDone(self, left):
         if any(json.loads(left).values()): keep(FIRST, left)
         else: FIRST.unlink(missing_ok=True)
@@ -347,7 +347,7 @@ class Maya:
             self.later('OS.got', 'quill', [ident, r])
         self.background(go)
     HANDS = {'files': hands.find, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'windows': hands.windows, 'elsewhere': hands.elsewhere, 'stations': hands.stations,
-             'screen': screen.change, 'screenNow': screen.now, 'sizeNow': size.now, 'size': lambda size=None: Maya.me.resize(size), 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.off, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose}
+             'screen': screen.change, 'screenNow': screen.now, 'sizeNow': size.now, 'size': lambda size=None: Maya.me.resize(size), 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.leave, 'btForget': bluetooth.forget, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose}
     def do_hand(self, ident, name, args):   # slow things for hands.js; the answer comes back as OS.got('hand', …)
         def go():
             try: r = self.HANDS[name](**args)
@@ -389,7 +389,7 @@ class Maya:
     def sleep(self):
         """maya-lock.service puts the password in front first, also when the lid of a laptop is closed."""
         GLib.idle_add(lambda: self.do_hush() and False); ear.stop(); ear.unmute()
-        if os.path.exists('/run/maya/bluetooth-on'): bluetooth.off(True)   # so that a Bluetooth keyboard can wake an old Mac by itself
+        if bluetooth.apple() and os.path.exists('/run/maya/bluetooth-on'): bluetooth.off(True)   # so that a Bluetooth keyboard can wake an old Mac by itself
         run('sync'); r = run('systemctl', 'suspend')
         if r.returncode: self.do_log('sleep: ' + r.stderr.strip()); self.do_notify('Maya', 'This computer did not go to sleep.')
 

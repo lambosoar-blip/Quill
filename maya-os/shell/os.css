@@ -8,6 +8,7 @@ body{font-family:'Noto Sans',sans-serif}
 #clock{padding:0 10px;color:#e8eceb;font-variant-numeric:tabular-nums}
 .pop{position:fixed;top:62px;right:18px;z-index:21;width:330px;max-height:calc(100% - 90px);overflow-y:auto;background:#1b2427;border:1px solid #33454b;border-radius:14px;padding:16px 18px;box-shadow:0 14px 40px rgba(0,0,0,.45)}
 .pop h3{margin:0 0 10px}.pop h3:not(:first-child){margin-top:20px}.pop .button{margin:4px 6px 4px 0}
+.bt-row{display:flex;align-items:center;gap:6px}.bt-row .net{min-width:0}.bt-row .button{flex:none}
 .net{display:flex;width:100%;justify-content:space-between;border:0;background:none;text-align:left;padding:8px 10px;border-radius:8px;cursor:pointer;outline:none}.net:hover,.net:focus-visible{background:#26343a}.net span:last-child{color:#8d9a9d;font-size:12px}
 .pop input[type=range]{width:100%}
 #hello{flex:none;padding:24px 30px 0}#hello>div{max-width:680px;margin:0 auto}#hello h1{margin:0}#hello p{color:#9fabad;margin:2px 0 0}

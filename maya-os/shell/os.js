@@ -118,17 +118,24 @@ var PANELS = {
   },
   bt: function (p) {
     p.appendChild(el('h3', '', 'Bluetooth')); var words = el('p', 'small'), list = el('div'); p.appendChild(words); p.appendChild(list);
-    function busy(t) { list.textContent = ''; words.textContent = t; }
-    function show(note) { OS.hand('btState', {}, function (s) {
+    function busy(t) { turn++; list.textContent = ''; words.textContent = t; }
+    var gone = function () { return !words.isConnected; }, turn = 0;
+    function rows(s) { list.textContent = ''; s.list.forEach(function (d) {
+      var r = el('div', 'bt-row'), b = button('', 'net', function () { if (d.typing) return; busy(d.connected ? 'Disconnecting\u2026' : 'Connecting to ' + d.name + '\u2026'); OS.hand(d.connected ? 'btDisconnect' : 'btConnect', { name: d.name }, show); });
+      b.appendChild(el('span', '', d.name)); b.appendChild(el('span', '', d.typing ? 'Works by itself' : d.connected ? 'Connected' + (d.battery != null ? ', ' + d.battery + '%' : '') : d.paired ? 'Known' : 'New')); r.appendChild(b);
+      if (d.paired && !d.typing) { var f = button('Forget', 'button tiny', function () { if (f.sure) { busy('Forgetting ' + d.name + '\u2026'); return OS.hand('btForget', { name: d.name }, show); } f.sure = true; f.textContent = 'Really forget?'; }); r.appendChild(f); }
+      list.appendChild(r); }); }
+    function show(note) { turn++; OS.hand('btState', {}, function (s) {
       if (!s) return; list.textContent = '';
-      if (!s.on) { words.textContent = (note ? note + ' ' : '') + 'Bluetooth is off. It is off after every start, because your keyboard works without it.'; list.appendChild(button('Switch on', 'button main', function () { busy('Switching on\u2026'); OS.bluetooth(function (bad) { if (bad) show(bad); else look(); }); })); return; }
-      words.textContent = note || (s.list.length ? '' : 'Nothing found. A new device must first be in pairing mode.');
-      s.list.forEach(function (d) {
-        var b = button('', 'net', function () { if (d.typing) return; busy(d.connected ? 'Disconnecting\u2026' : 'Connecting to ' + d.name + '\u2026'); OS.hand(d.connected ? 'btDisconnect' : 'btConnect', { name: d.name }, show); });
-        b.appendChild(el('span', '', d.name)); b.appendChild(el('span', '', d.typing ? 'Works by itself' : d.connected ? 'Connected' : d.paired ? 'Known' : 'New')); list.appendChild(b); });
+      if (!s.on) { words.textContent = (note ? note + ' ' : '') + 'Bluetooth is off.'; list.appendChild(button('Switch on', 'button main', function () { busy('Switching on\u2026'); OS.bluetooth(function (bad) { if (bad) show(bad); else look(); }); })); return; }
+      words.textContent = note || (s.list.length ? '' : 'Nothing found. A new device must first be in pairing mode, usually with its light blinking, and close by.' + (s.trouble ? ' ' + s.trouble : '')); rows(s);
       list.appendChild(button('Look for devices', 'button tiny', look)); list.appendChild(button('Switch off', 'button tiny', function () { busy('Switching off\u2026'); OS.hand('btOff', { again: true }, function () { show(); }); }));
     }); }
-    function look() { busy('Looking for devices\u2026'); OS.hand('btLook', {}, function () { show(); }); }
+    function look() {   // what turns up can be chosen at once, while the search goes on
+      busy('Looking for devices, about 25 seconds\u2026'); var mine = ++turn, shown = '';
+      OS.hand('btLook', {}, function () { if (mine === turn && !gone()) show(); });
+      (function peek() { setTimeout(function () { if (mine !== turn || gone()) return; OS.hand('btState', {}, function (s) { if (mine !== turn || !s) return; var now = JSON.stringify(s.list); if (now !== shown) { shown = now; rows(s); } peek(); }); }, 1500); })();
+    }
     show();
   },
   looks: function (p) { OS.looks.panel(p); },

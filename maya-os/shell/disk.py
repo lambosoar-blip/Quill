@@ -38,6 +38,13 @@ def mount():
     place = '/etc/NetworkManager/system-connections'      # Wi-Fi passwords are kept in the locked part too
     if not os.path.ismount(place): sh('mount', '--bind', str(nets), place)
     subprocess.run(['nmcli', 'connection', 'reload'], capture_output=True)
+    known = HOME / '.bluetooth'; place = pathlib.Path('/var/lib/bluetooth')      # and the keys of paired devices
+    if not os.path.ismount(place):
+        place.mkdir(mode=0o700, exist_ok=True); known.mkdir(mode=0o700, exist_ok=True); os.chown(known, 0, 0)
+        for d in list(place.iterdir()):      # paired before 1.4.1
+            if not (known / d.name).exists(): subprocess.run(['cp', '-a', str(d), str(known)], check=True)
+            subprocess.run(['rm', '-rf', str(d)])
+        sh('mount', '--bind', str(known), str(place))
 
 def grow(disk):
     """The file for the stick is kept small. Here Maya OS gets the room it needs for updates."""

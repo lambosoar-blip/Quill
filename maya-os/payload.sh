@@ -28,6 +28,10 @@ printf '[Unit]\nConditionPathExists=/run/maya/bluetooth-on\n' > "$T/etc/systemd/
 echo '# Maya OS: nothing switches the Bluetooth chip by itself, see /usr/lib/maya/bluetooth-switch' > "$T/etc/udev/rules.d/97-hid2hci.rules"
 echo 'SUBSYSTEM=="backlight", ACTION=="add", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod g+w /sys/class/backlight/%k/brightness"' > "$T/etc/udev/rules.d/90-maya-screen.rules"
 echo 'bluez_monitor.properties["with-logind"] = false' > "$T/etc/wireplumber/bluetooth.lua.d/51-maya.lua"
+# What Bluetooth chips by Qualcomm and MediaTek, common in laptops, need before they find anything; image 1 left it out
+FW=20261224; F=$W/firmware-$FW; if [ ! -d "$F" ]; then rm -rf "$F.part"
+  for f in $(cat "$SRC/system/firmware"); do curl -sSf --retry 3 --create-dirs -o "$F.part/$f" "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/$FW/$f"; done; mv "$F.part" "$F"; fi
+for d in qca mediatek; do mkdir -p "$T/usr/lib/firmware/$d"; for f in "$F/$d"/*; do zstd -q -19 -f "$f" -o "$T/usr/lib/firmware/$d/$(basename "$f").zst"; done; done; cp "$F"/LICENSES/* "$T/usr/share/doc/maya-os/"
 # Closed to other computers; a tap on a touchpad; the password before sleep; Ubuntu's fixes soon after the start, because
 # a stick is rarely on for the twelve hours in which Ubuntu picks a moment
 cp "$SRC/system/firewall.nft" "$T/etc/maya-firewall.nft"

@@ -5,11 +5,15 @@ case "$1" in
   on)
     modprobe btusb 2>/dev/null
     for d in /sys/bus/usb/devices/*; do [ "$(cat $d/idVendor 2>/dev/null):$(cat $d/idProduct 2>/dev/null)" = 05ac:1000 ] && /usr/lib/udev/hid2hci --method=csr --mode=hci --devpath="$(readlink -f $d | cut -c5-)" && sleep 3; done
-    for r in /sys/class/rfkill/*; do [ "$(cat $r/type 2>/dev/null)" = bluetooth ] && echo 0 > $r/soft; done
+    for r in /sys/class/rfkill/*; do [ "$(cat $r/type 2>/dev/null)" = bluetooth ] && { echo 0 > $r/soft; [ "$(cat $r/hard)" = 1 ] && exit 4; }; done
     ls /sys/class/bluetooth/hci* >/dev/null 2>&1 || { sleep 2; ls /sys/class/bluetooth/hci* >/dev/null 2>&1 || exit 3; }
     mkdir -p /run/maya; touch /run/maya/bluetooth-on; systemctl start bluetooth.service;;
+  words)   # why nothing is found: what the chip is, and what Linux complained about
+    for h in /sys/class/bluetooth/hci?; do d=$(readlink -f "$h/device/.." 2>/dev/null); [ -e "$d/idVendor" ] && echo "The Bluetooth chip of this computer is $(cat "$d/idVendor"):$(cat "$d/idProduct")."; done
+    w=$(dmesg | grep -iE 'bluetooth: hci[0-9]+: .*(not found|fail|error|timeout|timed out)|firmware load for (qca|mediatek|brcm|rtl_bt|ar3k|intel/ibt)' | tail -2 | sed 's/^\[[^]]*\] *//')
+    [ -z "$w" ] || echo "Linux reports a problem with it: $w";;
   off)
-    systemctl stop bluetooth.service; rm -f /run/maya/bluetooth-on
+    rm -f /run/maya/bluetooth-on; systemctl stop bluetooth.service   # in this order: the sound system asks for it again at once
     [ "$2" = again ] || exit 0
     # the chip starts afresh, as when the computer was switched on, and passes the keyboard on by itself again
     for h in /sys/class/bluetooth/hci?; do

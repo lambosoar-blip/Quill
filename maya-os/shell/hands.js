@@ -15,7 +15,7 @@ var TOOLS = [
   tool('sound', 'Set the volume of the computer, or see it (without arguments).', { level: { type: 'INTEGER', description: '0 to 100.' }, change: { type: 'INTEGER', description: 'Louder or softer by this much, such as 15 or -15.' }, mute: B }),
   tool('screen', 'The brightness of the screen, and the size at which everything is drawn (text, buttons, pages). Without arguments: see both, and how many dots the screen has. When the user speaks of resolution, or finds things too small, too large, cramped or stretched, change the size; the number of dots is always the best the screen has and is not changed.', { size: { type: 'INTEGER', description: 'Percent, 60 to 300.' }, size_change: { type: 'INTEGER', description: 'Larger or smaller by this many percent, such as 25 or -25.' }, size_fitting: { type: 'BOOLEAN', description: 'Back to the size that fits this screen.' }, level: { type: 'INTEGER', description: '15 to 100.' }, change: { type: 'INTEGER', description: 'Brighter or darker by this much.' }, way: one(['light', 'picture'], 'Only when the user says the screen did not get darker: picture darkens the image instead of the lamp.') }),
   tool('wifi', 'See the Wi-Fi networks, or join one. Passwords are never asked in the chat: a field for it opens on the screen.', { do: one(['look', 'join']), name: S }, ['do']),
-  tool('bluetooth', 'See, connect or disconnect Bluetooth devices such as headphones, or switch Bluetooth off. Connecting switches it on. New devices must be in pairing mode.', { do: one(['look', 'connect', 'disconnect', 'off']), name: say('The device, as the user calls it.') }, ['do']),
+  tool('bluetooth', 'See, connect, disconnect or forget Bluetooth devices such as headphones, or switch Bluetooth off. Connecting switches it on. New devices must be in pairing mode; paired ones are remembered and come back by themselves.', { do: one(['look', 'connect', 'disconnect', 'forget', 'off']), name: say('The device, as the user calls it.') }, ['do']),
   tool('computer', 'See how busy the computer is, look for or install an update of Maya OS, sleep, switch off or start again. After sleep it asks for the start-up password.', { do: one(['how_busy', 'look_for_update', 'install_update', 'sleep', 'switch_off', 'start_again']) }, ['do']),
   tool('windows', 'Windows of the browser, Spotify and Pulse, and the panes beside Maya (Quill, Player, Radio, Documents...): list, bring to the front, close, or put aside while they go on.', { do: one(['list', 'show', 'close', 'put_aside', 'show_maya']), name: S }, ['do']),
   tool('music', 'The player for the user\u2019s own music and films, and pause, resume, next and previous for whatever is playing (radio, Spotify, the browser). It cannot choose songs in Spotify.', { do: one(['play', 'pause', 'resume', 'next', 'previous', 'full_screen', 'leave_full_screen', 'what_is_on']), what: say('For play: words from the name of the file, folder, album or film.') }, ['do']),
@@ -48,6 +48,7 @@ function names(paths) { var n = paths.map(function (p) { return p.split('/').pop
 var PRESS = {
   files: function (a, done) { OS.hand('change', a, function (r) { again(); done(r ? r.words + (r.clash.length ? ' Left alone, because a file with that name is there: ' + r.clash.map(function (c) { return c.path; }).join(', ') + '.' : '') : 'That did not work.'); }); },
   off: function (a, done) { done(a.how === 'reboot' ? 'Starting again. See you in a minute.' : 'Good night.'); setTimeout(function () { OS.leave(a.how); }, 1500); },
+  forget: function (a, done) { OS.hand('btForget', { name: a.name }, done); },
   sleep: function (a, done) { done('Sleeping. A key or the power button wakes me.'); setTimeout(function () { OS.leave('sleep'); }, 1500); },
   join: function (a, done) { join(a.name, done); },
   note: function (a, done) { Brain.command('removeNote', JSON.stringify({ text: a.text })); done('The note is out of the notebook.'); },
@@ -87,9 +88,10 @@ var DO = {
   bluetooth: function (a, x, done) {
     if (a.do === 'off') return OS.hand('btOff', { again: true }, done);
     if (a.do === 'disconnect') return OS.hand('btDisconnect', { name: a.name || '' }, done);
+    if (a.do === 'forget') return done(a.name ? offer(x, 'Forget \u201c' + a.name + '\u201d', 'forget', { name: a.name }) : 'Which device?');
     OS.bluetooth(function (bad) {
       if (bad) return done(bad); if (a.do === 'connect') return a.name ? OS.hand('btConnect', { name: a.name }, done) : done('Which device?');
-      OS.hand('btLook', {}, function (r) { done(!r ? '' : r.list.length ? 'Devices: ' + r.list.map(function (d) { return d.name + (d.connected ? ' (connected)' : d.paired ? ' (known)' : ' (new)') + (d.typing ? ' (keyboard or mouse, stays as it is)' : ''); }).join('; ') + '.' : 'Bluetooth is on, but no device was found. New ones must be in pairing mode.'); });
+      OS.hand('btLook', {}, function (r) { done(!r ? '' : r.list.length ? 'Devices: ' + r.list.map(function (d) { return d.name + (d.connected ? ' (connected)' : d.paired ? ' (known)' : ' (new)') + (d.typing ? ' (keyboard or mouse, stays as it is)' : ''); }).join('; ') + '.' : 'Bluetooth is on, but no device was found. New ones must be in pairing mode.' + (r.trouble ? ' ' + r.trouble : '')); });
     });
   },
   computer: function (a, x, done) {
