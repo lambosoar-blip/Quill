@@ -18,20 +18,27 @@ A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007
 - The kernel is held at 6.8, because Broadcom's driver for this iMac's Wi-Fi is built for it.
 - The Core 2 Duo has no SSE4. WebKit's DFG compiler uses it regardless and crashes, so `shell/session` switches that compiler off.
 - The Command key is Ctrl (`keyboards.py`), so openbox sees Command-Tab as Control-Tab.
-- Deleting, replacing and switching off always go through a button in the chat, whatever the model says. After she has read something from outside (web, file, notes), so do all other changes to files, because words in there could try to steer her.
-- Bluetooth is off after every start, and nothing may switch the chip by itself (`shell/bluetooth-switch`). A Bluetooth keyboard works on an old Mac because its chip passes the keyboard on like a cabled one; that must also work for the password. Switching it on asks for a key press within 30 seconds. Keyboards and mice are never paired, because that would undo their pairing with macOS.
+- Deleting, replacing and switching off always go through a button in the chat, whatever the model says. After she has read something from outside (web, file, notes), in that answer and in the next two, so do all other changes to files, new tasks and the microphone, because words in there could try to steer her.
+- On a Mac, Bluetooth is off after every start, and nothing may switch the chip by itself (`shell/bluetooth-switch`). On other computers it starts as it was left. What is known about each computer is kept apart in `bluetooth.json`; the keys of paired devices lie in the locked part.
+- `bluetooth.py` must hold on to its line to bluetoothd: without it GLib hangs up after every call, and each search ends a moment after it began.
+- About that key press: A Bluetooth keyboard works on an old Mac because its chip passes the keyboard on like a cabled one; that must also work for the password. Switching it on asks for a key press within 30 seconds. Keyboards and mice are never paired, because that would undo their pairing with macOS.
 - `system/parts` lists packages of Ubuntu that image 1.0 lacks. An update carries them, and `apply.py` installs them with apt.
 - Spotify is its web player in a second Firefox profile without bars (`shell/spotify`); its Linux app needs a newer processor.
 - The voice chat (`shell/talk.js`, `shell/ear.py`): the microphone is open only while it is the user's turn, and every sound output is muted meanwhile. What was muted is kept in `Maya/muted.json` and undone at the next start, because the sound system remembers it. A recording stays in memory; Google writes it down, and the words then go the way of a typed message.
 - The looks of the chat are colours in `shell/looks.css`, one line each, and a name in `shell/looks.js` and `shell/hands.js`.
 - Quill's GECToR proofreader is left out: its engine needs a newer processor. Printing makes a PDF.
 - The boot files are written once. Updates never touch the Mac's firmware.
-- The second menu entry, "simple picture", is for a dark screen.
+- The second menu entry, "simple picture", is for a dark screen; the third is the same for a PC, where it also asks for a finer picture.
+- On a PC: `nouveau`, the driver for NVIDIA, is left out at the start (`system/grub.cfg`; `apply.py` changes the menu of older sticks), because laptops with two graphics chips can stop at it. The other chip draws at the screen's full number of dots.
+- `shell/size.py` decides how large everything is drawn, for each screen by itself, and tells the page (zoom) and the other programs (`Xft.dpi`).
+- Sleep: `maya-lock.service` puts `gate.py --lock` in front before the computer goes to sleep, also when a lid is closed. Without it there is no sleep. The locked part stays open in memory meanwhile. Bluetooth is switched off first, for the keyboard's sake.
+- `system/firewall.nft` lets nothing in from outside. Nothing listens either.
 - `test/qmp.py` types by key position: on the French layout "piano" arrives as "piqno".
 
 ## Updates
 
 1. Raise the number in `VERSION`, write what is new in `WORDS` (a line each, shown beside the button), run `update.sh`.
+   It needs the private key for the seal: `MAYA_KEY=<file> ./update.sh …`. The key is never in this repository, which is public. Its other half is `shell/update.pub`. Maya OS from 1.4 on refuses updates without the seal and versions that are not newer, so a lost key means one update by hand.
 2. Put `update.json` and `maya-update-N.tar.gz` on the branch `maya-os-image`. The Update button finds them, checks the fingerprint and swaps `/usr/lib/maya` in one step. Home, password, voices and Ubuntu's packages are not touched.
 3. `maya-guard` runs before the password. A version whose page did not come up in two starts makes way for the one before.
 

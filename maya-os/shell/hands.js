@@ -1,6 +1,7 @@
 // What Maya can do on the computer from the chat. brain.js gets the tools from here (see patch.py), hands.py does what
 // the page can't. Rules that hold whatever the model says: deleting, replacing and switching off only offer a button;
-// so does any change to files, or an address, once she has read something from outside in the same answer.
+// so does any change to files, an address, a task, or the microphone, once she has read something from outside: in the same
+// answer, and in the next two in which she does something, because words from outside may have stayed in the conversation.
 (function () {
 'use strict';
 var waiting = {}, count = 0, P = OS.panes, el = P.el, button = P.button, $ = function (id) { return document.getElementById(id); };
@@ -12,10 +13,10 @@ function one(list, description) { return { type: 'STRING', enum: list, descripti
 function say(d) { return { type: 'STRING', description: d }; }
 var TOOLS = [
   tool('sound', 'Set the volume of the computer, or see it (without arguments).', { level: { type: 'INTEGER', description: '0 to 100.' }, change: { type: 'INTEGER', description: 'Louder or softer by this much, such as 15 or -15.' }, mute: B }),
-  tool('screen', 'Set the brightness of the screen, or see it (without arguments).', { level: { type: 'INTEGER', description: '15 to 100.' }, change: { type: 'INTEGER', description: 'Brighter or darker by this much.' }, way: one(['light', 'picture'], 'Only when the user says the screen did not get darker: picture darkens the image instead of the lamp.') }),
+  tool('screen', 'The brightness of the screen, and the size at which everything is drawn (text, buttons, pages). Without arguments: see both, and how many dots the screen has. When the user speaks of resolution, or finds things too small, too large, cramped or stretched, change the size; the number of dots is always the best the screen has and is not changed.', { size: { type: 'INTEGER', description: 'Percent, 60 to 300.' }, size_change: { type: 'INTEGER', description: 'Larger or smaller by this many percent, such as 25 or -25.' }, size_fitting: { type: 'BOOLEAN', description: 'Back to the size that fits this screen.' }, level: { type: 'INTEGER', description: '15 to 100.' }, change: { type: 'INTEGER', description: 'Brighter or darker by this much.' }, way: one(['light', 'picture'], 'Only when the user says the screen did not get darker: picture darkens the image instead of the lamp.') }),
   tool('wifi', 'See the Wi-Fi networks, or join one. Passwords are never asked in the chat: a field for it opens on the screen.', { do: one(['look', 'join']), name: S }, ['do']),
-  tool('bluetooth', 'See, connect or disconnect Bluetooth devices such as headphones, or switch Bluetooth off. Connecting switches it on. New devices must be in pairing mode.', { do: one(['look', 'connect', 'disconnect', 'off']), name: say('The device, as the user calls it.') }, ['do']),
-  tool('computer', 'See how busy the computer is, look for or install an update of Maya OS, switch off or start again.', { do: one(['how_busy', 'look_for_update', 'install_update', 'switch_off', 'start_again']) }, ['do']),
+  tool('bluetooth', 'See, connect, disconnect or forget Bluetooth devices such as headphones, or switch Bluetooth off. Connecting switches it on. New devices must be in pairing mode; paired ones are remembered and come back by themselves.', { do: one(['look', 'connect', 'disconnect', 'forget', 'off']), name: say('The device, as the user calls it.') }, ['do']),
+  tool('computer', 'See how busy the computer is, look for or install an update of Maya OS, sleep, switch off or start again. After sleep it asks for the start-up password.', { do: one(['how_busy', 'look_for_update', 'install_update', 'sleep', 'switch_off', 'start_again']) }, ['do']),
   tool('windows', 'Windows of the browser, Spotify and Pulse, and the panes beside Maya (Quill, Player, Radio, Documents...): list, bring to the front, close, or put aside while they go on.', { do: one(['list', 'show', 'close', 'put_aside', 'show_maya']), name: S }, ['do']),
   tool('music', 'The player for the user\u2019s own music and films, and pause, resume, next and previous for whatever is playing (radio, Spotify, the browser). It cannot choose songs in Spotify.', { do: one(['play', 'pause', 'resume', 'next', 'previous', 'full_screen', 'leave_full_screen', 'what_is_on']), what: say('For play: words from the name of the file, folder, album or film.') }, ['do']),
   tool('radio', 'Web radio: play a station by name (WBGO, WBGO TOO, NPR, France Culture, France Musique, RFI, BBC World Service and any other), stop, or find stations.', { do: one(['play', 'stop', 'find']), station: S }, ['do']),
@@ -47,6 +48,12 @@ function names(paths) { var n = paths.map(function (p) { return p.split('/').pop
 var PRESS = {
   files: function (a, done) { OS.hand('change', a, function (r) { again(); done(r ? r.words + (r.clash.length ? ' Left alone, because a file with that name is there: ' + r.clash.map(function (c) { return c.path; }).join(', ') + '.' : '') : 'That did not work.'); }); },
   off: function (a, done) { done(a.how === 'reboot' ? 'Starting again. See you in a minute.' : 'Good night.'); setTimeout(function () { OS.leave(a.how); }, 1500); },
+  forget: function (a, done) { OS.hand('btForget', { name: a.name }, done); },
+  sleep: function (a, done) { done('Sleeping. A key or the power button wakes me.'); setTimeout(function () { OS.leave('sleep'); }, 1500); },
+  join: function (a, done) { join(a.name, done); },
+  note: function (a, done) { Brain.command('removeNote', JSON.stringify({ text: a.text })); done('The note is out of the notebook.'); },
+  talk: function (a, done) { done(OS.talk.start()); },
+  task: function (a, done) { Brain.command('saveTask', JSON.stringify(a)); var bad = JSON.parse(Brain.state()).taskProblem; done(bad ? 'Not saved: ' + bad : 'Saved. It is on the list of tasks.'); },
   save: function (a, done) { quill(function (q) { q.save(a.path, true).then(done); }); },
   sticky: function (a, done) { done(OS.stickies.remove(a.text) ? 'The note is gone.' : 'That note was not there any more.'); }
 };
@@ -54,13 +61,19 @@ OS.press = function (a, done) { if (a.act && PRESS[a.act]) PRESS[a.act](a.with |
 function again() { if (P.shown() === 'docs') OS.refresh(); }
 
 // ---------------------------------------------------------------- each tool
+function join(name, done) { OS.hand('join', { name: name, word: '' }, function (bad) { OS.post('net'); done(bad == null ? '' : bad || 'Connected to ' + name + '.'); }); }
 function quill(done) {   // opens Quill beside her and waits until it can be used
   OS.openApp('quill'); var n = 0; (function look() { var q = OS.quillWindow(); if (q && q.quillReady && q.QuillOS) return done(q.QuillOS); if (++n > 300) return done(null); setTimeout(look, 100); })();
 }
 function inQuill(paths) { var q = OS.quillWindow(), p = q && q.QuillOS && q.QuillOS.path(); return p && paths.some(function (x) { x = x.replace(/^\/+|\/+$/g, ''); return p === x || p.indexOf(x + '/') === 0; }) ? p : ''; }
 var DO = {
   sound: function (a, x, done) { OS.hand('sound', pick(a, ['level', 'change', 'mute']), done); },
-  screen: function (a, x, done) { if (a.level == null && a.change == null && !a.way) return OS.hand('screenNow', {}, function (r) { done(r ? 'The screen is at ' + r.level + ' of 100.' : ''); }); OS.hand('screen', { level: a.level, by: a.change, way: a.way }, done); },
+  screen: function (a, x, done) {
+    if (a.size != null || a.size_change || a.size_fitting) return OS.hand('sizeNow', {}, function (s) {
+      if (!s) return done(''); var want = a.size_fitting ? null : a.size != null ? a.size : s.size + a.size_change;
+      OS.hand('size', { size: want }, function (n) { done(n ? 'Everything is drawn at ' + n.size + ' percent now' + (n.size === n.fitting ? ', the size that fits this screen' : '; ' + n.fitting + ' is what fits this screen by itself') + '. The browser and other windows follow when they are opened again.' : ''); });
+    });
+    if (a.level == null && a.change == null && !a.way) return OS.hand('screenNow', {}, function (r) { OS.hand('sizeNow', {}, function (s) { done((r ? 'The brightness is ' + r.level + ' of 100. ' : '') + (s ? 'The screen has ' + s.dots + ' dots, and everything is drawn at ' + s.size + ' percent.' : '')); }); }); OS.hand('screen', { level: a.level, by: a.change, way: a.way }, done); },
   wifi: function (a, x, done) {
     OS.hand('nets', {}, function (r) {
       if (!r) return done(''); if (!r.wifi) return done('This computer\u2019s Wi-Fi did not start. A network cable works without any setting.');
@@ -68,21 +81,24 @@ var DO = {
       var w = String(a.name || '').toLowerCase(), n = r.list.filter(function (n) { return n.name.toLowerCase() === w; })[0] || r.list.filter(function (n) { return w && n.name.toLowerCase().indexOf(w) >= 0; })[0];
       if (!n) return done('There is no network called \u201c' + a.name + '\u201d in reach.'); if (n.now) return done('Connected to ' + n.name + ' already.');
       if (n.locked && !n.known) { OS.wifi(n.name); return done('This one needs a password. A field for it is open at the top right; the user types it there, not in the chat.'); }
-      OS.hand('join', { name: n.name, word: '' }, function (bad) { OS.post('net'); done(bad == null ? '' : bad || 'Connected to ' + n.name + '.'); });
+      if (!n.known) return done('This network is open to everyone and new to this computer. ' + offer(x, 'Join \u201c' + n.name + '\u201d, which has no password', 'join', { name: n.name }));
+      join(n.name, done);
     });
   },
   bluetooth: function (a, x, done) {
     if (a.do === 'off') return OS.hand('btOff', { again: true }, done);
     if (a.do === 'disconnect') return OS.hand('btDisconnect', { name: a.name || '' }, done);
+    if (a.do === 'forget') return done(a.name ? offer(x, 'Forget \u201c' + a.name + '\u201d', 'forget', { name: a.name }) : 'Which device?');
     OS.bluetooth(function (bad) {
       if (bad) return done(bad); if (a.do === 'connect') return a.name ? OS.hand('btConnect', { name: a.name }, done) : done('Which device?');
-      OS.hand('btLook', {}, function (r) { done(!r ? '' : r.list.length ? 'Devices: ' + r.list.map(function (d) { return d.name + (d.connected ? ' (connected)' : d.paired ? ' (known)' : ' (new)') + (d.typing ? ' (keyboard or mouse, stays as it is)' : ''); }).join('; ') + '.' : 'Bluetooth is on, but no device was found. New ones must be in pairing mode.'); });
+      OS.hand('btLook', {}, function (r) { done(!r ? '' : r.list.length ? 'Devices: ' + r.list.map(function (d) { return d.name + (d.connected ? ' (connected)' : d.paired ? ' (known)' : ' (new)') + (d.typing ? ' (keyboard or mouse, stays as it is)' : ''); }).join('; ') + '.' : 'Bluetooth is on, but no device was found. New ones must be in pairing mode.' + (r.trouble ? ' ' + r.trouble : '')); });
     });
   },
   computer: function (a, x, done) {
     if (a.do === 'how_busy') return OS.hand('busy', {}, done);
     if (a.do === 'look_for_update') return OS.updating.look(function (n) { done(n.problem || (n.newer ? 'Version ' + n.version + ' is ready: ' + (n.words || []).join('; ') + '. The computer has ' + n.mine + '.' : 'Version ' + n.mine + ' is the newest.')); });
     if (a.do === 'install_update') return OS.updating.look(function (n) { if (n.problem) return done(n.problem); if (!n.newer) return done('Version ' + n.mine + ' is the newest; there is nothing to install.'); OS.openApp('update'); OS.updating.install(); done('Version ' + n.version + ' is being fetched. It takes a few minutes; then the pane at the right shows a button that opens the new version.'); });
+    if (a.do === 'sleep') { if (unsure(x)) return done(offer(x, 'Sleep now', 'sleep', {}, 'Not now')); setTimeout(function () { OS.leave('sleep'); }, 6000); return done('The computer goes to sleep in a few seconds. A key or the power button wakes it, and then it asks for the start-up password.'); }
     done(a.do === 'start_again' ? offer(x, 'Start again now', 'off', { how: 'reboot' }, 'Not now') : offer(x, 'Switch off now', 'off', { how: 'poweroff' }, 'Not now'));
   },
   windows: function (a, x, done) {
@@ -115,7 +131,7 @@ var DO = {
     if (/^(move|rename|put_in_bin)$/.test(a.do) && inQuill(paths)) return done('\u201c' + inQuill(paths) + '\u201d is open in Quill, so it stays where it is. Close that text there first (File, Close this text).');
     if (a.do === 'put_in_bin') return done(offer(x, 'Put ' + names(paths) + ' in the bin', 'files', q, 'Keep'));
     if (a.do === 'empty_bin') return done(offer(x, 'Empty the bin for good', 'files', q, 'Keep'));
-    if (x.outside && a.do !== 'new_folder') return done(offer(x, a.do === 'move' ? 'Move ' + names(paths) + ' to ' + a.to : a.do === 'rename' ? 'Rename ' + names(paths) + ' to ' + a.name : 'Put back ' + names(paths), 'files', q));
+    if (unsure(x) && a.do !== 'new_folder') return done(offer(x, a.do === 'move' ? 'Move ' + names(paths) + ' to ' + a.to : a.do === 'rename' ? 'Rename ' + names(paths) + ' to ' + a.name : 'Put back ' + names(paths), 'files', q));
     OS.hand('change', q, function (r) {
       if (!r) return done(''); again();
       var w = r.words; if (r.clash.length) w = (w === 'Nothing was changed.' ? '' : w + ' ') + 'A file with the same name is there already: ' + r.clash.map(function (c) { return c.over; }).join(', ') + '. ' + offer(x, 'Replace ' + names(r.clash.map(function (c) { return c.over; })), 'files', { do: a.do, paths: r.clash.map(function (c) { return c.path; }), to: q.to || '', name: q.name || '', replace: true }, 'Keep both as they are');
@@ -144,16 +160,26 @@ var DO = {
     s.change(hit[0], t); OS.openApp('notes'); done('The note is changed.');
   },
   chat_look: function (a, x, done) { done(OS.looks.use(a.look)); },
-  voice_chat: function (a, x, done) { done(a.do === 'end' ? OS.talk.stop() : OS.talk.start()); },
+  voice_chat: function (a, x, done) { done(a.do === 'end' ? OS.talk.stop() : unsure(x) ? offer(x, 'Talk with Maya (opens the microphone)', 'talk', {}) : OS.talk.start()); },
   calculate: function (a, x, done) { try { done(String(a.sum) + ' = ' + OS.sum(String(a.sum).replace(/sqrt/gi, '\u221a').replace(/\*\*/g, '^'))); } catch (e) { done(typeof e === 'string' && e ? e : 'That sum could not be read.'); } }
 };
 function pick(a, keys) { var o = {}; keys.forEach(function (k) { if (a[k] != null && a[k] !== '') o[k] = a[k]; }); return o; }
+function place(u) { var m = /^https?:\/\/(?:[^\/?#]*@)?(?:www\.)?([^\/?#]*)/i.exec(String(u)); return m ? m[1].slice(-40) : 'page'; }
 function tidy(n) { return String(n || '').replace(/[\/\\\0]+/g, ' ').replace(/^\.+/, '').trim().slice(0, 120); }
 // What the user types next is meant for her, not for the text that she has just opened or changed.
 function stay() { [0, 200].forEach(function (ms) { setTimeout(function () { if (!document.querySelector('.ask-card') && !document.querySelector('.pop')) $('say').focus(); }, ms); }); }
+var wary = 0;   // for how many more answers words from outside may still be at work
+function unsure(x) { return !!(x.outside || x.before); }
+var OUTSIDE = { search_web: 1, read_draft: 1, read_file: 1, sticky_notes: 1, radio: 'find', music: 'what_is_on', windows: 'list', wifi: 'look', bluetooth: 'look' };   // names of stations, pages and devices are written by strangers too
 OS.use = function (name, a, extra, done) {   // false when it is not one of these
-  if (/^(search_web|read_draft)$/.test(name)) extra.outside = true;
-  if (name === 'open_browser' && a.url && extra.outside) { extra.actions.push({ label: 'Open ' + String(a.url).replace(/^https?:\/\/(www\.)?/, '').slice(0, 40), name: 'open', args: { url: a.url } }); done('The user now sees a button that opens it.'); return true; }
+  if (!extra.seen) { extra.seen = true; if (wary) { wary--; extra.before = true; } }
+  var o = OUTSIDE.hasOwnProperty(name) && OUTSIDE[name]; if (o === 1 || o && o === a.do) { extra.outside = true; if (o === 1) wary = 2; }
+  if (name === 'search_web' && extra.papers) a.question = String(a.question || '').slice(0, 300);   // no way out for a whole document
+  if (/^(read_file|read_draft|sticky_notes)$/.test(name)) extra.papers = true;
+  if (name === 'offer_page' && extra.outside && a.url) a.label = String(a.label || 'Open page').slice(0, 24) + ' (' + place(a.url) + ')';
+  if (name === 'save_task' && extra.outside) { done(offer(extra, (a.id ? 'Change the task' : 'New task') + ' \u201c' + String(a.title || '').slice(0, 40) + '\u201d', 'task', a)); return true; }
+  if (name === 'remember' && extra.outside && a.note) { offer(extra, 'In her notebook: \u201c' + String(a.note).slice(0, 44) + '\u201d. Remove', 'note', { text: String(a.note) }, 'Keep it'); return false; }
+  if (name === 'open_browser' && a.url && unsure(extra)) { extra.actions.push({ label: 'Open ' + place(a.url), name: 'open', args: { url: a.url } }); done('The user now sees a button that opens it.'); return true; }
   if (name === 'open_app' && a.app === 'spotify') OS.talk.music(true, 'spotify');
   if (!DO.hasOwnProperty(name)) return false;
   if (name === 'radio' && a.do !== 'find' || name === 'music' && a.do !== 'what_is_on') OS.talk.music(!/^(stop|pause)$/.test(a.do), name);

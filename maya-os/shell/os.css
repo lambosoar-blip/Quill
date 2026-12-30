@@ -8,6 +8,7 @@ body{font-family:'Noto Sans',sans-serif}
 #clock{padding:0 10px;color:#e8eceb;font-variant-numeric:tabular-nums}
 .pop{position:fixed;top:62px;right:18px;z-index:21;width:330px;max-height:calc(100% - 90px);overflow-y:auto;background:#1b2427;border:1px solid #33454b;border-radius:14px;padding:16px 18px;box-shadow:0 14px 40px rgba(0,0,0,.45)}
 .pop h3{margin:0 0 10px}.pop h3:not(:first-child){margin-top:20px}.pop .button{margin:4px 6px 4px 0}
+.bt-row{display:flex;align-items:center;gap:6px}.bt-row .net{min-width:0}.bt-row .button{flex:none}
 .net{display:flex;width:100%;justify-content:space-between;border:0;background:none;text-align:left;padding:8px 10px;border-radius:8px;cursor:pointer;outline:none}.net:hover,.net:focus-visible{background:#26343a}.net span:last-child{color:#8d9a9d;font-size:12px}
 .pop input[type=range]{width:100%}
 #hello{flex:none;padding:24px 30px 0}#hello>div{max-width:680px;margin:0 auto}#hello h1{margin:0}#hello p{color:#9fabad;margin:2px 0 0}
@@ -57,3 +58,6 @@ input[type=range]{-webkit-appearance:none;height:4px;border-radius:2px;backgroun
 .stage.full{position:fixed!important;inset:0;z-index:40;max-height:none!important;align-items:center}.stage.full video{width:100%;height:100%}body.cinema #corner{display:none}
 .finder{flex:none;padding:12px 20px 2px}.finder .field{width:100%}.with-x{display:flex;align-items:center}.with-x .file{flex:1;min-width:0}.shelf .tiny{margin:12px 10px 0}.pad-x{padding:0 10px}#shelf .tiny{margin:4px 10px 10px}.transport .small:empty{display:none}
 .ask-card{position:fixed;z-index:50;top:50%;left:50%;transform:translate(-50%,-50%);width:400px;background:#1b2427;border:1px solid #46686a;border-radius:16px;padding:24px 26px;box-shadow:0 0 0 100vmax rgba(8,11,12,.6),0 14px 40px rgba(0,0,0,.5)}.ask-card h3{margin:0 0 10px}.ask-card p{margin:0 0 18px}.ask-card.number p{font-size:34px;letter-spacing:.15em;margin:6px 0 18px}.ask-card.number .button{margin-right:8px}
+/* 1.4: small screens, and the size of everything */
+.sizes{display:flex;align-items:center;gap:10px}.sizes .button{margin:0;min-width:42px}.sizes span{min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
+@media(max-width:1250px){#hello{padding-top:62px}}

@@ -3,13 +3,18 @@
 # Out come update.json and maya-update-N.tar.gz for the button in Maya OS, and for sticks that don't have the button yet
 # maya-update-N.cpio, start.cfg, BOOTX64.EFI and maya-update.sh, which a Mac uses. All but the last go on the branch maya-os-image.
 set -euo pipefail
-SRC=$(cd "$(dirname "$0")" && pwd); W=$1; O=$2; V=$(cat "$SRC/VERSION"); mkdir "$O"
+SRC=$(cd "$(dirname "$0")" && pwd); W=$1; O=$2; V=$(cat "$SRC/VERSION"); : "${MAYA_KEY:?the private key for the seal, see README}"; mkdir "$O"
 "$SRC/payload.sh" "$W"
 tar -C "$W" --sort=name --owner=0 --group=0 --mtime='2026-01-01' -c payload | gzip -9n > "$O/maya-update-$V.tar.gz"
 python3 - "$O" "$V" "$SRC" <<'P'
-import hashlib, json, pathlib, stat, sys
+import base64, hashlib, json, os, pathlib, stat, sys
 o, v, src = pathlib.Path(sys.argv[1]), sys.argv[2], pathlib.Path(sys.argv[3]); t = o / f'maya-update-{v}.tar.gz'; d = t.read_bytes()
-(o / 'update.json').write_text(json.dumps({'version': v, 'words': (src / 'WORDS').read_text().strip().split('\n'), 'file': t.name, 'size': len(d), 'sha256': hashlib.sha256(d).hexdigest()}, indent=1) + '\n')
+sys.dont_write_bytecode = True; sys.path.insert(0, str(src / 'shell')); import updates
+from cryptography.hazmat.primitives.serialization import load_pem_private_key
+u = {'version': v, 'words': (src / 'WORDS').read_text().strip().split('\n'), 'file': t.name, 'size': len(d), 'sha256': hashlib.sha256(d).hexdigest()}
+u['seal'] = base64.b64encode(load_pem_private_key(pathlib.Path(os.environ['MAYA_KEY']).read_bytes(), None).sign(updates.sealed(u))).decode()
+assert updates.genuine(u), 'the key does not fit shell/update.pub'
+(o / 'update.json').write_text(json.dumps(u, indent=1) + '\n')
 # an extra start-up archive (cpio, "newc"): files in it are added to the normal one, or take the place of those with the same name
 out, n = bytearray(), 1
 def add(name, data=b'', mode=stat.S_IFREG | 0o755):

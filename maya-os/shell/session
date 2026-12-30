@@ -9,6 +9,7 @@ xsetroot -solid '#14191b' -cursor_name left_ptr
 xset s off -dpms
 /usr/bin/python3 -c 'import sys; sys.path.insert(0, "/usr/lib/maya"); import keyboards; keyboards.use(keyboards.now(), False)'
 /usr/bin/python3 -c 'import sys; sys.path.insert(0, "/usr/lib/maya"); import screen; screen.again()'
+/usr/bin/python3 -c 'import sys; sys.path.insert(0, "/usr/lib/maya"); import size; size.others()'
 dunst &
 # The sound system learns about Bluetooth headphones when it starts after their part has arrived
 [ -e /usr/libexec/bluetooth/bluetoothd ] && [ ! -e "$HOME/.cache/maya-bluetooth" ] && { mkdir -p "$HOME/.cache"; touch "$HOME/.cache/maya-bluetooth"; systemctl --user restart wireplumber.service & }

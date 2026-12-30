@@ -1,0 +1,15 @@
+# Maya OS offers nothing to other computers, so nobody from outside gets in; answers to what was asked do.
+table inet maya
+delete table inet maya
+table inet maya {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iif lo accept
+    ct state established,related accept
+    ct state invalid drop
+    meta l4proto { icmp, ipv6-icmp } accept
+    udp dport 68 udp sport 67 accept
+    ip6 saddr fe80::/10 udp dport 546 accept
+  }
+  chain forward { type filter hook forward priority filter; policy drop; }
+}

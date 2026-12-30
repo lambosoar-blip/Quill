@@ -10,3 +10,6 @@ libpoppler134
 libnss3
 libnspr4
 libusb-1.0-0
+nftables
+libnftables1
+libnftnl11

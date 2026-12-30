@@ -1,0 +1,14 @@
+[Unit]
+Description=Maya OS: the password after sleep
+ConditionPathExists=/dev/mapper/maya-home
+Requisite=maya-x.service
+After=maya-x.service
+[Service]
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=20
+Environment=DISPLAY=:0 HOME=/root NO_AT_BRIDGE=1 XDG_RUNTIME_DIR=/run/maya-lock
+RuntimeDirectory=maya-lock
+ExecStart=/usr/lib/maya/gate.py --lock
+Restart=on-failure
+RestartSec=0

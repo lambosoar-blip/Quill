@@ -18,7 +18,7 @@ base() {
   mkdir -p $R/etc/apt/keyrings; cp $SRC/system/mozilla.asc $R/etc/apt/keyrings/
   echo 'deb [signed-by=/etc/apt/keyrings/mozilla.asc] https://packages.mozilla.org/apt mozilla main' > $R/etc/apt/sources.list.d/mozilla.list
   printf 'Package: firefox*\nPin: origin packages.mozilla.org\nPin-Priority: 1000\n' > $R/etc/apt/preferences.d/mozilla
-  into $R; in_root $R "apt-get update -qq; apt-get install -y -q $(tr '\n' ' ' < $SRC/system/packages)"; outof $R
+  into $R; in_root $R "apt-get update -qq; apt-get dist-upgrade -y -q; apt-get install -y -q $(tr '\n' ' ' < $SRC/system/packages)"; outof $R
 }
 wifi() { # built aside, so that no compiler ends up on the stick
   mkdir -p up work mrg; mount -t overlay overlay -o lowerdir=$R,upperdir=up,workdir=work mrg; into mrg
