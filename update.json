@@ -1,14 +1,13 @@
 {
- "version": "1.4",
+ "version": "1.4.1",
  "words": [
-  "On a PC: starts without the NVIDIA driver, so that the picture has the full sharpness of the screen. Start the computer again after this update",
-  "Everything is drawn at a size that fits the screen. Ask Maya for larger or smaller, or use the button for sound and screen",
-  "Sleep, beside Switch off, or ask Maya. It asks for your password on waking",
-  "Safer: only genuine updates go in, your Gemini key is closed to Maya, and hidden orders in documents and web pages need your button",
-  "Safer: closed to other computers on the Wi-Fi, stronger new passwords, and Ubuntu's security fixes arrive soon after the start"
+  "Bluetooth finds headphones and speakers again. Devices appear in the list while Maya is still looking",
+  "Paired devices are remembered and come back by themselves when Bluetooth is on. Forget them with a button, or ask Maya",
+  "On a PC, Bluetooth starts as you left it. On the iMac it still starts switched off, for your keyboard's sake",
+  "More laptop Bluetooth chips work. Start the computer again after this update"
  ],
- "file": "maya-update-1.4.tar.gz",
- "size": 9163871,
- "sha256": "ff15296780ea33d1a1ff35ca046a216ce19de1d2ef71bbea579ab1cb7a71aeca",
- "seal": "BYitJNkrBolAw/AVWOu3AYTJnThsrte4SEkHEFh7rQMC/hf8LAQDIB13f1y3HjQhnsGzJLP2P6YAq2gOHYaMAg=="
+ "file": "maya-update-1.4.1.tar.gz",
+ "size": 10663051,
+ "sha256": "84c73e8fd3525435090b80901de8388d1ba894faf72e1b778554d80a7485dede",
+ "seal": "ryC0jCntBvWV+lcOChKLKWi1TNWs/luTla8paWGL+8qemHPOhHlQcf8mca3K/+lkSZ1EK/f+tN6s7axPqvxwDg=="
 }
