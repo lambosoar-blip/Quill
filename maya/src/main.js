@@ -1,105 +1,27 @@
-// Maya is an adaptation of Elena with her own character and picture. Her Gemini and the model library are Elena's files, in ../../elena/.
-import { CreateMLCEngine, hasModelInCache, prebuiltAppConfig } from '../../elena/vendor/web-llm.js';
+// Maya is an adaptation of Elena with her own character and picture. Her Gemini is Elena's file, in ../../elena/.
 import { openDB } from './storage.js';
 import { showPortrait } from './portrait.js';
-import { clearPieces, fetchInPieces, stayAwake } from './download.js';
 import { createTogether, noteKey } from './together.js';
 import { given, givenId, putTask, reminds, taskTools, taskWords } from './tasks.js';
 import { createReminders } from './reminders.js';
 import { createGemini } from '../../elena/src/gemini.js';
+import { createHaiku } from './haiku.js';
+import { tidy } from './tidy.js';
 
-// The library is the copy Hush uses, plus one change (see Elena's README). Read long prompts in small
-// bites with a rest after each, so the iPhone's graphics chip never works for too long at a stretch.
-globalThis.__hushPrefillChunk = 128;
-globalThis.__elenaRestBetweenChunks = true;
-
+// Who can answer. Both are online, with the user's own key, and neither ever steps in for the other.
+const SENDS = 'Your messages, the recent conversation, your saved notes, her personality and her days go to';
 const MODELS = {
-  willow: {
-    name: 'Willow',
-    f16: 'Llama-3.2-1B-Instruct-q4f16_1-MLC',
-    f32: 'Llama-3.2-1B-Instruct-q4f32_1-MLC',
-    context: 3072
-  },
-  juniper: {
-    name: 'Juniper',
-    f16: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC',
-    f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC',
-    context: 3072
-  },
-  // These three come in one build only, which needs a graphics chip with shader-f16 (iPhone 14 Pro Max has it).
-  llama_abliterated: {
-    name: 'Llama Abliterated',
-    f16: 'Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC',
-    f32: null,
-    context: 3072
-  },
-  juniper_abliterated: {
-    name: 'Juniper Abliterated',
-    f16: 'Qwen2.5-1.5B-abliterated-q4f16_1-MLC',
-    f32: null,
-    context: 3072
-  },
-  // The largest. A smaller reading space keeps it within Safari's memory, and it is asked not to think out loud first.
-  cedar_abliterated: {
-    name: 'Cedar Abliterated',
-    f16: 'Huihui-Qwen3.5-2B-abliterated-q4f16_1-MLC',
-    f32: null,
-    context: 2048,
-    thinks: true
-  },
-  // This one answers online, with the user's own key. Everything else runs on the phone.
-  gemini: { name: 'Gemini', online: true }
-};
-
-// What the online service needs, and what she says about it.
-const FREE_USE = 'Your messages, the recent conversation, your saved notes, her personality and her days go to';
-const SERVICES = {
   gemini: {
-    create: createGemini, setting: 'geminiKey', company: 'Google', link: 'https://aistudio.google.com/apikey',
+    name: 'Gemini', create: createGemini, setting: 'geminiKey', company: 'Google', link: 'https://aistudio.google.com/apikey', get: 'Get a free key from Google',
     print: 'Gemini has a daily limit on the free plan.',
-    privacy: `${FREE_USE} Google with every reply. On the free plan Google may use them, and its reviewers may read them.`,
-    blocked: 'Google would not let me answer that.'
+    privacy: `${SENDS} Google with every reply. On the free plan Google may use them, and its reviewers may read them.`
+  },
+  haiku: {
+    name: 'Claude Haiku', create: key => createHaiku(key, countCost), setting: 'claudeKey', company: 'Anthropic', link: 'https://platform.claude.com/settings/keys', get: 'Get a key from Anthropic',
+    print: 'Haiku is paid from your credit at Anthropic, well under a cent for each reply. Settings shows what it has cost this month.',
+    privacy: `${SENDS} Anthropic with every reply, and nothing goes to Google. Anthropic normally deletes them within 30 days, but may keep them longer if they seem to break its rules.`
   }
 };
-
-const CAN_OPFS = !!(navigator.storage && navigator.storage.getDirectory && window.FileSystemFileHandle && 'createWritable' in FileSystemFileHandle.prototype);
-// Models that are not in the library's own list. Each has the same shape as one that is, so it runs on that one's engine file.
-const ABLITERATED = 'https://huggingface.co/Sandoche/Llama-3.2-1B-Instruct-abliterated-q4f16_1-MLC';
-const JUNIPER_ABLITERATED = 'https://huggingface.co/Akatukisatuki/Qwen2.5-1.5B-abliterated-q4f16_1-MLC';
-const CEDAR_ABLITERATED = 'https://huggingface.co/RaiseRuntimeError/Huihui-Qwen3.5-2B-abliterated-q4f16_1-MLC';
-const like = (known, model, model_id) => ({ ...prebuiltAppConfig.model_list.find(record => record.model_id === known), model, model_id });
-const MODEL_STORE = {
-  ...prebuiltAppConfig,
-  ...(CAN_OPFS ? { cacheBackend: 'opfs', opfsAccessMode: 'async' } : {}),
-  model_list: [...prebuiltAppConfig.model_list,
-    like(MODELS.willow.f16, ABLITERATED, MODELS.llama_abliterated.f16),
-    like(MODELS.juniper.f16, JUNIPER_ABLITERATED, MODELS.juniper_abliterated.f16),
-    like('Qwen3.5-2B-q4f16_1-MLC', CEDAR_ABLITERATED, MODELS.cedar_abliterated.f16)]
-};
-// What a download has to say while it runs; loadModel shows it.
-const download = { arrived() {}, quiet() {} };
-// The Llama one's list of files still has the name from before the library renamed it; the contents are the same.
-const plainFetch = globalThis.fetch.bind(globalThis);
-globalThis.fetch = (input, options) => {
-  const url = typeof input === 'string' ? input : input?.url || String(input);
-  if (CAN_OPFS && /^https:\/\/huggingface\.co\/.+\/params_shard_\d+\.bin$/.test(url)) {
-    return fetchInPieces(plainFetch, url, { arrived: count => download.arrived(count), quiet: () => download.quiet() });
-  }
-  return url.startsWith(ABLITERATED) && url.endsWith('/tensor-cache.json')
-    ? plainFetch(url.replace(/tensor-cache\.json$/, 'ndarray-cache.json'), options)
-    : plainFetch(input, options);
-};
-// Without file storage (older iOS) the library lets the browser's cache do the fetching, past the change above,
-// so the list is put there first.
-async function placeFileList(modelId) {
-  if (CAN_OPFS || modelId !== MODELS.llama_abliterated.f16) return;
-  const cache = await caches.open('webllm/model');
-  const url = `${ABLITERATED}/resolve/main/tensor-cache.json`;
-  if (await cache.match(url)) return;
-  const response = await fetch(url);
-  if (!response.ok) throw new Error('The list of model files could not be downloaded. Try again later.');
-  await cache.put(url, new Response(await response.text(), { headers: { 'Content-Type': 'application/json' } }));
-}
 
 // Who she is comes from the user alone (Settings > Her personality). These rules hold whatever it says.
 const RULES = `ALWAYS TRUE, WHATEVER THE DESCRIPTION SAYS
@@ -117,7 +39,7 @@ function character() {
   return `You are Maya, an AI companion talking with the user.
 
 YOUR PERSONALITY, AS THE USER DESCRIBED IT
-${(MODELS[currentModel].online ? traits : traits?.slice(0, 1200)) || NO_TRAITS}
+${traits || NO_TRAITS}
 
 Let the description shape how you speak, what you notice and how you treat the user, in every reply. If earlier replies in this conversation sound different, follow the description, not them. Do not recite it.
 
@@ -127,26 +49,17 @@ ${RULES}`;
 const $ = id => document.getElementById(id);
 let db;
 let engine = null;
-let currentModel = 'willow';
-let adapterF16 = false;
+let currentModel = 'gemini';
 let messages = [];
 let memories = [];
 let traits = null; // null: never asked; '': the user chose to leave it open
 let busy = false;
 let activeAssistantNode = null;
 let face = null;
-let localReady = false;
-const keys = { gemini: '' };
-const LOCAL_PRINT = $('setup-print').textContent;
-const LOCAL_FOOTNOTE = $('footnote').textContent;
+const keys = { gemini: '', haiku: '' };
+let costs = {}; // what Haiku cost, by month
 
 function uuid() { return crypto.randomUUID(); }
-// Small notes that survive a reload. Names start with "maya." because Elena, Elena GF, Quill, Hush and Lab share this site.
-const flags = {
-  get(store, name) { try { return store.getItem(name); } catch { return null; } },
-  set(store, name, value = '1') { try { store.setItem(name, value); return true; } catch { return false; } },
-  remove(store, name) { try { store.removeItem(name); } catch {} }
-};
 function setStatus(text, kind = 'ready') {
   $('runtime-status').textContent = text;
   $('status-dot').className = kind;
@@ -157,12 +70,6 @@ function toast(message) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => $('toast').classList.remove('show'), 2500);
 }
-function selectedModelId(key = currentModel) {
-  const model = MODELS[key];
-  return adapterF16 ? model.f16 : model.f32;
-}
-function canRun(key) { return !!MODELS[key].online || (localReady && !!selectedModelId(key)); }
-
 async function init() {
   try {
     db = await openDB();
@@ -179,81 +86,26 @@ async function init() {
     await startTogether();
     faceWanted = (await db.get('settings', 'face'))?.value !== false;
     labelFace();
-    showTrouble();
-
-    for (const name in SERVICES) keys[name] = (await db.get('settings', SERVICES[name].setting))?.value || '';
+    for (const name in MODELS) keys[name] = (await db.get('settings', MODELS[name].setting))?.value || '';
+    costs = (await db.get('settings', 'costs'))?.value || {};
     labelKeys();
     if (traits === null) await askTraits();
-    const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null);
-    localReady = !!adapter;
-    adapterF16 = !!adapter?.features?.has('shader-f16');
-    // Without the graphics chip only the online models can answer.
-    if (!canRun(currentModel)) currentModel = localReady ? 'willow' : 'gemini';
-    for (const option of $('model-select').options) option.disabled = !canRun(option.value);
-    $('model-select').value = currentModel;
+    // Someone who used a model on the phone chooses anew: her words must not start to go online by themselves.
+    $('setup-notice').classList.toggle('hidden', !saved?.value || !!MODELS[saved.value]);
     $('setup').classList.remove('hidden');
     $('load-model').disabled = false;
     document.querySelectorAll('input[name="setup-model"]').forEach(radio => {
-      radio.disabled = !canRun(radio.value);
-      radio.closest('.model-option').classList.toggle('off', radio.disabled);
       radio.addEventListener('change', () => { if (busy) return; currentModel = radio.value; describeSetup(); });
     });
     pickSetup(currentModel);
     $('load-model').addEventListener('click', () => loadModel(currentModel));
-    await wakeSavedModel(saved?.value);
+    tidy();
+    // Safari reloads pages often, so go on without asking again.
+    if (keys[saved?.value]) await loadModel(saved.value, true);
   } catch (error) {
     console.error(error);
     $('unsupported').classList.remove('hidden');
   }
-}
-
-// Safari reloads pages often. If her model is already on this iPhone, start it without asking again,
-// unless the last start never finished (it may have been too big, and would only fail again).
-async function wakeSavedModel(key) {
-  const unfinished = flags.get(localStorage, 'maya.starting');
-  flags.remove(localStorage, 'maya.starting');
-  const retry = flags.get(sessionStorage, 'maya.retry');
-  flags.remove(sessionStorage, 'maya.retry');
-  const chosen = flags.get(sessionStorage, 'maya.open');
-  flags.remove(sessionStorage, 'maya.open');
-  if (unfinished) { explainCrash(unfinished); return; }
-  if (MODELS[chosen] && !MODELS[chosen].online && canRun(chosen)) { await loadModel(chosen); return; }
-  if (!MODELS[key]) return;
-  if (MODELS[key].online) { if (keys[key]) await loadModel(key, true); return; }
-  if (!canRun(key)) return;
-  if (!(await hasModelInCache(selectedModelId(key), MODEL_STORE).catch(() => false))) return;
-  await loadModel(key);
-  if (engine && retry && messages.at(-1)?.role === 'user') await answer();
-}
-
-// Safari closes a page that asks too much of the phone, without a word. The note left behind says who was running.
-let running = '';
-function watch(key, step = 'getting ready') {
-  running = key && `${key}|${step}`;
-  if (key) flags.set(localStorage, 'maya.starting', running); else flags.remove(localStorage, 'maya.starting');
-}
-// Kept for Settings, so that a problem can be described exactly. It holds no part of the conversation.
-function noteTrouble(text) { flags.set(localStorage, 'maya.trouble', `${new Date().toLocaleString()}: ${text}`.slice(0, 400)); showTrouble(); }
-function showTrouble() {
-  const text = flags.get(localStorage, 'maya.trouble');
-  $('trouble').textContent = text ? `Last problem, ${text}` : '';
-  $('trouble').classList.toggle('hidden', !text);
-}
-// Leaving the app is not a crash: iOS may close it in the background at any time.
-document.addEventListener('visibilitychange', () => {
-  if (!running) return;
-  if (document.hidden) flags.remove(localStorage, 'maya.starting'); else flags.set(localStorage, 'maya.starting', running);
-});
-function explainCrash(note) {
-  const [key, step = 'running'] = note.split('|');
-  const model = MODELS[key];
-  if (!model || model.online) return;
-  noteTrouble(`Safari closed the page while ${model.name} was ${step}`);
-  if (step !== 'getting ready') flags.set(localStorage, 'maya.light');
-  const online = Object.keys(SERVICES).find(name => keys[name]);
-  if (online) currentModel = online;
-  pickSetup(currentModel);
-  $('model-status').textContent = `Safari closed Maya while ${model.name} was ${step}. This iPhone was probably short of memory. Close Elena, Hush and other apps and try again${online ? `, or go on with ${MODELS[online].name}` : ', or choose Gemini'}.`;
 }
 
 // Her personality. Asked for once, before anything else, and open to change at any time in Settings.
@@ -302,36 +154,41 @@ function pickSetup(key) {
 }
 // The setup screen says plainly where her words will go.
 function describeSetup(key = currentModel) {
-  const service = SERVICES[key], { name } = MODELS[key];
-  $('key-box').classList.toggle('hidden', !service);
+  const { name, company, print, link, get, privacy } = MODELS[key];
   // A key typed for one company must never be sent to the other.
   if ($('key-input').dataset.service !== key) { $('key-input').value = ''; $('key-input').dataset.service = key; }
-  $('setup-eyebrow').textContent = service ? `A CONVERSATION THROUGH ${service.company.toUpperCase()}` : 'A PRIVATE CONVERSATION';
-  $('setup-print').textContent = service ? `${service.print} You can change to a model on this iPhone at any time in Settings.` : LOCAL_PRINT;
-  $('progress-bar').style.width = '0%';
-  if (service) {
-    $('key-label').textContent = `Your ${service.company === 'Google' ? 'Gemini' : service.company} key`;
-    $('key-input').placeholder = keys[key] ? 'Your saved key will be used' : 'Paste your key';
-    $('key-link').href = service.link;
-    $('key-link').textContent = `Get a free key from ${service.company}`;
-    $('key-privacy').textContent = `${service.privacy} Leave out anything personal.`;
-  }
-  $('model-status').textContent = service
-    ? (localReady ? 'Nothing to download.' : `This browser can’t run a model on the phone, but ${name} works here.`)
-    : `WebGPU detected. ${adapterF16 ? 'Using the f16 model build.' : 'Using the f32 model build.'} Choose a model and prepare her.`;
+  $('setup-eyebrow').textContent = `A CONVERSATION THROUGH ${company.toUpperCase()}`;
+  $('setup-print').textContent = `${print} You can change who answers at any time in Settings.`;
+  $('key-label').textContent = `Your ${name} key`;
+  $('key-input').placeholder = keys[key] ? 'Your saved key will be used' : 'Paste your key';
+  $('key-link').href = link;
+  $('key-link').textContent = get;
+  $('key-privacy').textContent = `${privacy} Leave out anything personal.`;
+  $('model-status').textContent = '';
 }
-function where(key = currentModel) { return SERVICES[key] ? `online, through ${SERVICES[key].company}` : 'on this iPhone'; }
+function where(key = currentModel) { return `online, through ${MODELS[key].company}`; }
 function labelPlace() {
-  const service = SERVICES[currentModel], { name } = MODELS[currentModel];
-  $('footnote').textContent = service ? `${name} · SENT TO ${service.company}`.toUpperCase() : LOCAL_FOOTNOTE;
-  if (service) $('privacy-text').textContent = `${name} is answering. ${service.privacy} Switch to a model on this iPhone for private talk.`;
-  $('privacy-online').classList.toggle('hidden', !service);
-  $('privacy-local').classList.toggle('hidden', !!service);
+  const { name, company, privacy } = MODELS[currentModel];
+  $('footnote').textContent = `${name} · SENT TO ${company}`.toUpperCase();
+  $('privacy-text').textContent = `${name} is answering. ${privacy}`;
 }
-function labelKeys() { for (const name in SERVICES) $(`${name}-key-state`).textContent = keys[name] ? 'Saved' : 'None'; }
+// Haiku's price, counted here from what Anthropic reports with each answer.
+const month = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+function countCost(dollars) {
+  const now = costs[month()] || { dollars: 0, answers: 0 };
+  costs = Object.fromEntries(Object.entries({ ...costs, [month()]: { dollars: now.dollars + dollars, answers: now.answers + 1 } }).sort().slice(-12));
+  const value = costs; write(() => db.put('settings', { key: 'costs', value }));
+  labelCost();
+}
+function labelCost() {
+  const spent = costs[month()]?.dollars || 0;
+  $('haiku-cost').classList.toggle('hidden', !keys.haiku && !spent);
+  $('haiku-cost').textContent = !spent ? 'Haiku has cost nothing this month.' : `Haiku has cost ${spent < 0.01 ? 'less than a cent' : `$${spent.toFixed(2)}`} this month, by Maya’s own count. Anthropic’s page has the exact bill.`;
+}
+function labelKeys() { for (const name in MODELS) $(`${name}-key-state`).textContent = keys[name] ? 'Saved' : 'None'; labelCost(); }
 
 async function startOnline(name, alreadyTrusted) {
-  const service = SERVICES[name];
+  const service = MODELS[name];
   const typed = $('key-input').dataset.service === name ? $('key-input').value.trim() : '';
   const key = typed || keys[name];
   if (!key) throw new Error('Paste your key first.');
@@ -343,18 +200,26 @@ async function startOnline(name, alreadyTrusted) {
   return online;
 }
 function startTrouble(error, { company }) {
-  return { key: `${company} did not accept that key. Check that you copied all of it.`, limit: 'The free limit is used up for now. Try again later.',
-    offline: `${company} can’t be reached. Check the internet and try again.` }[error?.kind] || error?.message || 'Something went wrong.';
-}
-// What she says when an online reply fails.
-function onlineTrouble(error) {
-  const { company, blocked } = SERVICES[currentModel], { name } = MODELS[currentModel];
-  const elsewhere = 'or switch me to this iPhone in Settings.';
   return {
-    limit: `${company}’s free allowance is spent for the moment. Try again later, ${elsewhere}`,
+    key: `${company} did not accept that key. Check that you copied all of it.`,
+    limit: company === 'Google' ? 'The free limit is used up for now. Try again later.' : 'The spending limit at Anthropic is reached. You can change it on Anthropic’s page.',
+    credit: 'The key is right, but there is no credit at Anthropic. Add some on Anthropic’s page, then try again.',
+    place: 'Anthropic does not allow this key to use Haiku.', busy: `${company} is very busy just now. Try again in a minute.`,
+    slow: `${company} took too long to answer. Try again.`, offline: `${company} can’t be reached. Check the internet and try again.`
+  }[error?.kind] || (error?.kind ? `${company} did not answer as expected. Try again.` : error?.message) || 'Something went wrong.';
+}
+// What she says when a reply fails.
+function onlineTrouble(error) {
+  const { name, company } = MODELS[currentModel];
+  const elsewhere = `or let ${currentModel === 'gemini' ? 'Haiku' : 'Gemini'} answer, in Settings.`;
+  return {
+    limit: company === 'Google' ? `Google’s free allowance is spent for the moment. Try again later, ${elsewhere}` : `The spending limit at Anthropic is reached. Change it on Anthropic’s page, ${elsewhere}`,
+    credit: `The credit at Anthropic is used up. Add some on Anthropic’s page, ${elsewhere}`,
     key: `${company} no longer accepts the key you gave me. Remove it in Settings and paste a fresh one.`,
-    offline: `I need the internet for this, and I can’t reach it. Try again, ${elsewhere}`,
-    blocked: `${blocked} Put it another way, ${elsewhere}`
+    place: `Anthropic does not allow this key to use Haiku. Paste another one, ${elsewhere}`,
+    busy: `${company} is very busy just now. Try again in a minute, ${elsewhere}`,
+    offline: 'I need the internet for this, and I can’t reach it. Try again in a moment.',
+    blocked: `${company} would not let me answer that. Put it another way, ${elsewhere}`
   }[error?.kind] || `${name} did not answer. Try once more, ${elsewhere}`;
 }
 
@@ -365,41 +230,14 @@ async function loadModel(key, alreadyTrusted = false) {
   $('load-model').disabled = true;
   $('model-select').value = key;
   const model = MODELS[key];
-  const modelId = model.online ? '' : selectedModelId(key);
   pickSetup(key);
-  $('model-status').textContent = `Preparing ${model.name}…`;
-  $('progress-bar').style.width = '0%';
+  $('model-status').textContent = `Asking ${model.company}…`;
   setStatus(`Preparing ${model.name}`, 'busy');
-  if (!model.online) watch(key);
-  // A model on the phone needs the graphics chip while it starts, so her picture comes afterwards.
-  stopFace();
-  const sleepAgain = model.online ? () => {} : stayAwake();
-  let saved = 0, received = 0, shownAt = 0;
-  const showDownload = note => {
-    $('model-status').textContent = `Downloading ${model.name} · ${saved}% saved · ${Math.round(received / 1e6)} MB received this time. ${note}`;
-  };
-  download.arrived = count => {
-    received += count;
-    if (count > 0 && Date.now() - shownAt > 500) { shownAt = Date.now(); showDownload('Keep Maya open.'); }
-  };
-  download.quiet = () => showDownload('The connection went quiet. Trying again…');
   try {
-    const cached = !model.online && await hasModelInCache(modelId, MODEL_STORE).catch(() => false);
-    if (!model.online) await placeFileList(modelId);
-    engine = model.online ? await startOnline(key, alreadyTrusted) : await CreateMLCEngine(modelId, {
-      appConfig: MODEL_STORE,
-      initProgressCallback: report => {
-        const percent = Math.max(0, Math.min(100, Math.round((report.progress || 0) * 100)));
-        $('progress-bar').style.width = `${percent}%`;
-        if (received > 0 && /^Fetching/.test(report.text || '')) { saved = percent; showDownload('Keep Maya open.'); return; }
-        const phase = report.text || (cached ? 'Loading model from this iPhone…' : 'Downloading model files…');
-        $('model-status').textContent = `${phase} · ${percent}%`;
-      }
-    }, { context_window_size: model.context });
-    if (!model.online) clearPieces();
-    currentModel = key;
+    engine = await startOnline(key, alreadyTrusted);
     labelPlace();
     await db.put('settings', { key: 'model', value: key });
+    $('setup-notice').classList.add('hidden');
     $('setup').classList.add('hidden');
     $('app').classList.remove('hidden');
     setStatus(`${model.name} · ${where(key)}`);
@@ -408,17 +246,11 @@ async function loadModel(key, alreadyTrusted = false) {
   } catch (error) {
     console.error(error);
     engine = null;
-    $('model-status').textContent = model.online ? startTrouble(error, SERVICES[key])
-      : `${model.name} could not start. ${error?.message || 'The browser may have run out of memory.'}`;
+    $('model-status').textContent = startTrouble(error, model);
     $('load-model').disabled = false;
     $('load-model').textContent = 'Try again';
-    setStatus('Model unavailable', 'error');
-  } finally {
-    download.arrived = download.quiet = () => {};
-    sleepAgain();
-    watch('');
-    busy = false;
-  }
+    setStatus('Not ready', 'error');
+  } finally { busy = false; }
 }
 
 // Her portrait. She works without it, so nothing here may stop the chat.
@@ -432,7 +264,7 @@ async function startFace() {
   if (!faceWanted || face || faceLoading) return;
   faceLoading = true;
   try {
-    const shown = await showPortrait($('stage'), { moving: !!MODELS[currentModel].online });
+    const shown = await showPortrait($('stage'));
     if (!faceWanted) { shown.remove(); return; }
     face = shown;
     $('app').classList.add('has-face');
@@ -447,13 +279,11 @@ function stopFace() {
 }
 
 function systemPrompt() {
-  const [count, size] = MODELS[currentModel].online ? [80, 12000] : [12, 1800];
-  const notes = memories.slice(-count).map(item => `• ${item.content}`).join('\n').slice(0, size);
+  const notes = memories.slice(-80).map(item => `• ${item.content}`).join('\n').slice(0, 12000);
   const memoryBlock = notes ? `\n\nSAVED NOTES ABOUT THE USER\n${notes}` : '\n\nSAVED NOTES\nThere are no saved notes yet. Do not infer personal facts.';
-  return character() + memoryBlock + herDays() + (MODELS[currentModel].online ? taskWords(tasks(), macTakes()) + clocks()
-    : '\n\nYou cannot set reminders or do tasks with this model. If asked, say that it works when Gemini is chosen in Settings.');
+  return character() + memoryBlock + herDays() + taskWords(tasks(), macTakes()) + clocks();
 }
-// Without this she guesses the time. Only Gemini gets it; it would fill too much of a phone model's reading space.
+// Without this she guesses the time.
 function clocks() {
   const cities = { 'New York': 'America/New_York', 'Los Angeles': 'America/Los_Angeles', 'S\u00e3o Paulo': 'America/Sao_Paulo', London: 'Europe/London', Paris: 'Europe/Paris', Johannesburg: 'Africa/Johannesburg', Antananarivo: 'Indian/Antananarivo', Mauritius: 'Indian/Mauritius', Dubai: 'Asia/Dubai', Mumbai: 'Asia/Kolkata', Singapore: 'Asia/Singapore', Beijing: 'Asia/Shanghai', Tokyo: 'Asia/Tokyo', Sydney: 'Australia/Sydney' }, at = (timeZone, more) => new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'long', hour: '2-digit', minute: '2-digit', ...more }).format(new Date());
   return `\n\nNOW\nWhere the user is: ${at(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}. These clocks are exact at this very moment, summer and winter time included:\n${Object.entries(cities).map(([city, zone]) => `- ${city}: ${at(zone)}`).join('\n')}\nFor these cities copy the clock as it stands. Never work it out from the user\u2019s own time with a difference you remember, and don\u2019t trust a time from earlier in the conversation. For another place, start from the listed city that shares its time zone. Don\u2019t mention the time unless it matters.\nWhen the user asks a plain question, whatever your mood, your first sentence answers it exactly, for example with the hour and minutes. Tease afterwards if you like, never instead. If you don\u2019t know, say so in a few words.`;
@@ -542,51 +372,23 @@ function setGenerating(value) {
   else setStatus(`${MODELS[currentModel].name} · ${where()}`);
 }
 
-// A model on the phone rereads all of this before every answer, so it gets the last few messages,
-// and fewer still once an answer has been too much for this iPhone.
-function reading() { return MODELS[currentModel].online ? 40000 : flags.get(localStorage, 'maya.light') ? 1000 : 3000; }
-function compactHistory(limit = reading()) {
-  const turns = MODELS[currentModel].online ? 80 : 12;
-  // Keep a modest recent window for the 1B/1.5B models; the full transcript remains stored locally.
-  const recent = messages.filter(message => !message.failed).slice(-turns).map(({ role, content }) => ({ role, content }));
+function compactHistory(limit = 40000) {
+  // What was said to a model on the phone (before version 16), or before that was noted down, stays here. The full conversation remains stored.
+  const recent = messages.filter(message => !message.failed && message.online).slice(-80).map(({ role, content }) => ({ role, content }));
   let chars = 0;
   const kept = [];
   for (let i = recent.length - 1; i >= 0; i--) {
-    const item = recent[i];
-    const cost = item.content.length;
+    const cost = recent[i].content.length;
     if (chars + cost > limit && kept.length > 0) break;
-    kept.unshift(item);
+    kept.unshift(recent[i]);
     chars += cost;
   }
   return kept;
 }
 
-// iOS takes the graphics chip back when the phone locks or runs short of memory, and the model goes with it.
-const LOST = /device (was )?lost|lost device|disposed|DeviceLost|GPUDevice|instance (is )?(destroyed|invalid)|model not loaded/i;
-// Only a fresh page gets the chip back. Reload once, then answer the waiting message.
-function restartForReply() {
-  if (flags.get(sessionStorage, 'maya.restarted')) { flags.remove(sessionStorage, 'maya.restarted'); return false; }
-  if (!flags.set(sessionStorage, 'maya.restarted')) return false;
-  flags.set(sessionStorage, 'maya.retry');
-  location.reload();
-  return true;
-}
-
-function startReply(limit) {
-  return engine.chat.completions.create({
-    messages: [{ role: 'system', content: systemPrompt() }, ...compactHistory(limit)],
-    temperature: 0.86,
-    top_p: 0.92,
-    max_tokens: MODELS[currentModel].online ? 420 : 320,
-    stream: true,
-    ...(MODELS[currentModel].online && { tools: taskTools(macTakes()), use: useTool }),
-    ...(MODELS[currentModel].thinks && { extra_body: { enable_thinking: false } })
-  });
-}
-
 async function sendMessage(text) {
   busy = true;
-  const user = { id: uuid(), role: 'user', content: text, createdAt: Date.now(), online: !!MODELS[currentModel].online };
+  const user = { id: uuid(), role: 'user', content: text, createdAt: Date.now(), online: true };
   messages.push(user);
   await db.put('messages', user);
   renderMessages();
@@ -597,19 +399,13 @@ async function answer() {
   busy = true;
   setGenerating(true);
   face?.think();
-  const onPhone = !MODELS[currentModel].online;
-  if (onPhone) watch(currentModel, 'reading your message');
-  $('app').classList.toggle('phone-busy', onPhone);
-  let assistant = { id: uuid(), role: 'assistant', content: '', createdAt: Date.now(), online: !onPhone };
+  let assistant = { id: uuid(), role: 'assistant', content: '', createdAt: Date.now(), online: true };
   savedNow = [];
   try {
-    // Reset model-side chat state and reconstruct from our own persisted transcript.
-    // This avoids depending on hidden KV state between turns in Safari.
-    if (typeof engine.resetChat === 'function') await engine.resetChat();
-    // Some languages take more of the model's reading space per letter; if it is too much, read less history.
-    const stream = await startReply().catch(error => {
-      if (/exceed context window/i.test(String(error?.message))) return startReply(1000);
-      throw error;
+    const stream = await engine.chat.completions.create({
+      messages: [{ role: 'system', content: systemPrompt() }, ...compactHistory()],
+      temperature: 0.86, top_p: 0.92, // for Gemini; Haiku takes neither
+      tools: taskTools(macTakes()), use: useTool
     });
     const node = document.createElement('div');
     node.className = 'message assistant';
@@ -619,7 +415,6 @@ async function answer() {
     for await (const chunk of stream) {
       const piece = chunk.choices?.[0]?.delta?.content || '';
       if (!piece) continue;
-      if (!received && onPhone) watch(currentModel, 'answering');
       received = true;
       assistant.content += piece;
       node.textContent = assistant.content;
@@ -631,30 +426,14 @@ async function answer() {
     messages.push(assistant);
     await db.put('messages', assistant);
     if (assistant.more) drawLater = true;
-    flags.remove(sessionStorage, 'maya.restarted');
   } catch (error) {
     console.error(error);
     if (activeAssistantNode) activeAssistantNode.remove();
-    if (onPhone) {
-      const lost = LOST.test(`${error?.name} ${error?.message || error}`);
-      if (lost || /memory|allocation/i.test(String(error?.message))) flags.set(localStorage, 'maya.light');
-      noteTrouble(`${MODELS[currentModel].name} stopped while ${running.split('|')[1]} (${error?.message || error})`);
-    }
-    if (!MODELS[currentModel].online && LOST.test(`${error?.name} ${error?.message || error}`) && restartForReply()) return;
-    const failed = {
-      id: uuid(), role: 'assistant', failed: true,
-      content: MODELS[currentModel].online ? onlineTrouble(error)
-        : /memory|allocation|device|GPU|lost/i.test(String(error?.message || error))
-        ? 'The model on this device ran out of room. Try a shorter message, or switch to Willow in Settings.'
-        : 'That reply failed on this device. Nothing was sent to a server. Try once more.',
-      createdAt: Date.now()
-    };
+    const failed = { id: uuid(), role: 'assistant', failed: true, content: onlineTrouble(error), createdAt: Date.now() };
     messages.push(failed);
     await db.put('messages', failed);
     renderMessages();
   } finally {
-    watch('');
-    $('app').classList.remove('phone-busy');
     face?.hush();
     activeAssistantNode = null;
     setGenerating(false);
@@ -731,11 +510,11 @@ function backToSetup() {
   $('load-model').disabled = false;
   pickSetup(currentModel);
 }
-for (const name in SERVICES) $(`forget-${name}`).addEventListener('click', async () => {
+for (const name in MODELS) $(`forget-${name}`).addEventListener('click', async () => {
   const label = MODELS[name].name;
   if (!keys[name]) { toast(`No key is saved. Choose ${label} above to add one.`); return; }
   if (waitForReply() || !confirm(`Remove your ${label} key from this iPhone?`)) return;
-  await db.delete('settings', SERVICES[name].setting);
+  await db.delete('settings', MODELS[name].setting);
   keys[name] = '';
   labelKeys();
   toast('Key removed.');
@@ -762,32 +541,12 @@ $('switch-model').addEventListener('click', async () => {
   if (waitForReply()) return;
   const next = $('model-select').value;
   if (next === currentModel) { toast('That is already the selected model.'); return; }
-  if (!confirm(MODELS[next].online
-    ? `Switch to ${MODELS[next].name}? This conversation, your saved notes, her personality and her days will go to ${SERVICES[next].company} with every reply.`
-    : `Switch to ${MODELS[next].name}? The current model will be unloaded.`)) { $('model-select').value = currentModel; return; }
-  busy = true;
-  $('switch-model').disabled = true;
-  try {
-    if (engine) { await engine.unload(); engine = null; }
-    // A model on the phone needs nearly all the room Safari gives a page, so give it a fresh one.
-    if (!MODELS[next].online && flags.set(sessionStorage, 'maya.open', next)) { stopFace(); location.reload(); return; }
-    closePanels();
-    $('app').classList.add('hidden');
-    $('setup').classList.remove('hidden');
-    currentModel = next;
-    pickSetup(next);
-    $('load-model').textContent = 'Prepare Maya';
-    $('load-model').disabled = false;
-    busy = false;
-    await loadModel(next);
-  } catch (error) {
-    console.error(error);
-    busy = false;
-    $('switch-model').disabled = false;
-    toast('Could not switch models.');
-  } finally {
-    $('switch-model').disabled = false;
-  }
+  if (!confirm(`Switch to ${MODELS[next].name}? This conversation, your saved notes, her personality and her days will go to ${MODELS[next].company} with every reply.${next === 'haiku' && together?.state().on ? ' Sync is on, so your Mac still uses them with Google’s Gemini.' : ''}`)) { $('model-select').value = currentModel; return; }
+  currentModel = next;
+  stopFace();
+  backToSetup();
+  // Without a key there is nothing to try yet; the screen asks for one.
+  if (keys[next]) await loadModel(next); else $('model-status').textContent = `${MODELS[next].name} needs a key first.`;
 });
 $('new-chat').addEventListener('click', async () => {
   if (waitForReply()) return;
@@ -810,15 +569,14 @@ $('clear-chat').addEventListener('click', async () => {
 });
 $('clear-all').addEventListener('click', async () => {
   if (waitForReply()) return;
-  if (!confirm('Permanently erase all conversations, memories, her personality and saved model preference from this browser?' + (together?.state().on ? ' This iPhone also leaves the sync. Your Mac and the shared copy stay as they are.' : ''))) return;
+  if (!confirm('Permanently erase all conversations, memories, her personality and your keys from this browser?' + (together?.state().on ? ' This iPhone also leaves the sync. Your Mac and the shared copy stay as they are.' : ''))) return;
   await reminders?.stop();
   together?.leave(); theirs = {}; shareAll = false; await writes;
   await Promise.all(['messages', 'memories', 'settings'].map(store => db.clear(store)));
   messages = []; memories = []; showSync(); for (const name in keys) keys[name] = ''; labelKeys();
-  flags.remove(localStorage, 'maya.trouble'); flags.remove(localStorage, 'maya.light'); showTrouble();
   renderMessages(); renderMemories(); closePanels();
   traits = null; showTraits();
-  if (MODELS[currentModel].online) backToSetup();
+  costs = {}; labelCost(); backToSetup();
   toast('Local data erased.');
   await askTraits();
 });
@@ -865,7 +623,7 @@ $('install-help').addEventListener('click', () => alert('In Safari, tap Share, t
 // Together with the Mac. sync.js decides what is newer; here is what this iPhone shares, and how it takes changes over.
 let together = null;
 let theirs = {}; // from the Mac, to read only: her diary, her tasks, her world and what is under way
-let shareAll = false; // also chats had with a model on this iPhone, and chats from before that was noted down
+let shareAll = false; // also chats had with a model on the phone (before version 16), and chats from before that was noted down
 let drawLater = false;
 let writes = Promise.resolve(), storageFailed = false;
 // One after the other. What has been shared is noted last, and never after a failure: a message that did not
@@ -978,9 +736,9 @@ function showDays() {
     root.append(entry);
   }
 }
-// What she did on the Mac, so that she knows it here too. Too long for the models on the phone.
+// What she did on the Mac, so that she knows it here too.
 function herDays() {
-  if (!MODELS[currentModel].online || !(theirs['p:world'] || pages().length)) return '';
+  if (!theirs['p:world'] && !pages().length) return '';
   const diary = pages().slice(-12).map(p => `${p.when}${p.mood ? ` (${p.mood})` : ''}: ${p.text}`).join('\n').slice(-6000);
   return `\n\nYOUR WORLD\n${String(theirs['p:world'] || 'Not described.').slice(0, 6000)}`
     + `\n\nUNDER WAY\n${(theirs['p:life'] || []).map(t => `- ${t.name}: ${t.state}`).join('\n') || '- Nothing in particular.'}`

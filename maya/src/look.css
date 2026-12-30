@@ -19,13 +19,9 @@
   background:radial-gradient(ellipse 22% 9% at 30% 34%,#bfeaf0,transparent),radial-gradient(ellipse 16% 7% at 58% 27%,#a9dfe8,transparent),radial-gradient(ellipse 26% 8% at 66% 52%,#bfeaf0,transparent),radial-gradient(ellipse 18% 6% at 38% 62%,#a9dfe8,transparent),radial-gradient(ellipse 14% 6% at 50% 44%,#d8f6f6,transparent)}
 .stage[data-mood=thinking] .maya-light{opacity:.04}.stage[data-mood=speaking] .maya-light{opacity:.18}
 @media(prefers-reduced-motion:no-preference){
-  .maya-still.drifting{transform-origin:48% 60%;animation:maya-drift 14s ease-in-out infinite alternate}
   .maya-light{animation:maya-water 19s ease-in-out infinite alternate}
 }
-@keyframes maya-drift{to{transform:scale(1.03) translate(-.5%,-.4%)}}
 @keyframes maya-water{to{transform:translate(9%,5%) rotate(7deg) scale(1.12)}}
-/* While a model on the phone works, nothing else on the page keeps the graphics chip busy. */
-.phone-busy .maya-still{animation-play-state:paused}
 @media(min-width:600px){.has-face .stage{-webkit-mask-image:linear-gradient(#000 76%,transparent),linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);mask-image:linear-gradient(#000 76%,transparent),linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}}
 @media(max-height:520px){.has-face .conversation{margin-top:0}}
 .traits-input{width:100%;margin:18px 0 12px;padding:13px 14px;resize:vertical;border:1px solid #3f5056;border-radius:13px;background:#1d2629;color:var(--ink);font:14px/1.6 var(--sans);outline:none}.traits-input:focus{border-color:var(--accent)}.traits-input::placeholder{color:#7f8c8f}
@@ -38,3 +34,4 @@
 .days-list h3{font:20px var(--serif);margin:26px 0 8px}.days-list p{line-height:1.65;margin:0 0 8px}.day-entry{border-left:2px solid #35575c;padding-left:15px;margin:0 0 22px;font-size:14px}.day-entry a,.message-link a{color:var(--accent-hi)}
 .message-link{display:block;margin-top:7px;font-size:12px}
 .message-label{display:block;font-size:11px;letter-spacing:.4px;color:var(--accent-hi);margin-bottom:3px}.message-task{display:block;border-left:2px solid var(--accent-hi);padding-left:9px;line-height:1.5}.message-link .secondary{margin-top:4px}.tasks-list{margin-top:20px}
+.setup-notice{margin:18px 0 0;padding:13px 15px;border-left:2px solid var(--accent-hi);background:#1d2629;border-radius:0 12px 12px 0;text-align:left;font-size:13px;line-height:1.6}

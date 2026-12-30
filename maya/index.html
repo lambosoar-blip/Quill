@@ -32,36 +32,31 @@
   <main id="setup" class="setup hidden">
     <section class="setup-card">
       <div class="monogram">m.</div>
-      <p class="eyebrow" id="setup-eyebrow">A PRIVATE CONVERSATION</p>
+      <p class="eyebrow" id="setup-eyebrow">A CONVERSATION</p>
       <h1>Maya.</h1>
       <p class="muted">An AI companion with the personality you give her.</p>
+      <p id="setup-notice" class="setup-notice hidden">The models that ran on this iPhone are gone from Maya. Your conversation, your notes and her personality are still here. Choose who answers from now on; what you said to a model on this iPhone is not sent to either of them.</p>
       <div class="model-card">
-        <div class="model-title">Choose her model</div>
-        <label class="model-option"><input type="radio" name="setup-model" value="willow" checked><span><b>Willow · Llama 3.2 · 1B</b><small>Your tested, faster model. Recommended starting point.</small></span></label>
-        <label class="model-option"><input type="radio" name="setup-model" value="juniper"><span><b>Juniper · Qwen 2.5 · 1.5B</b><small>A little larger; may be less reliable in Safari.</small></span></label>
-        <label class="model-option"><input type="radio" name="setup-model" value="llama_abliterated"><span><b>Llama Abliterated · 1B</b><small>Willow’s size, altered to refuse less.</small></span></label>
-        <label class="model-option"><input type="radio" name="setup-model" value="juniper_abliterated"><span><b>Juniper Abliterated · 1.5B</b><small>Juniper’s size, retrained to refuse less. May be less reliable in Safari.</small></span></label>
-        <label class="model-option"><input type="radio" name="setup-model" value="cedar_abliterated"><span><b>Cedar Abliterated · 2B</b><small>The largest one here, altered to refuse less. May be too big for Safari’s memory.</small></span></label>
-        <label class="model-option"><input type="radio" name="setup-model" value="gemini"><span><b>Gemini · Google · online</b><small>Much sharper, nothing to download. Needs internet and your own free key. Not private.</small></span></label>
-        <div id="key-box" class="key-box hidden">
+        <div class="model-title">Choose who answers</div>
+        <label class="model-option"><input type="radio" name="setup-model" value="gemini" checked><span><b>Gemini · Google</b><small>Free within a daily limit, with your own key.</small></span></label>
+        <label class="model-option"><input type="radio" name="setup-model" value="haiku"><span><b>Haiku · Anthropic’s Claude</b><small>Well under a cent for each reply, with your own key and credit.</small></span></label>
+        <div id="key-box" class="key-box">
           <label for="key-input" id="key-label">Your key</label>
           <input id="key-input" class="key-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Paste your key">
           <p><a id="key-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a free key</a>. It stays on this iPhone.</p>
           <p id="key-privacy"></p>
         </div>
-        <div class="progress-track"><div id="progress-bar"></div></div>
-        <p id="model-status" class="model-status">Checking this iPhone…</p>
+        <p id="model-status" class="model-status"></p>
       </div>
       <button id="load-model" class="primary" disabled>Prepare Maya</button>
-      <p class="fine-print" id="setup-print">The model is downloaded once and then runs on this iPhone. No API key, subscription, cloud inference or paid fallback. Initial download requires internet and storage.</p>
+      <p class="fine-print" id="setup-print"></p>
     </section>
   </main>
 
   <main id="unsupported" class="setup hidden">
     <section class="setup-card">
       <div class="monogram">m.</div><h1>Not quite.</h1>
-      <p class="muted">Maya needs Safari with WebGPU enabled. Update iOS, open this site in Safari, and try again. A browser can expose WebGPU yet still lack enough memory for a model.</p>
-      <p class="fine-print">There is no cloud fallback. If local inference cannot run, Maya will not send your conversation elsewhere.</p>
+      <p class="muted">Maya could not open her storage in this browser. Turn off Private Browsing, update iOS if you can, and open her again.</p>
     </section>
   </main>
 
@@ -69,7 +64,7 @@
     <div id="stage" class="stage" aria-hidden="true"></div>
     <header class="topbar">
       <button class="icon-button" id="menu-button" aria-label="Open settings">☰</button>
-      <div class="identity"><div class="avatar">M</div><div><div class="name">Maya</div><div class="status"><i id="status-dot"></i><span id="runtime-status">local model ready</span></div></div></div>
+      <div class="identity"><div class="avatar">M</div><div><div class="name">Maya</div><div class="status"><i id="status-dot"></i><span id="runtime-status">getting ready</span></div></div></div>
       <button class="icon-button" id="new-chat" aria-label="New conversation">＋</button>
     </header>
     <section class="conversation" id="conversation" aria-live="polite">
@@ -86,14 +81,13 @@
       <textarea id="message-input" rows="1" maxlength="5000" placeholder="Tell me…" aria-label="Your message"></textarea>
       <button id="send" class="send-button" type="submit" aria-label="Send message">↑</button>
     </form>
-    <div class="footnote" id="footnote">ON THIS DEVICE · PRIVATE</div>
+    <div class="footnote" id="footnote"></div>
   </div>
 
   <div id="backdrop" class="backdrop hidden"></div>
   <aside id="drawer" class="drawer">
     <div class="drawer-head"><div><p class="eyebrow">BETWEEN YOU AND MAYA</p><h2>Settings</h2></div><button id="close-drawer" class="icon-button">×</button></div>
-    <div class="setting-block"><label for="model-select">Model</label><select id="model-select"><option value="willow">Willow · Llama 3.2 1B</option><option value="juniper">Juniper · Qwen 2.5 1.5B</option><option value="llama_abliterated">Llama Abliterated · 1B</option><option value="juniper_abliterated">Juniper Abliterated · 1.5B</option><option value="cedar_abliterated">Cedar Abliterated · 2B</option><option value="gemini">Gemini · Google, online</option></select><p class="setting-hint">Changing models unloads the current one. The selected model is stored on this device.</p><button id="switch-model" class="secondary">Switch model</button></div>
-    <p id="trouble" class="muted small hidden"></p>
+    <div class="setting-block"><label for="model-select">Who answers</label><select id="model-select"><option value="gemini">Gemini · Google</option><option value="haiku">Haiku · Anthropic’s Claude</option></select><p class="setting-hint">Only the one you choose is asked. The other never steps in.</p><button id="switch-model" class="secondary">Switch</button><p id="haiku-cost" class="setting-hint hidden"></p></div>
     <button class="drawer-link" id="show-traits"><span>Her personality</span><span id="traits-state">Not set</span></button>
     <button class="drawer-link" id="show-memories"><span>Things I remember</span><span>›</span></button>
     <button class="drawer-link" id="show-tasks"><span>Tasks and reminders</span><span id="tasks-state">None</span></button>
@@ -101,9 +95,10 @@
     <button class="drawer-link hidden" id="show-sync"><span>Sync with your Mac</span><span id="sync-state">Off</span></button>
     <button class="drawer-link" id="toggle-face" aria-pressed="true"><span>Show her picture</span><span id="face-state">On</span></button>
     <button class="drawer-link" id="forget-gemini"><span>Gemini key</span><span id="gemini-key-state">None</span></button>
-    <div class="privacy-note hidden" id="privacy-online"><strong>Online, not private</strong><p id="privacy-text"></p></div>
-    <div class="privacy-note" id="privacy-local"><strong>Private, on this device</strong><p>Your messages and memories stay in this browser. The model runs on your iPhone. The first model download needs internet; later inference does not. Safari can evict website storage, so export backups occasionally.</p></div>
-    <div class="privacy-note hidden" id="privacy-shared"><strong>Shared with your Mac</strong><p>Sync is on. Your notes, her personality and your chats through Gemini are locked on this iPhone and then shared with your Mac. There, Maya uses them when she talks with Google’s Gemini.</p></div>
+    <button class="drawer-link" id="forget-haiku"><span>Claude Haiku key</span><span id="haiku-key-state">None</span></button>
+    <div class="privacy-note"><strong>Online, not private</strong><p id="privacy-text"></p></div>
+    <div class="privacy-note"><strong>Kept on this iPhone</strong><p>The conversation, your notes and your keys are stored in this browser. Safari can clear website storage, so export a backup now and then.</p></div>
+    <div class="privacy-note hidden" id="privacy-shared"><strong>Shared with your Mac</strong><p>Sync is on. Your notes, her personality and your chats are locked on this iPhone and then shared with your Mac. There, Maya uses them when she talks with Google’s Gemini, also when Haiku answers here.</p></div>
     <button class="drawer-link" id="export-data"><span>Export conversations and memories</span><span>↓</span></button>
     <label class="drawer-link import-label"><span>Restore a backup</span><span>↑</span><input id="import-data" type="file" accept="application/json,.json" hidden></label>
     <button class="drawer-link" id="install-help"><span>Install on iPhone</span><span>›</span></button>
@@ -134,18 +129,18 @@
       <p class="muted small">Your code, for the Mac or another device:</p>
       <p id="sync-code" class="sync-code"></p>
       <button id="sync-copy" class="quiet" type="button">Copy the code</button>
-      <label class="sync-check"><input id="sync-all" type="checkbox"><span>Also share chats had with a model on this iPhone, and older chats</span></label>
+      <label class="sync-check"><input id="sync-all" type="checkbox"><span>Also share the old chats, from when a model ran on this iPhone</span></label>
       <button id="sync-now" class="secondary" type="button">Sync now</button>
       <button id="sync-leave" class="quiet" type="button">Stop on this iPhone</button>
       <button id="sync-erase" class="quiet" type="button">Erase the shared copy</button>
     </div>
     <p id="sync-problem" class="sync-problem" role="status"></p>
-    <p class="fine-print">Everything is locked on this iPhone before it leaves, so the service in between keeps only text it can’t read. Your Gemini key is never shared. Keep the code to yourself: whoever has it can read what you share. If you lose the code and all devices, nobody can open the shared copy again. A new conversation, or something you remove, counts for both. If both already have a personality, the one on the device that made the code stays. On the Mac, Maya talks through Google’s Gemini, so your shared notes go there too.</p>
+    <p class="fine-print">Everything is locked on this iPhone before it leaves, so the service in between keeps only text it can’t read. Your keys are never shared. Keep the code to yourself: whoever has it can read what you share. If you lose the code and all devices, nobody can open the shared copy again. A new conversation, or something you remove, counts for both. If both already have a personality, the one on the device that made the code stays. On the Mac, Maya talks through Google’s Gemini, so your shared notes go there too.</p>
   </section>
 
   <section id="tasks-panel" class="memory-panel">
     <div class="drawer-head"><div><p class="eyebrow">WHAT SHE DOES FOR YOU</p><h2>Tasks and reminders</h2></div><button id="close-tasks" class="icon-button" aria-label="Close">×</button></div>
-    <p class="muted small">Ask her in the conversation, with Gemini chosen. She reminds you here. With a Mac in sync, she can also look things up at set times, while the Mac is awake.</p>
+    <p class="muted small">Ask her in the conversation. She reminds you here. With a Mac in sync, she can also look things up at set times, while the Mac is awake.</p>
     <p id="tasks-reminding" class="small"></p>
     <button id="tasks-allow" class="secondary" type="button">Remind me also when Maya is closed</button>
     <button id="tasks-stop" class="quiet" type="button">Stop that on this iPhone</button>
