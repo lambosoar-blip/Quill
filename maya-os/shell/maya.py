@@ -111,8 +111,9 @@ def fetch(method, url, headers, body, follow):
         # says who it is: Cloudflare, where the sync service lives, turns Python's own name away
         q = urllib.request.Request(url, body.encode() if body else None, {'User-Agent': 'MayaOS/' + updates.mine(), **headers}, method=method)
         opener = urllib.request.build_opener() if follow else urllib.request.build_opener(Stay)
+        # Haiku may search the web several times before it says anything
         # Gemini sends its answer in one go: a model that is silent for this long is stuck, and brain.js asks another
-        with opener.open(q, timeout=40 if ':generateContent' in url else 90 if follow else 12) as r: return read(r)
+        with opener.open(q, timeout=40 if ':generateContent' in url else 180 if url.endswith('/v1/messages') else 90 if follow else 12) as r: return read(r)
     except urllib.error.HTTPError as e:
         try: return read(e)
         except Exception as x: return 0, '', '', f'{x} (-1005)'
@@ -244,7 +245,7 @@ class Maya:
         except Exception as e: self.do_log(f'question: {e!r}'); out = None
         d.prompt_set_text(json.dumps(out)); return True
     def path(self, name): return HERS / pathlib.PurePath(name).name
-    def ask_env(self): e = os.environ; return {'api': e.get('MAYA_API'), 'music': e.get('MAYA_MUSIC'), 'sync': e.get('MAYA_SYNC')}
+    def ask_env(self): e = os.environ; return {'api': e.get('MAYA_API'), 'music': e.get('MAYA_MUSIC'), 'sync': e.get('MAYA_SYNC'), 'claude': e.get('MAYA_CLAUDE')}
     def ask_first(self):
         try: return json.loads(FIRST.read_text())
         except (OSError, ValueError): return None

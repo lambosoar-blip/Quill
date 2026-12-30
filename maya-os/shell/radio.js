@@ -73,7 +73,7 @@ function draw(words) {
   b.forEach(function (x) { x.replaceChild(icon(on ? 'hold' : 'go', 20), x.firstChild); x.title = on ? 'Stop' : 'Play'; x.setAttribute('aria-label', x.title); });
   mini.name.textContent = now ? now.name : ''; mini.classList.toggle('hidden', !on || P.shown() === 'radio');
 }
-mini.id = 'mini-radio'; mini.className = 'hidden mini'; mini.play = button('', 'round', toggle); mini.play.appendChild(icon('go', 20)); mini.name = button('', 'name', function () { OS.openApp('radio'); }); mini.appendChild(mini.play); mini.appendChild(mini.name); $('side').insertBefore(mini, $('launch'));
+mini.id = 'mini-radio'; mini.className = 'hidden mini'; mini.play = button('', 'round', toggle); mini.play.appendChild(icon('go', 20)); mini.name = button('', 'name', function () { OS.openApp('radio'); }); mini.appendChild(mini.play); mini.appendChild(mini.name); $('side').insertBefore(mini, $('foot'));
 OS.app({ id: 'radio', name: 'Radio', icon: 'radio', after: 'player', open: function () {
   P.open('radio', 'Radio', function (p) {
     ui = { now: el('div', 'playing'), problem: el('p', 'small'), shelf: el('div', 'shelf'), field: el('input', 'field'), words: '' }; var bar = el('div', 'transport'), keys = el('div', 'keys');

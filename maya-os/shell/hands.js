@@ -27,6 +27,7 @@ var TOOLS = [
   tool('sticky_notes', 'The sticky notes on the screen: list, add, change or remove. They are the user\u2019s; your own notebook is something else.', { do: one(['list', 'add', 'change', 'remove']), note: say('For change and remove: words from the note.'), text: say('For add and change: the whole new text.') }, ['do']),
   tool('chat_look', 'Give the chat another look (skin). The looks: water (deep water, the first one), club (night club, plum and brass), letter (ink on cream paper), phone (white with blue bubbles), garden (pale green), clipper (blue DOS screen), phosphor (green terminal).', { look: one(['water', 'club', 'letter', 'phone', 'garden', 'clipper', 'phosphor']) }, ['look']),
   tool('voice_chat', 'Start or end the voice chat, in which the user talks and you answer aloud. Start it only when the user asks to talk instead of write; end it when they say goodbye or ask to stop listening.', { do: one(['start', 'end']) }, ['do']),
+  tool('who_answers', 'See or change who is behind you: Gemini from Google (free), or Haiku from Anthropic (paid, a fraction of a cent for a message). Also tells what Haiku has cost this month. Change it only when the user asks.', { do: one(['see', 'haiku', 'gemini']) }, ['do']),
   tool('calculate', 'Work out a sum exactly. Use it for every calculation.', { sum: say('Such as (12.5+3)*4, 19% of a number as 250*19%, or \u221a(2).') }, ['sum'])
 ];
 var RULES = '\n\nWHAT YOU CAN DO ON THIS COMPUTER\nThe user steers the computer by talking to you, so when they ask for something your tools can do, do it at once instead of explaining how. ' +
@@ -53,6 +54,7 @@ var PRESS = {
   join: function (a, done) { join(a.name, done); },
   note: function (a, done) { Brain.command('removeNote', JSON.stringify({ text: a.text })); done('The note is out of the notebook.'); },
   talk: function (a, done) { done(OS.talk.start()); },
+  brain: function (a, done) { done(brain(a.who)); },
   task: function (a, done) { Brain.command('saveTask', JSON.stringify(a)); var bad = JSON.parse(Brain.state()).taskProblem; done(bad ? 'Not saved: ' + bad : 'Saved. It is on the list of tasks.'); },
   save: function (a, done) { quill(function (q) { q.save(a.path, true).then(done); }); },
   sticky: function (a, done) { done(OS.stickies.remove(a.text) ? 'The note is gone.' : 'That note was not there any more.'); }
@@ -66,6 +68,10 @@ function quill(done) {   // opens Quill beside her and waits until it can be use
   OS.openApp('quill'); var n = 0; (function look() { var q = OS.quillWindow(); if (q && q.quillReady && q.QuillOS) return done(q.QuillOS); if (++n > 300) return done(null); setTimeout(look, 100); })();
 }
 function inQuill(paths) { var q = OS.quillWindow(), p = q && q.QuillOS && q.QuillOS.path(); return p && paths.some(function (x) { x = x.replace(/^\/+|\/+$/g, ''); return p === x || p.indexOf(x + '/') === 0; }) ? p : ''; }
+function brain(who) {
+  if (!OS.haiku.choose(who)) { Maya.go('settings'); $('h-key').scrollIntoView({ block: 'center' }); return 'Haiku needs a key from Anthropic first. The settings are open where it can be pasted.'; }
+  return (who === 'haiku' ? 'Haiku' : 'Gemini') + ' answers from the next message on.';
+}
 var DO = {
   sound: function (a, x, done) { OS.hand('sound', pick(a, ['level', 'change', 'mute']), done); },
   screen: function (a, x, done) {
@@ -161,6 +167,10 @@ var DO = {
   },
   chat_look: function (a, x, done) { done(OS.looks.use(a.look)); },
   voice_chat: function (a, x, done) { done(a.do === 'end' ? OS.talk.stop() : unsure(x) ? offer(x, 'Talk with Maya (opens the microphone)', 'talk', {}) : OS.talk.start()); },
+  who_answers: function (a, x, done) {
+    if (a.do !== 'see') return done(unsure(x) ? offer(x, 'Let ' + (a.do === 'haiku' ? 'Haiku' : 'Gemini') + ' answer', 'brain', { who: a.do }) : brain(a.do));
+    done((OS.haiku.on() ? 'Haiku from Anthropic answers now.' : 'Gemini from Google answers now.') + ' Haiku has cost ' + OS.haiku.spent() + ', as counted here.');
+  },
   calculate: function (a, x, done) { try { done(String(a.sum) + ' = ' + OS.sum(String(a.sum).replace(/sqrt/gi, '\u221a').replace(/\*\*/g, '^'))); } catch (e) { done(typeof e === 'string' && e ? e : 'That sum could not be read.'); } }
 };
 function pick(a, keys) { var o = {}; keys.forEach(function (k) { if (a[k] != null && a[k] !== '') o[k] = a[k]; }); return o; }
@@ -171,8 +181,10 @@ function stay() { [0, 200].forEach(function (ms) { setTimeout(function () { if (
 var wary = 0;   // for how many more answers words from outside may still be at work
 function unsure(x) { return !!(x.outside || x.before); }
 var OUTSIDE = { search_web: 1, read_draft: 1, read_file: 1, sticky_notes: 1, radio: 'find', music: 'what_is_on', windows: 'list', wifi: 'look', bluetooth: 'look' };   // names of stations, pages and devices are written by strangers too
+function meet(extra) { if (!extra.seen) { extra.seen = true; if (wary) { wary--; extra.before = true; } } }
+OS.outside = function (extra) { meet(extra); extra.outside = true; wary = 2; };   // Haiku has read the web while it answered
 OS.use = function (name, a, extra, done) {   // false when it is not one of these
-  if (!extra.seen) { extra.seen = true; if (wary) { wary--; extra.before = true; } }
+  meet(extra);
   var o = OUTSIDE.hasOwnProperty(name) && OUTSIDE[name]; if (o === 1 || o && o === a.do) { extra.outside = true; if (o === 1) wary = 2; }
   if (name === 'search_web' && extra.papers) a.question = String(a.question || '').slice(0, 300);   // no way out for a whole document
   if (/^(read_file|read_draft|sticky_notes)$/.test(name)) extra.papers = true;

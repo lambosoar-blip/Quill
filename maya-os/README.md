@@ -26,6 +26,9 @@ A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007
 - Spotify is its web player in a second Firefox profile without bars (`shell/spotify`); its Linux app needs a newer processor.
 - The voice chat (`shell/talk.js`, `shell/ear.py`): the microphone is open only while it is the user's turn, and every sound output is muted meanwhile. What was muted is kept in `Maya/muted.json` and undone at the next start, because the sound system remembers it. A recording stays in memory; Google writes it down, and the words then go the way of a typed message.
 - The looks of the chat are colours in `shell/looks.css`, one line each, and a name in `shell/looks.js` and `shell/hands.js`.
+- Claude Haiku (`shell/haiku.js`) can answer in Gemini's place, chosen in Settings or by asking her. `patch.py` sends every question of `brain.js` there; it translates to Anthropic's Messages API and back. With Haiku chosen nothing falls back to Google by itself. The voice chat's writing down and Quill's style advice stay with Google. History within one answer is only added to, never changed, because Anthropic checks that. The cost is counted from the numbers in each answer; prices are at the top of the file.
+- `MAYA_CLAUDE` points to a pretend Anthropic for tests, as `MAYA_API` does for Google.
+- The apps' buttons are in a drawer (`#foot` in `shell/os.js`) that comes up when the mouse is at the bottom of her panel, so that her face has the room.
 - Quill's GECToR proofreader is left out: its engine needs a newer processor. Printing makes a PDF.
 - The boot files are written once. Updates never touch the Mac's firmware.
 - The second menu entry, "simple picture", is for a dark screen; the third is the same for a PC, where it also asks for a finer picture.

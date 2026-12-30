@@ -6,6 +6,7 @@ var $ = function (id) { return document.getElementById(id); };
 function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
 function button(text, cls, act) { var b = el('button', cls, text); b.onclick = act; return b; }
 var ICONS = {
+  apps: '<rect x="3" y="3" width="5.6" height="5.6" rx="1.4"/><rect x="11.4" y="3" width="5.6" height="5.6" rx="1.4"/><rect x="3" y="11.4" width="5.6" height="5.6" rx="1.4"/><rect x="11.4" y="11.4" width="5.6" height="5.6" rx="1.4"/>',
   web: '<circle cx="10" cy="10" r="7.5"/><path d="M2.5 10h15M10 2.5c5 5 5 10 0 15M10 2.5c-5 5-5 10 0 15"/>',
   docs: '<path d="M2.5 5.5v10h15v-8H9.5l-2-2z"/>', file: '<path d="M5 2.5h7l3.5 3.5v11.5H5zM12 2.5V6h3.5"/>',
   picture: '<path d="M3 4h14v12H3zM3 14l4-4 3 3 3-4 4 4"/>', music: '<path d="M7.5 15V4.5l8-1.5v10.5"/><circle cx="5.7" cy="15" r="1.8"/><circle cx="13.7" cy="13.5" r="1.8"/>',
@@ -48,9 +49,20 @@ function pane(id, title, build, strip) {
 OS.panes = { open: pane, shut: shut, shown: function () { return shown; }, el: el, button: button, icon: icon };
 
 // ---------------------------------------------------------------- launcher
-var launch = el('div'); launch.id = 'launch'; $('side').insertBefore(launch, $('mini'));
+// The apps wait below the edge of her panel, so that her face has the room. They come up when the mouse is at the bottom
+// (or with a click on Apps, for a finger or the keyboard), and go when it leaves.
+var foot = el('div'), launch = el('div'), apps = button('', ''), going; foot.id = 'foot'; launch.id = 'launch'; apps.id = 'apps';
+apps.appendChild(icon('apps', 16)); apps.appendChild(el('span', '', 'Apps')); apps.setAttribute('aria-expanded', 'false');
+$('side').insertBefore(foot, $('mini')); [launch, apps, $('mini'), $('h-mini')].forEach(function (n) { foot.appendChild(n); });
+function drawer(yes) { clearTimeout(going); foot.classList.toggle('open', yes); apps.setAttribute('aria-expanded', String(yes)); }
+foot.onmouseenter = function () { foot.since = Date.now(); drawer(true); }; foot.onmouseleave = function () { clearTimeout(going); going = setTimeout(function () { drawer(false); }, 350); };
+apps.onpointerdown = function (e) { apps.by = e.pointerType; };   // a mouse has opened it already, by being there
+apps.onclick = function (e) { var by = e.detail ? apps.by : ''; apps.by = ''; drawer(by === 'mouse' || by === 'touch' && Date.now() - foot.since < 700 || !foot.classList.contains('open')); };
+document.addEventListener('mousedown', function (e) { if (!foot.contains(e.target)) drawer(false); });
+foot.addEventListener('keydown', function (e) { if (e.key === 'Escape' && foot.classList.contains('open')) { e.stopPropagation(); drawer(false); apps.focus(); } });
+foot.addEventListener('focusout', function (e) { if (e.relatedTarget && !foot.contains(e.relatedTarget) && !foot.matches(':hover')) drawer(false); });
 OS.app = function (a) {   // { id, name, icon, open, outside: a window of its own, after: the app it stands behind }
-  var b = tiles[a.id] = button('', '', function () { if (shown === a.id) shut(); else a.open(b); }); b.id = 'app-' + a.id;
+  var b = tiles[a.id] = button('', '', function () { if (shown === a.id) shut(); else a.open(b); if (!a.outside) drawer(false); }); b.id = 'app-' + a.id;
   b.appendChild(icon(a.icon, 20)); b.appendChild(el('span', '', a.name)); APPS.push(a); launch.insertBefore(b, a.after && tiles[a.after] ? tiles[a.after].nextSibling : null);
 };
 OS.openApp = function (id) { var a = APPS.filter(function (x) { return x.id === id; })[0]; if (a && shown !== id) a.open(tiles[id]); return !!a; };

@@ -71,4 +71,4 @@ var host = {
   app: function (id) { return OS.openApp(id) ? 'It is open.' : 'There is no such app.'; },
   draft: function () { return OS.draft(); }
 };
-var env = OS.ask('env'); if (env.api) { host.api = env.api; host.music = env.music; } if (env.sync) host.sync = env.sync;
+var env = OS.env = OS.ask('env'); if (env.api) { host.api = env.api; host.music = env.music; } if (env.sync) host.sync = env.sync;
