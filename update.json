@@ -1,13 +1,14 @@
 {
- "version": "1.3",
+ "version": "1.4",
  "words": [
-  "Voice chat: press the microphone beside the text box, or tell Maya that you want to talk. All sound is muted while she listens",
-  "Seven looks for the chat, from the palette button at the top right, or ask Maya",
-  "More radio stations: WBGO TOO, France Culture, France Musique, RFI and BBC World Service",
-  "New since 1.2, if you skipped it: Maya steers the computer from the chat (sound, brightness, Wi-Fi, Bluetooth, music, windows, files, writing, notes)",
-  "Also since 1.2: a web radio, Spotify in its own window, longer answers, and a code for the iPhone that stays"
+  "On a PC: starts without the NVIDIA driver, so that the picture has the full sharpness of the screen. Start the computer again after this update",
+  "Everything is drawn at a size that fits the screen. Ask Maya for larger or smaller, or use the button for sound and screen",
+  "Sleep, beside Switch off, or ask Maya. It asks for your password on waking",
+  "Safer: only genuine updates go in, your Gemini key is closed to Maya, and hidden orders in documents and web pages need your button",
+  "Safer: closed to other computers on the Wi-Fi, stronger new passwords, and Ubuntu's security fixes arrive soon after the start"
  ],
- "file": "maya-update-1.3.tar.gz",
- "size": 8662698,
- "sha256": "7d36681387691ce8b3d4818d72e736afb07237e5336488d89203fd1ff5cdee9c"
+ "file": "maya-update-1.4.tar.gz",
+ "size": 9163871,
+ "sha256": "ff15296780ea33d1a1ff35ca046a216ce19de1d2ef71bbea579ab1cb7a71aeca",
+ "seal": "BYitJNkrBolAw/AVWOu3AYTJnThsrte4SEkHEFh7rQMC/hf8LAQDIB13f1y3HjQhnsGzJLP2P6YAq2gOHYaMAg=="
 }
