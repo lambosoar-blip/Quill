@@ -1,6 +1,5 @@
-// Maya's picture. With an online model it is two short films of her, made by the user with KlingAI:
-// one for listening (she rests, and now and then she flirts) and one for talking, which plays once for each reply.
-// With a model on the phone it is the still, because that model needs the graphics chip and the memory for itself.
+// Maya's picture: two short films of her, made by the user with KlingAI, one for listening (she rests, and now and then
+// she flirts) and one for talking, which plays once for each reply.
 
 function picture(url) {
   return new Promise((resolve, reject) => {
@@ -12,7 +11,7 @@ function picture(url) {
 }
 
 /* Puts her on the page. The still shows at once, and stays if the film cannot load or play (Low Power Mode, for one). */
-export async function showPortrait(stage, { moving = true, base = './face/' } = {}) {
+export async function showPortrait(stage, { base = './face/' } = {}) {
   const still = await picture(`${base}portrait.webp`);
   still.className = 'maya-still'; still.alt = '';
   const shade = document.createElement('div');
@@ -22,12 +21,10 @@ export async function showPortrait(stage, { moving = true, base = './face/' } = 
   mood('idle');
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let films = { talk() {}, rest() {}, stop() {} };
-  if (moving) {
-    const water = document.createElement('div');
-    water.className = 'maya-light';
-    stage.append(water);
-    if (!calm) films = play(still, base);
-  } else still.classList.add('drifting');
+  const water = document.createElement('div');
+  water.className = 'maya-light';
+  stage.append(water);
+  if (!calm) films = play(still, base);
   return {
     think: () => mood('thinking'), say: () => { mood('speaking'); films.talk(); }, hush: () => { mood('idle'); films.rest(); },
     remove: () => { films.stop(); delete stage.dataset.mood; stage.replaceChildren(); }

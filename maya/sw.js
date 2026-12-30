@@ -1,12 +1,12 @@
-/* Keeps Maya opening offline (the models themselves are kept by the page). Bump VERSION when files change,
+/* Keeps Maya opening offline. Bump VERSION when files change,
    Elena's and MahAi's shared ones included. It also shows reminders while she is closed.
    Elena, Elena GF, Quill, Hush and Lab share this site, so only ever touch caches whose name starts with "maya-". */
 import { openDB } from './src/storage.js';
 import { unlock } from '../mahai/src/locks.js';
 
-const VERSION = 'maya-v15';
-const FILES = ['./', 'index.html', 'src/main.js', 'src/storage.js', 'src/portrait.js', 'src/download.js', 'src/together.js', 'src/sync.js', 'src/tasks.js', 'src/reminders.js', 'src/look.css', 'face/portrait.webp', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png',
-  '../elena/src/style.css', '../elena/src/gemini.js', '../elena/vendor/web-llm.js',
+const VERSION = 'maya-v16';
+const FILES = ['./', 'index.html', 'src/main.js', 'src/storage.js', 'src/portrait.js', 'src/haiku.js', 'src/tidy.js', 'src/together.js', 'src/sync.js', 'src/tasks.js', 'src/reminders.js', 'src/look.css', 'face/portrait.webp', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png',
+  '../elena/src/style.css', '../elena/src/gemini.js',
   '../mahai/src/schedule.js', '../mahai/src/words.js', '../mahai/src/locks.js'];
 
 self.addEventListener('install', event => event.waitUntil(
