@@ -33,7 +33,7 @@ function rest() {   // music stops for the talk, and what stopped goes on afterw
 function goOn() { if (music === 'radio' && OS.radio.last()) OS.radio.again(function () {}); if (music === 'player') OS.player.play(); if (music === 'elsewhere') OS.hand('elsewhere', { do: 'play' }); music = ''; }
 function start(asked) {
   if (on) return; var b = Brain.now(); if (!b.ready) return; Maya.go('talk'); on = true; last = false; rest(); if (b.speaking && !asked) OS.post('hush');
-  if (asked || b.thinking) turn('think'); else listen(); timer = setInterval(watch, 200);
+  if (asked || b.thinking) turn('think'); else listen(told && OS.haiku.on() ? 'Google writes down what you say, then Haiku answers.' : ''); timer = setInterval(watch, 200);
 }
 function stop(quiet) {
   if (!on) return; on = false; clearInterval(timer); OS.post('deaf'); OS.post('cool'); if (mode === 'speak' && quiet !== 'said') OS.post('hush');

@@ -1,6 +1,6 @@
 """The locked part of the stick: everything the user has. Made at the first start in the space after Maya OS itself.
 The stick holds: 1 setup (what was pasted in Terminal), 2 start-up files, 3 Maya OS, 4 the locked part."""
-import json, os, pathlib, subprocess, time
+import json, os, pathlib, shutil, subprocess, tempfile, time
 STATE = pathlib.Path('/var/lib/maya'); READY = STATE / 'ready'; NAME = 'maya-home'; HOME = pathlib.Path('/home/maya')
 CIPHER = ['--type', 'luks2', '--cipher', 'aes-xts-plain64', '--key-size', '256', '--pbkdf', 'argon2id', '--pbkdf-memory', '262144', '--iter-time', '1500']
 
@@ -45,6 +45,19 @@ def mount():
             if not (known / d.name).exists(): subprocess.run(['cp', '-a', str(d), str(known)], check=True)
             subprocess.run(['rm', '-rf', str(d)])
         sh('mount', '--bind', str(known), str(place))
+
+def startup():
+    """How full the start-up part is, for the user to see. It is only looked at, and only here, where the rights are."""
+    try:
+        there = subprocess.run(['findmnt', '-no', 'TARGET', part(2)[1]], capture_output=True, text=True).stdout.split()
+        if there: u = shutil.disk_usage(there[0])
+        else:
+            with tempfile.TemporaryDirectory(dir='/run') as d:
+                sh('mount', '-o', 'ro,nosuid,nodev,noexec', part(2)[1], d)
+                try: u = shutil.disk_usage(d)
+                finally: sh('umount', d)
+        p = pathlib.Path('/run/maya-startup.json'); p.write_text(json.dumps({'used': u.used, 'total': u.total})); p.chmod(0o644)
+    except (OSError, subprocess.CalledProcessError) as e: print('start-up part:', e, flush=True)
 
 def grow(disk):
     """The file for the stick is kept small. Here Maya OS gets the room it needs for updates."""

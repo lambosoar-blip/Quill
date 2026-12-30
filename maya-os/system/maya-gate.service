@@ -9,6 +9,7 @@ TimeoutStartSec=infinity
 Environment=DISPLAY=:0 HOME=/root NO_AT_BRIDGE=1 XDG_RUNTIME_DIR=/run/maya-gate
 RuntimeDirectory=maya-gate
 ExecStartPre=/usr/lib/maya-guard
+ExecStartPre=-/usr/lib/maya/drawing.py
 ExecStartPre=/bin/sh -c 'xhost +si:localuser:maya; xsetroot -solid "#14191b" -cursor_name left_ptr'
 ExecStart=/bin/sh -c 'openbox --config-file /usr/lib/maya/openbox.xml & w=$!; /usr/lib/maya/gate.py; r=$?; kill $w; exit $r'
 Restart=on-failure

@@ -25,7 +25,7 @@ OS.draft = function () {
 
 // ---------------------------------------------------------------- player
 var film = el('video'), list = [], now = -1, ui = null, mini = el('div'); film.preload = 'metadata'; film.setAttribute('playsinline', ''); mini.id = 'mini-player'; mini.className = 'hidden mini';
-$('side').insertBefore(mini, $('launch'));
+$('side').insertBefore(mini, $('foot'));
 function title(f) { return f ? f.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ') : ''; }
 function clock(s) { s = Math.max(0, Math.round(s || 0)); var h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + two(m) : m) + ':' + two(s % 60); }
 function start(i) {
@@ -210,6 +210,7 @@ OS.app({ id: 'calendar', name: 'Calendar', icon: 'calendar', open: function () {
 // ---------------------------------------------------------------- Spotify, Pulse, and updates
 OS.app({ id: 'spotify', name: 'Spotify', icon: 'spotify', outside: true, open: OS.outside('Spotify', function () { OS.post('spotify'); }) });
 OS.app({ id: 'pulse', name: 'Pulse', icon: 'pulse', outside: true, open: OS.outside('Pulse', function () { OS.post('pulse'); }) });
+OS.app({ id: 'terminal', name: 'Terminal', icon: 'terminal', outside: true, open: OS.outside('Terminal', function () { OS.post('terminal'); }) });
 var news = null, state = 'idle';
 function drawUpdate() {
   var b = $('app-update'); if (b) b.classList.toggle('news', !!(news && news.newer)); var box = $('update-box'); if (!box) return; box.textContent = '';

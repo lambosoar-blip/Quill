@@ -7,7 +7,7 @@ A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007
 - `shell/`: what replaces `mac/Maya/app/main.m` here. `patch.py` fits Maya's own window and mind (`mac/Maya/web`, `brain.js`) at build time; those files stay the Mac's.
 - `system/`: Ubuntu's side: packages, start-up, menu.
 - `apps/`, `shell/apps.js`: the apps beside Maya. Quill is `windows/`'s page with its own bridge and colours. A new app in Maya's window is one `OS.app({...})`.
-- `shell/hands.js`, `hands.py`: what Maya can do on the computer from the chat. The tools and their rules are in `hands.js`; `radio.js`, `screen.py` and `bluetooth.py` do what their names say. A new ability is one entry in `TOOLS` and one in `DO`.
+- `shell/hands.js`, `hands.py`: what Maya can do on the computer from the chat. The tools and their rules are in `hands.js`; `radio.js`, `screen.py`, `pictures.py`, `power.py` (battery and stick) and `bluetooth.py` do what their names say. A new ability is one entry in `TOOLS` and one in `DO`.
 - `payload.sh`: puts together everything that updates replace (`/usr/lib/maya` and single system files); `system/apply.py` puts it in place, on the stick and in the image alike.
 - `update.sh <work folder> <new folder>`: makes an update from it. See below.
 - `test/`: a pretend old Mac (QEMU). `start.sh` goes from a fresh stick to Maya's first screen.
@@ -23,9 +23,16 @@ A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007
 - `bluetooth.py` must hold on to its line to bluetoothd: without it GLib hangs up after every call, and each search ends a moment after it began.
 - About that key press: A Bluetooth keyboard works on an old Mac because its chip passes the keyboard on like a cabled one; that must also work for the password. Switching it on asks for a key press within 30 seconds. Keyboards and mice are never paired, because that would undo their pairing with macOS.
 - `system/parts` lists packages of Ubuntu that image 1.0 lacks. An update carries them, and `apply.py` installs them with apt.
+- On Intel's Haswell chips (MacBook Air 2013) Firefox shows dark pages when it draws with the chip; `shell/drawing.py` decides at each start, by a policy, whether it may.
 - Spotify is its web player in a second Firefox profile without bars (`shell/spotify`); its Linux app needs a newer processor.
 - The voice chat (`shell/talk.js`, `shell/ear.py`): the microphone is open only while it is the user's turn, and every sound output is muted meanwhile. What was muted is kept in `Maya/muted.json` and undone at the next start, because the sound system remembers it. A recording stays in memory; Google writes it down, and the words then go the way of a typed message.
 - The looks of the chat are colours in `shell/looks.css`, one line each, and a name in `shell/looks.js` and `shell/hands.js`.
+- Claude Haiku (`shell/haiku.js`) can answer in Gemini's place, chosen in Settings or by asking her. `patch.py` sends every question of `brain.js` there; it translates to Anthropic's Messages API and back. With Haiku chosen nothing falls back to Google by itself. The voice chat's writing down and Quill's style advice stay with Google. History within one answer is only added to, never changed, because Anthropic checks that. The cost is counted from the numbers in each answer; prices are at the top of the file.
+- Scans and photos (`shell/pictures.py`, `see` in `hands.js`): a picture is made upright and small enough, and goes to whoever answers her in a question of its own, three pages at a time; what comes back is text, and only that enters the conversation. The page never holds the picture, only a mark that `pictures.put_in` replaces on the way out. What is read this way counts as text from outside.
+- The Terminal (`shell/terminal.py`) is a separate program. Maya can open it, and there is deliberately no way for her or her page to type in it. `sudo` there is `terminal-bin/sudo`, which runs `admin`: that asks for the start-up password on the terminal itself, because the accounts of Maya OS are locked. It counts for five minutes in the same shell.
+- `MAYA_POWER` points to a pretend `/sys/class/power_supply` for tests. How full the start-up part is, is looked at by `gate.py` once a start, because it needs full rights.
+- `MAYA_CLAUDE` points to a pretend Anthropic for tests, as `MAYA_API` does for Google.
+- The apps' buttons are in a drawer (`#foot` in `shell/os.js`) that comes up when the mouse is at the bottom of her panel, so that her face has the room.
 - Quill's GECToR proofreader is left out: its engine needs a newer processor. Printing makes a PDF.
 - The boot files are written once. Updates never touch the Mac's firmware.
 - The second menu entry, "simple picture", is for a dark screen; the third is the same for a PC, where it also asks for a finer picture.
@@ -43,3 +50,7 @@ A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007
 3. `maya-guard` runs before the password. A version whose page did not come up in two starts makes way for the one before.
 
 Sticks made from image 1.0 have no button. `maya-update.sh` puts `maya-update-N.cpio`, `start.cfg` and `BOOTX64.EFI` on their start-up part from the Mac; the update goes in at the next start. These three name image 1.0's own partition and kernel, so they are for sticks from that image only.
+
+## Repair
+
+`make-repair.sh` makes `repair-maya-stick.sh`, for a stick whose system part is damaged. On the Mac it copies the locked part (still locked) to `~/Maya stick backup`, then writes parts 3, 2 and 1 anew and never part 4. Part 3 is image 1.0 with one file more, `/var/lib/maya/ready`: without that file the first screen would ask for a new password and `disk.make` would make a new, empty locked part. `stick/maya-again` does the rest at the first start: the room, the update, the keyboard and the time zone.

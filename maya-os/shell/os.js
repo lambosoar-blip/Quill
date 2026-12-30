@@ -6,6 +6,7 @@ var $ = function (id) { return document.getElementById(id); };
 function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
 function button(text, cls, act) { var b = el('button', cls, text); b.onclick = act; return b; }
 var ICONS = {
+  apps: '<rect x="3" y="3" width="5.6" height="5.6" rx="1.4"/><rect x="11.4" y="3" width="5.6" height="5.6" rx="1.4"/><rect x="3" y="11.4" width="5.6" height="5.6" rx="1.4"/><rect x="11.4" y="11.4" width="5.6" height="5.6" rx="1.4"/>',
   web: '<circle cx="10" cy="10" r="7.5"/><path d="M2.5 10h15M10 2.5c5 5 5 10 0 15M10 2.5c-5 5-5 10 0 15"/>',
   docs: '<path d="M2.5 5.5v10h15v-8H9.5l-2-2z"/>', file: '<path d="M5 2.5h7l3.5 3.5v11.5H5zM12 2.5V6h3.5"/>',
   picture: '<path d="M3 4h14v12H3zM3 14l4-4 3 3 3-4 4 4"/>', music: '<path d="M7.5 15V4.5l8-1.5v10.5"/><circle cx="5.7" cy="15" r="1.8"/><circle cx="13.7" cy="13.5" r="1.8"/>',
@@ -18,6 +19,7 @@ var ICONS = {
   spotify: '<circle cx="10" cy="10" r="7.5"/><path d="M6 7.800c2.900-.8 5.900-.5 8.300.9M6.500 10.500c2.400-.6 4.700-.4 6.800.8M7 13c1.900-.4 3.700-.3 5.200.6"/>',
   radio: '<rect x="2.500" y="7" width="15" height="10" rx="2"/><circle cx="7" cy="12" r="2.400"/><path d="M12.500 10.500h2.500M12.500 13.500h2.500M5 7l9.500-4"/>', bt: '<path d="M5.500 6l9 8-4.500 3.500v-15L14.500 6l-9 8"/>', lamp: '<circle cx="10" cy="10" r="3.300"/><path d="M10 2.500v1.500M10 16v1.500M2.500 10H4M16 10h1.500M4.700 4.700l1 1M14.300 14.300l1 1M15.300 4.700l-1 1M5.700 14.300l-1 1"/>',
   looks: '<path d="M10 2.500a7.500 7.500 0 1 0 0 15c1.600 0 1.900-1 1.400-2-.6-1.300.2-2.500 1.700-2.500h1.900c1.500 0 2.500-1.200 2.500-3C17.500 5.800 14.200 2.500 10 2.500z"/><path d="M6.300 9v.1M8.500 6v.1M12 6v.1M14.300 8.700v.1"/>',
+  terminal: '<rect x="2.500" y="3.500" width="15" height="13" rx="2"/><path d="M5.500 7.500l3 2.500-3 2.500M10.500 13h4"/>', stick: '<rect x="5.500" y="7" width="9" height="10.500" rx="1.800"/><path d="M7.500 7V2.500h5V7M9.300 4.700v.1M10.900 4.700v.1"/>', battery: '',
   back: '<path d="M15 4.500v11L7 10zM5 4.500v11"/>', next: '<path d="M5 4.500v11L13 10zM15 4.500v11"/>', go: '<path d="M6 4v12l10-6z"/>', hold: '<path d="M6.5 4.500v11M13.5 4.500v11"/>'
 };
 function icon(name, size) { var s = el('span'); s.style.display = 'flex'; s.innerHTML = '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 20 20">' + ICONS[name] + '</svg>'; return s; }
@@ -48,9 +50,20 @@ function pane(id, title, build, strip) {
 OS.panes = { open: pane, shut: shut, shown: function () { return shown; }, el: el, button: button, icon: icon };
 
 // ---------------------------------------------------------------- launcher
-var launch = el('div'); launch.id = 'launch'; $('side').insertBefore(launch, $('mini'));
+// The apps wait below the edge of her panel, so that her face has the room. They come up when the mouse is at the bottom
+// (or with a click on Apps, for a finger or the keyboard), and go when it leaves.
+var foot = el('div'), launch = el('div'), apps = button('', ''), going; foot.id = 'foot'; launch.id = 'launch'; apps.id = 'apps';
+apps.appendChild(icon('apps', 16)); apps.appendChild(el('span', '', 'Apps')); apps.setAttribute('aria-expanded', 'false');
+$('side').insertBefore(foot, $('mini')); [launch, apps, $('mini'), $('h-mini')].forEach(function (n) { foot.appendChild(n); });
+function drawer(yes) { clearTimeout(going); foot.classList.toggle('open', yes); apps.setAttribute('aria-expanded', String(yes)); }
+foot.onmouseenter = function () { foot.since = Date.now(); drawer(true); }; foot.onmouseleave = function () { clearTimeout(going); going = setTimeout(function () { drawer(false); }, 350); };
+apps.onpointerdown = function (e) { apps.by = e.pointerType; };   // a mouse has opened it already, by being there
+apps.onclick = function (e) { var by = e.detail ? apps.by : ''; apps.by = ''; drawer(by === 'mouse' || by === 'touch' && Date.now() - foot.since < 700 || !foot.classList.contains('open')); };
+document.addEventListener('mousedown', function (e) { if (!foot.contains(e.target)) drawer(false); });
+foot.addEventListener('keydown', function (e) { if (e.key === 'Escape' && foot.classList.contains('open')) { e.stopPropagation(); drawer(false); apps.focus(); } });
+foot.addEventListener('focusout', function (e) { if (e.relatedTarget && !foot.contains(e.relatedTarget) && !foot.matches(':hover')) drawer(false); });
 OS.app = function (a) {   // { id, name, icon, open, outside: a window of its own, after: the app it stands behind }
-  var b = tiles[a.id] = button('', '', function () { if (shown === a.id) shut(); else a.open(b); }); b.id = 'app-' + a.id;
+  var b = tiles[a.id] = button('', '', function () { if (shown === a.id) shut(); else a.open(b); if (!a.outside) drawer(false); }); b.id = 'app-' + a.id;
   b.appendChild(icon(a.icon, 20)); b.appendChild(el('span', '', a.name)); APPS.push(a); launch.insertBefore(b, a.after && tiles[a.after] ? tiles[a.after].nextSibling : null);
 };
 OS.openApp = function (id) { var a = APPS.filter(function (x) { return x.id === id; })[0]; if (a && shown !== id) a.open(tiles[id]); return !!a; };
@@ -77,10 +90,32 @@ OS.on('state', function (s) { if (s.settings.name !== name) { name = s.settings.
 var corner = el('div'), net = null, open = '';
 corner.id = 'corner';
 var time = el('span'); time.id = 'clock'; corner.appendChild(time);
-[['net', 'none', 'Internet'], ['bt', 'bt', 'Bluetooth'], ['sound', 'sound', 'Sound and screen'], ['looks', 'looks', 'Look of the chat'], ['keys', 'keys', 'Keyboard and password'], ['off', 'off', 'Switch off']].forEach(function (x) {
+[['battery', 'battery', 'Battery'], ['stick', 'stick', 'Room on the stick'], ['net', 'none', 'Internet'], ['bt', 'bt', 'Bluetooth'], ['sound', 'sound', 'Sound and screen'], ['looks', 'looks', 'Look of the chat'], ['keys', 'keys', 'Keyboard and password'], ['off', 'off', 'Switch off']].forEach(function (x) {
   var b = button('', '', function () { pop(x[0]); }); b.id = 'c-' + x[0]; b.title = x[2]; b.setAttribute('aria-label', x[2]); b.appendChild(icon(x[1])); corner.appendChild(b);
 });
 document.body.appendChild(corner);
+// Panes that put their title beside the corner leave it as much room as it takes, with or without a battery.
+function fitCorner() { document.body.style.setProperty('--corner', corner.offsetWidth + 32 + 'px'); }
+$('c-battery').classList.add('hidden'); $('c-battery').appendChild(el('span')); fitCorner(); window.addEventListener('resize', fitCorner);
+var cell = null;
+OS.on('battery', function (b) {
+  cell = b; var c = $('c-battery'), low = b && b.state === 'battery' && b.level <= 15; c.classList.toggle('hidden', !b); if (!b) { if (open === 'battery') closePop(); return fitCorner(); }
+  ICONS.battery = '<rect x="1.500" y="6" width="14.500" height="8.500" rx="2"/><path d="M18.300 9v2.500"/><rect class="fill" x="3.200" y="7.700" width="' + (11.1 * Math.max(4, b.level) / 100).toFixed(1) + '" height="5.100" rx=".8"/>' + (b.state === 'battery' ? '' : '<path class="bolt" d="M9.600 4.300l-3 6.200h4.200l-2.200 5.500"/>');
+  c.replaceChild(icon('battery', 20), c.firstChild); c.lastChild.textContent = b.level + '%'; c.classList.toggle('low', !!low); c.title = 'Battery: ' + b.level + ' percent' + (b.state === 'charging' ? ', charging' : ''); fitCorner();
+  if (open === 'battery') { closePop(); pop('battery'); }
+});
+function lookStick() { OS.hand('stick', {}, function (s) { if (!s) return; $('c-stick').classList.toggle('low', [s.files, s.system].some(function (r) { return r.used / r.total > .92; })); if ($('stick-box')) drawStick($('stick-box'), s); }); }
+function gb(n) { return n < 1e9 ? Math.round(n / 1e6) + ' MB' : (n / 1e9).toFixed(1) + ' GB'; }
+function bar(p, name, r, words) {
+  p.appendChild(el('h3', '', name)); var full = r.used / r.total, b = el('div', 'bar' + (full > .92 ? ' low' : '')), i = el('i'); i.style.width = Math.max(1, Math.min(100, 100 * full)) + '%'; b.appendChild(i); p.appendChild(b);
+  p.appendChild(el('p', 'small', gb(r.used) + ' of ' + gb(r.total) + ' used, ' + gb(r.total - r.used) + ' free. ' + words));
+}
+function drawStick(p, s) {
+  p.textContent = ''; bar(p, 'Your files', s.files, 'Locked with your start-up password.'); bar(p, 'Maya OS and its programs', s.system, 'Leave about 500 MB free here, for updates.');
+  if (s.startup) bar(p, 'Start-up part (EFI)', s.startup, 'The computer starts from here. It hardly ever changes.');
+  if (s.whole) p.appendChild(el('p', 'small', 'The stick holds ' + gb(s.whole) + ' in all.'));
+}
+setTimeout(lookStick, 20000); setInterval(lookStick, 600000);
 function closePop() { var p = document.querySelector('.pop'); if (p) p.parentNode.removeChild(p); if (open) $('c-' + open).classList.remove('on'); open = ''; }
 function pop(which) {
   var was = open; closePop(); if (was === which) return;
@@ -97,6 +132,15 @@ function leave(how) {
   Promise.resolve(OS.beforeLeaving && OS.beforeLeaving()).catch(function () {}).then(function () { OS.post('off', [how]); }); }
 OS.leave = leave;
 var PANELS = {
+  battery: function (p) {
+    var b = cell, t = b.minutes ? (b.minutes < 60 ? b.minutes + ' minutes' : Math.floor(b.minutes / 60) + ' h ' + ('0' + b.minutes % 60).slice(-2) + ' min') : '';
+    p.appendChild(el('h3', '', 'Battery')); var r = el('div', 'bar' + (b.state === 'battery' && b.level <= 15 ? ' low' : '')), i = el('i'); i.style.width = b.level + '%'; r.appendChild(i); p.appendChild(r);
+    p.appendChild(el('p', '', b.level + ' percent. ' + { charging: 'Charging' + (t ? ', full in about ' + t : '') + '.', full: 'Full and plugged in.', plugged: 'Plugged in, but not charging just now.', battery: t ? 'About ' + t + ' left at the present use.' : 'Running on the battery.' }[b.state]));
+    if (b.health || b.cycles) p.appendChild(el('h3', '', 'What it still holds'));
+    if (b.health) { var h = el('div', 'bar' + (b.health < 50 ? ' low' : '')), j = el('i'); j.style.width = b.health + '%'; h.appendChild(j); p.appendChild(h); p.appendChild(el('p', '', b.health + ' percent of what it held when it was new.')); }
+    if (b.cycles) p.appendChild(el('p', 'small', 'It has been through ' + b.cycles + ' full charge' + (b.cycles === 1 ? '' : 's') + '.'));
+  },
+  stick: function (p) { var b = el('div'); b.id = 'stick-box'; b.appendChild(el('h3', '', 'Room on the stick')); b.appendChild(el('p', 'small', 'Looking\u2026')); p.appendChild(b); lookStick(); },
   net: function (p) {
     p.appendChild(el('h3', '', 'Internet'));
     var state = el('p', 'small', net ? net.words : ''), list = el('div'); state.id = 'net-words'; list.id = 'nets'; p.appendChild(state); p.appendChild(list);
@@ -190,7 +234,8 @@ OS.on('nets', function (r) {
 });
 
 // ---------------------------------------------------------------- documents, at the right
-var at = '';
+var at = '', watched = '';   // the folder, and the file that is open
+OS.looking = function () { return shown === 'docs' ? watched : ''; };
 function shelfPane() { var p = pane('docs', ''); p.title.id = 'path'; p.title.textContent = ''; p.body.textContent = ''; return p.body; }
 function trail(path) {
   var p = $('path'), sofar = '';
@@ -199,7 +244,7 @@ function trail(path) {
 }
 function size(n) { return n < 1000 ? n + ' B' : n < 1e6 ? Math.round(n / 1000) + ' KB' : (n / 1e6).toFixed(1) + ' MB'; }
 function browse(path) {
-  var r = OS.ask('list', [path]), d = shelfPane(), shelf = el('div'); shelf.id = 'shelf'; at = r.path; trail(at);
+  var r = OS.ask('list', [path]), d = shelfPane(), shelf = el('div'); shelf.id = 'shelf'; at = r.path; watched = ''; trail(at);
   r.files.forEach(function (f) {
     var b = button('', 'file', function () { if (f.kind === 'folder') browse(f.path); else if (!OS.openFile(f)) show(f.path); });
     b.appendChild(icon({ folder: 'docs', picture: 'picture', sound: 'music', film: 'picture' }[f.kind] || 'file')); b.appendChild(el('b', '', f.name)); b.title = f.name;
@@ -210,7 +255,7 @@ function browse(path) {
   d.appendChild(shelf);
 }
 function show(path) {
-  var r = OS.ask('view', [path]), d = shelfPane(), page = el('div'), n; page.id = 'page'; at = path.split('/').slice(0, -1).join('/'); trail(path);
+  var r = OS.ask('view', [path]), d = shelfPane(), page = el('div'), n; page.id = 'page'; watched = path; at = path.split('/').slice(0, -1).join('/'); trail(path);
   if (r.kind === 'text') n = el('pre', '', r.text);
   else if (r.kind === 'picture') { n = el('img'); n.src = r.url; n.alt = ''; }
   else if (r.kind === 'film' || r.kind === 'sound') { n = el(r.kind === 'film' ? 'video' : 'audio'); n.controls = true; n.src = r.url; }

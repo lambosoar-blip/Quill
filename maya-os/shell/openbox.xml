@@ -24,6 +24,7 @@
     <application name="maya"><decor>no</decor><layer>below</layer><fullscreen>yes</fullscreen></application>
     <application class="firefox*" type="normal"><decor>no</decor><maximized>yes</maximized></application>
     <application class="Spotify" type="normal"><decor>yes</decor><maximized>yes</maximized></application>
+    <application class="Maya-terminal"><decor>yes</decor><position force="yes"><x>center</x><y>center</y></position></application>
     <application name="pulse-monitor*"><position force="yes"><x>center</x><y>center</y></position></application>
   </applications>
 </openbox_config>
