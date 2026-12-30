@@ -39,6 +39,10 @@ could also install a driver. "To undo everything", below, switches it back on.
    Your Wi-Fi password is kept in a file only your account can open, but only
    lightly scrambled, not in Apple's Keychain.
 
+IF YOU ALREADY HAVE AN EARLIER VERSION
+   Skip step 2. Open the new "Install.command" and restart. It replaces the old
+   version and keeps your saved Wi-Fi. Click Allow again if macOS asks.
+
 CONNECTED, BUT NO INTERNET
    Open "Check internet.command" the same way. It says which step fails.
 

@@ -38,6 +38,8 @@ jobs:
           git fetch -q --depth 1 https://github.com/chris1111/macOS-RTL-WIFI "$COMMIT"
           git checkout -q FETCH_HEAD
           python3 "$GITHUB_WORKSPACE/mac/Dongle/only-this-dongle.py" Driver/Info.plist
+          git apply -v "$GITHUB_WORKSPACE/mac/Dongle/gain.patch"
+          "$GITHUB_WORKSPACE/mac/Dongle/test/gain.sh" "$PWD"
       - name: Build
         run: |
           cd "$RUNNER_TEMP/driver" && ./Create_Build.tool
