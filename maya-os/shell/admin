@@ -1,0 +1,50 @@
+#!/usr/bin/python3
+# sudo for the Terminal (terminal-bin/sudo). Runs one command with full rights, after the start-up password was typed in the
+# same terminal; that counts for five minutes there. Understands the options of sudo that instructions on the web use.
+import getpass, os, pathlib, pwd, re, sys, time
+sys.path.insert(0, '/usr/lib/maya'); import disk
+ASKED = pathlib.Path('/run/maya-admin'); LONG = 300
+def about(pid):
+    s = pathlib.Path(f'/proc/{pid}/stat').read_text(); f = s[s.rindex(')') + 2:].split(); return s[s.index('(') + 1:s.rindex(')')], int(f[1]), f[19]
+def shell():
+    """The shell that sudo was typed in. Its number together with its start is its own for good."""
+    pid = os.getppid()
+    while pid > 1:
+        name, up, start = about(pid)
+        if name != 'sudo': return f'{pid}-{start}'
+        pid = up
+    return ''
+def ask():
+    ASKED.mkdir(mode=0o700, exist_ok=True); mark = ASKED / (shell() or 'none')
+    try:
+        if 0 <= time.time() - mark.stat().st_mtime < LONG: mark.touch(); return
+    except OSError: pass
+    try: os.close(os.open('/dev/tty', os.O_RDWR | os.O_NOCTTY))
+    except OSError: sys.exit('sudo: this needs a terminal in which the start-up password can be typed.')
+    for n in range(3):
+        try: w = getpass.getpass('Your start-up password: ')
+        except (EOFError, KeyboardInterrupt): sys.exit('\nsudo: stopped.')
+        if w and disk.right(w): mark.touch(mode=0o600); return
+        time.sleep(1); print('That is not the password.' + (' Is the keyboard right?' if n == 1 else ''), file=sys.stderr)
+    sys.exit(1)
+a, who, inner, env = sys.argv[1:], 'root', False, {}
+while a and (a[0].startswith('-') or re.match(r'[A-Za-z_]\w*=', a[0])):
+    o = a.pop(0)
+    if o == '--': break
+    if not o.startswith('-'): k, v = o.split('=', 1); env[k] = v
+    elif o in ('-u', '--user'): who = a.pop(0) if a else ''
+    elif o in ('-i', '-s', '--login', '--shell'): inner = True
+    elif o in ('-k', '-K'): (ASKED / (shell() or 'none')).unlink(missing_ok=True); a or sys.exit(0)
+    elif o in ('-v', '--validate'): ask(); sys.exit(0)
+    elif re.fullmatch(r'-[EHnS]+|--preserve-env(=.*)?|--set-home|--non-interactive', o): pass
+    else: sys.exit(f'sudo: Maya OS does not know the option {o}.')
+if not a and not inner: sys.exit('usage: sudo [-i] [-u user] command')
+try: u = pwd.getpwnam(who)
+except KeyError: sys.exit(f'sudo: there is no user {who}.')
+ask()
+e = {'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': u.pw_dir, 'USER': who, 'LOGNAME': who, 'SHELL': '/bin/bash', 'SUDO_USER': 'maya', 'SUDO_UID': os.environ.get('SUDO_UID', '1000'), 'SUDO_GID': os.environ.get('SUDO_GID', '1000')}
+e.update({k: os.environ[k] for k in ('TERM', 'LANG', 'LC_ALL', 'COLORTERM', 'DISPLAY') if k in os.environ}); e.update(env)
+if inner: a = ['/bin/bash', '-c', '"$@"', 'bash', *a] if a else ['/bin/bash']
+if u.pw_uid: os.initgroups(who, u.pw_gid); os.setgid(u.pw_gid); os.setuid(u.pw_uid)
+try: os.execvpe(a[0], a, e)
+except OSError as x: sys.exit(f'sudo: {a[0]}: {"command not found" if x.errno == 2 else x.strerror}')

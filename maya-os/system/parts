@@ -13,3 +13,9 @@ libusb-1.0-0
 nftables
 libnftables1
 libnftnl11
+gir1.2-vte-2.91
+libvte-2.91-0
+libvte-2.91-common
+heif-gdk-pixbuf
+libheif-plugin-libde265
+libde265-0

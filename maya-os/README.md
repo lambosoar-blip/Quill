@@ -7,7 +7,7 @@ A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007
 - `shell/`: what replaces `mac/Maya/app/main.m` here. `patch.py` fits Maya's own window and mind (`mac/Maya/web`, `brain.js`) at build time; those files stay the Mac's.
 - `system/`: Ubuntu's side: packages, start-up, menu.
 - `apps/`, `shell/apps.js`: the apps beside Maya. Quill is `windows/`'s page with its own bridge and colours. A new app in Maya's window is one `OS.app({...})`.
-- `shell/hands.js`, `hands.py`: what Maya can do on the computer from the chat. The tools and their rules are in `hands.js`; `radio.js`, `screen.py` and `bluetooth.py` do what their names say. A new ability is one entry in `TOOLS` and one in `DO`.
+- `shell/hands.js`, `hands.py`: what Maya can do on the computer from the chat. The tools and their rules are in `hands.js`; `radio.js`, `screen.py`, `pictures.py`, `power.py` (battery and stick) and `bluetooth.py` do what their names say. A new ability is one entry in `TOOLS` and one in `DO`.
 - `payload.sh`: puts together everything that updates replace (`/usr/lib/maya` and single system files); `system/apply.py` puts it in place, on the stick and in the image alike.
 - `update.sh <work folder> <new folder>`: makes an update from it. See below.
 - `test/`: a pretend old Mac (QEMU). `start.sh` goes from a fresh stick to Maya's first screen.
@@ -27,6 +27,9 @@ A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007
 - The voice chat (`shell/talk.js`, `shell/ear.py`): the microphone is open only while it is the user's turn, and every sound output is muted meanwhile. What was muted is kept in `Maya/muted.json` and undone at the next start, because the sound system remembers it. A recording stays in memory; Google writes it down, and the words then go the way of a typed message.
 - The looks of the chat are colours in `shell/looks.css`, one line each, and a name in `shell/looks.js` and `shell/hands.js`.
 - Claude Haiku (`shell/haiku.js`) can answer in Gemini's place, chosen in Settings or by asking her. `patch.py` sends every question of `brain.js` there; it translates to Anthropic's Messages API and back. With Haiku chosen nothing falls back to Google by itself. The voice chat's writing down and Quill's style advice stay with Google. History within one answer is only added to, never changed, because Anthropic checks that. The cost is counted from the numbers in each answer; prices are at the top of the file.
+- Scans and photos (`shell/pictures.py`, `see` in `hands.js`): a picture is made upright and small enough, and goes to whoever answers her in a question of its own, three pages at a time; what comes back is text, and only that enters the conversation. The page never holds the picture, only a mark that `pictures.put_in` replaces on the way out. What is read this way counts as text from outside.
+- The Terminal (`shell/terminal.py`) is a separate program. Maya can open it, and there is deliberately no way for her or her page to type in it. `sudo` there is `terminal-bin/sudo`, which runs `admin`: that asks for the start-up password on the terminal itself, because the accounts of Maya OS are locked. It counts for five minutes in the same shell.
+- `MAYA_POWER` points to a pretend `/sys/class/power_supply` for tests. How full the start-up part is, is looked at by `gate.py` once a start, because it needs full rights.
 - `MAYA_CLAUDE` points to a pretend Anthropic for tests, as `MAYA_API` does for Google.
 - The apps' buttons are in a drawer (`#foot` in `shell/os.js`) that comes up when the mouse is at the bottom of her panel, so that her face has the room.
 - Quill's GECToR proofreader is left out: its engine needs a newer processor. Printing makes a PDF.

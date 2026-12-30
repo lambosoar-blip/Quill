@@ -41,7 +41,7 @@ return {
   got: function (name, value) { if (hears[name]) hears[name](value); },
   done: function (id, status, text, location, error) { Brain.httpDone(id, status, text, location, error); },
   tell: function (name, json) {
-    if (name === 'loaded') { first = ask('first'); Brain.start(); loaded = true; post('loaded'); return draw(); }
+    if (name === 'loaded') { first = ask('first'); Brain.start(); loaded = true; window.addEventListener('load', function () { post('loaded'); }); return draw(); }   // the rest of the page may still be on its way from a slow stick
     Brain.command(name, json);
   },
   seen: function (yes) { seen = yes; Brain.setVisible(yes); Maya.awake(yes); if (yes) draw(); }

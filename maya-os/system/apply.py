@@ -53,8 +53,8 @@ try:
         os.replace(t, menu); settle()
 except OSError as e: print('menu:', e, file=sys.stderr)
 # Parts of Ubuntu that the first image lacks, as proper packages, so that they get their security updates too. From this
-# folder when they fit what is on the stick; else fresh from Ubuntu. Without them only Bluetooth, reading PDFs and the firewall are missing.
-WANTED = ('bluez', 'libspa-0.2-bluetooth', 'poppler-utils', 'nftables'); parts = sorted((here / 'parts').glob('*.deb')); info = root / 'var/lib/dpkg/info'
+# folder when they fit what is on the stick; else fresh from Ubuntu. Without them only Bluetooth, reading PDFs, the firewall, the Terminal and an iPhone's own kind of photo are missing.
+WANTED = ('bluez', 'libspa-0.2-bluetooth', 'poppler-utils', 'nftables', 'gir1.2-vte-2.91', 'heif-gdk-pixbuf', 'libheif-plugin-libde265'); parts = sorted((here / 'parts').glob('*.deb')); info = root / 'var/lib/dpkg/info'
 def has(w): return (info / f'{w}.list').exists() or (info / f'{w}:amd64.list').exists()
 def lacks(): return [w for w in WANTED if not has(w)]
 parts = [p for p in parts if not has(p.name.split('_')[0])]   # what is there may be newer already

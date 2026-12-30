@@ -210,6 +210,7 @@ OS.app({ id: 'calendar', name: 'Calendar', icon: 'calendar', open: function () {
 // ---------------------------------------------------------------- Spotify, Pulse, and updates
 OS.app({ id: 'spotify', name: 'Spotify', icon: 'spotify', outside: true, open: OS.outside('Spotify', function () { OS.post('spotify'); }) });
 OS.app({ id: 'pulse', name: 'Pulse', icon: 'pulse', outside: true, open: OS.outside('Pulse', function () { OS.post('pulse'); }) });
+OS.app({ id: 'terminal', name: 'Terminal', icon: 'terminal', outside: true, open: OS.outside('Terminal', function () { OS.post('terminal'); }) });
 var news = null, state = 'idle';
 function drawUpdate() {
   var b = $('app-update'); if (b) b.classList.toggle('news', !!(news && news.newer)); var box = $('update-box'); if (!box) return; box.textContent = '';

@@ -28,7 +28,7 @@ body{font-family:'Noto Sans',sans-serif}
 #main.wide #right{width:auto;flex:1;max-width:none}#main.wide #content{display:none}
 .pane{height:100%;display:flex;flex-direction:column;padding-top:60px;min-height:0}.pane .body{flex:1;min-height:0;display:flex;flex-direction:column}
 .pane .top{flex:none;display:flex;align-items:center;gap:6px;padding:0 14px 10px 20px}.pane .title{flex:1;min-width:0;font:400 20px/1.3 Georgia,serif;color:#f1f5f4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pane.strip{padding-top:0}.pane.strip .top{height:58px;padding:0 325px 0 20px}
+.pane.strip{padding-top:0}.pane.strip .top{height:58px;padding:0 var(--corner,325px) 0 20px}
 #path{font:inherit;color:#9fabad}#path button{border:0;background:none;padding:2px 3px;color:#a9d6d2;cursor:pointer;outline:none}#path button:hover{text-decoration:underline}
 .pane .tool{border:0;background:none;border-radius:8px;padding:6px 8px;color:#9fabad;cursor:pointer;outline:none}.pane .tool:hover,.pane .tool:focus-visible{background:#22353a;color:#f1f5f4}
 #shelf{flex:1;overflow-y:auto;padding:0 12px 20px;min-height:0}
@@ -67,3 +67,6 @@ input[type=range]{-webkit-appearance:none;height:4px;border-radius:2px;backgroun
 /* 1.4: small screens, and the size of everything */
 .sizes{display:flex;align-items:center;gap:10px}.sizes .button{margin:0;min-width:42px}.sizes span{min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
 @media(max-width:1250px){#hello{padding-top:62px}}
+/* 1.6: battery, and the room on the stick */
+#corner .hidden{display:none}#c-battery{font-size:13px;font-variant-numeric:tabular-nums}#corner #c-battery .fill{fill:currentColor;stroke:none}#corner #c-battery .bolt{stroke:#f1f5f4;stroke-width:1.500}#corner button.low{color:#e2b36b}
+.bar{height:8px;border-radius:4px;background:#26343a;overflow:hidden}.bar i{display:block;height:100%;border-radius:4px;background:#8fb9b8}.bar.low i{background:#e2b36b}.bar+p{margin:8px 0 0}

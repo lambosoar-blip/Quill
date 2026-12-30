@@ -100,7 +100,9 @@ class Gate(Gtk.Window):
             print('gate:', repr(e), getattr(e, 'stderr', ''), file=sys.stderr, flush=True)
             GLib.idle_add(self.done, False, str(getattr(e, 'stderr', '') or e)[:300])
     def done(self, ok, problem):
-        if ok: Gtk.main_quit(); return
+        if ok:
+            if not self.lock: disk.startup()
+            Gtk.main_quit(); return
         self.busy(False)
         if problem: self.say(('The stick could not be prepared: ' if self.new else 'Your files could not be opened: ') + problem, True)
         else: self.word.set_text(''); self.word.grab_focus(); self.say('That is not the password. Is the keyboard right?', True)

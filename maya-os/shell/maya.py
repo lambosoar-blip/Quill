@@ -8,13 +8,13 @@ from gi.repository import Gdk, GLib, Gtk, WebKit2
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bluetooth, ear, hands, keyboards, screen, size, updates
+import bluetooth, ear, hands, keyboards, pictures, power, screen, size, updates
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path(os.environ.get('MAYA_FILES') or pathlib.Path.home()).resolve()
 HERS = HOME / 'Maya'
 FIRST = HERS / '.first.json'          # what was pasted in Terminal, until it has been used
-PICTURES = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp', '.avif'}
+PICTURES = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp', '.avif', '.heic', '.heif', '.tif', '.tiff'}
 SOUNDS = {'.mp3', '.m4a', '.ogg', '.oga', '.wav', '.flac', '.opus', '.aac'}
 FILMS = {'.mp4', '.webm', '.mkv', '.mov', '.m4v', '.ogv'}
 TEXTS = {'.txt', '.md', '.csv', '.log', '.json', '.srt', '.ini', '.py', '.js', '.css', '.xml', '.html', '.htm', '.rtf'}
@@ -99,7 +99,7 @@ def unlock(enc, mac, ident, blob):
 
 class Stay(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a): return None
-def fetch(method, url, headers, body, follow):
+def fetch(method, url, headers, body, follow, head=''):
     """(status, text, location, problem). The number at the end of a problem is the Mac's, because brain.js knows those."""
     if not re.match(r'https?://', url): return 0, '', '', 'bad address'
     def read(r):
@@ -113,7 +113,7 @@ def fetch(method, url, headers, body, follow):
         opener = urllib.request.build_opener() if follow else urllib.request.build_opener(Stay)
         # Haiku may search the web several times before it says anything
         # Gemini sends its answer in one go: a model that is silent for this long is stuck, and brain.js asks another
-        with opener.open(q, timeout=40 if ':generateContent' in url else 180 if url.endswith('/v1/messages') else 90 if follow else 12) as r: return read(r)
+        with opener.open(q, timeout=(150 if '@@picture' in head else 40) if ':generateContent' in url else 180 if url.endswith('/v1/messages') else 90 if follow else 12) as r: return read(r)
     except urllib.error.HTTPError as e:
         try: return read(e)
         except Exception as x: return 0, '', '', f'{x} (-1005)'
@@ -162,9 +162,9 @@ def join(name, word):
 
 class Maya:
     def __init__(self):
-        hands.m = bluetooth.m = ear.m = sys.modules[__name__]; bluetooth.tell = ear.tell = self.later
+        hands.m = bluetooth.m = ear.m = pictures.m = sys.modules[__name__]; bluetooth.tell = ear.tell = self.later
         self.http = threading.BoundedSemaphore(8)
-        self.voice = self.warm = None; self.speaking = ''; self.loaded = False; self.active = True; self.net = None; self.crashes = 0
+        self.voice = self.warm = None; self.speaking = ''; self.loaded = False; self.active = True; self.net = self.cell = None; self.crashes = 0
         HERS.mkdir(parents=True, exist_ok=True, mode=0o700)
         for n in ('Documents', 'Downloads', 'Pictures', 'Music'): (HOME / n).mkdir(exist_ok=True)
         self.background(ear.unmute)   # in case the computer was switched off while she listened
@@ -234,6 +234,10 @@ class Maya:
         def look():
             n = net_state()
             if n != self.net or n['online'] and FIRST.exists() or now: self.net = n; self.later('OS.got', 'net', n)
+            b = power.battery()
+            if b != self.cell or now: self.cell = b; self.later('OS.got', 'battery', b)
+            w = power.low(b)
+            if w: self.do_notify('Battery', w)
         if self.loaded: self.background(look)
         return True
 
@@ -270,7 +274,8 @@ class Maya:
             if k == 'text': return {'kind': 'text', 'text': read_text(p)}
             if k == 'words': return {'kind': 'text', 'text': words_of(p)}
         except (OSError, KeyError, zipfile.BadZipFile): return {'kind': 'text', 'text': 'This file could not be opened.'}
-        return {'kind': k, 'url': p.as_uri()}
+        try: return {'kind': k, 'url': pictures.shown(p) if p.suffix.lower() in pictures.OLD else p.as_uri()}
+        except Exception: return {'kind': 'text', 'text': 'This picture could not be opened.'}
     def ask_find(self, folder, words):
         if inside(words).is_file() and shown(inside(words)): return str(inside(words).relative_to(HOME))
         root = HOME / folder.capitalize() if folder and (HOME / folder.capitalize()).is_dir() else HOME
@@ -324,7 +329,9 @@ class Maya:
         keep(p, old + GLib.DateTime.new_now_local().format('%F %T') + '  ' + str(line) + '\n')
     def do_http(self, ident, method, url, headers, body, follow):
         def go():
-            with self.http: out = fetch(method, url, json.loads(headers), ear.put_in(body) if ':generateContent' in url else body, follow)
+            seen = '@@picture' if '"data":"@@picture-' in body else ''   # a page full of words takes longer to write down
+            whole = pictures.put_in(body) if seen else ear.put_in(body) if ':generateContent' in url else body
+            with self.http: out = fetch(method, url, json.loads(headers), whole, follow, seen)
             self.later('OS.done', ident, *out)
         self.background(go)
     def do_notify(self, title, text): subprocess.Popen(['notify-send', '-a', 'Maya', '--', title, html.escape(text)], **QUIET)
@@ -332,6 +339,7 @@ class Maya:
         if url and re.match(r'https?://', url): subprocess.Popen(['/usr/lib/maya/web-browser', url], start_new_session=True, **QUIET)
         else: subprocess.Popen(['/usr/lib/maya/web-browser'], start_new_session=True, **QUIET)
     def do_spotify(self): subprocess.Popen(['/usr/lib/maya/spotify'], start_new_session=True, **QUIET)
+    def do_terminal(self): subprocess.Popen(['/usr/lib/maya/terminal.py'], start_new_session=True, **QUIET)
     def do_pulse(self): subprocess.Popen(['pulse-monitor'], start_new_session=True, **QUIET)
     def do_gemini(self, ident, url, headers, body):
         def go():
@@ -347,7 +355,7 @@ class Maya:
             except Exception: r = {'error': 'offline'}
             self.later('OS.got', 'quill', [ident, r])
         self.background(go)
-    HANDS = {'files': hands.find, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'windows': hands.windows, 'elsewhere': hands.elsewhere, 'stations': hands.stations,
+    HANDS = {'files': hands.find, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'battery': power.battery_words, 'stick': power.stick, 'stickWords': power.stick_words, 'windows': hands.windows, 'elsewhere': hands.elsewhere, 'stations': hands.stations,
              'screen': screen.change, 'screenNow': screen.now, 'sizeNow': size.now, 'size': lambda size=None: Maya.me.resize(size), 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.leave, 'btForget': bluetooth.forget, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose}
     def do_hand(self, ident, name, args):   # slow things for hands.js; the answer comes back as OS.got('hand', …)
         def go():

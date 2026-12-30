@@ -38,7 +38,7 @@ function shape(body, light) {
   out.messages = body.contents.map(function (c) {
     if (c.claude) return { role: 'assistant', content: c.claude };
     return { role: c.role === 'model' ? 'assistant' : 'user', content: c.parts.map(function (p) {
-      return p.functionResponse ? { type: 'tool_result', tool_use_id: p.functionResponse.id, content: String(p.functionResponse.response.result || 'No answer.') } : { type: 'text', text: p.text || '-' };
+      return p.functionResponse ? { type: 'tool_result', tool_use_id: p.functionResponse.id, content: String(p.functionResponse.response.result || 'No answer.') } : p.inlineData ? { type: 'image', source: { type: 'base64', media_type: p.inlineData.mimeType, data: p.inlineData.data } } : { type: 'text', text: p.text || '-' };
     }) };
   });
   return out;
