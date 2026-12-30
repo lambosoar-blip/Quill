@@ -18,7 +18,7 @@ const MODELS = {
   },
   haiku: {
     name: 'Claude Haiku', create: key => createHaiku(key, countCost), setting: 'claudeKey', company: 'Anthropic', link: 'https://platform.claude.com/settings/keys', get: 'Get a key from Anthropic',
-    print: 'Haiku is paid from your credit at Anthropic, well under a cent for each reply. Settings shows what it has cost this month.',
+    print: 'Haiku is paid from your credit at Anthropic, well under a cent for each reply. A web search costs one cent more. Settings shows what it has cost this month.',
     privacy: `${SENDS} Anthropic with every reply, and nothing goes to Google. Anthropic normally deletes them within 30 days, but may keep them longer if they seem to break its rules.`
   }
 };
@@ -174,16 +174,16 @@ function labelPlace() {
 }
 // Haiku's price, counted here from what Anthropic reports with each answer.
 const month = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
-function countCost(dollars) {
+function countCost(dollars, searches) {
   const now = costs[month()] || { dollars: 0, answers: 0 };
-  costs = Object.fromEntries(Object.entries({ ...costs, [month()]: { dollars: now.dollars + dollars, answers: now.answers + 1 } }).sort().slice(-12));
+  costs = Object.fromEntries(Object.entries({ ...costs, [month()]: { dollars: now.dollars + dollars, answers: now.answers + 1, searches: (now.searches || 0) + searches } }).sort().slice(-12));
   const value = costs; write(() => db.put('settings', { key: 'costs', value }));
   labelCost();
 }
 function labelCost() {
-  const spent = costs[month()]?.dollars || 0;
+  const { dollars: spent = 0, searches = 0 } = costs[month()] || {};
   $('haiku-cost').classList.toggle('hidden', !keys.haiku && !spent);
-  $('haiku-cost').textContent = !spent ? 'Haiku has cost nothing this month.' : `Haiku has cost ${spent < 0.01 ? 'less than a cent' : `$${spent.toFixed(2)}`} this month, by Maya’s own count. Anthropic’s page has the exact bill.`;
+  $('haiku-cost').textContent = !spent ? 'Haiku has cost nothing this month.' : `Haiku has cost ${spent < 0.01 ? 'less than a cent' : `$${spent.toFixed(2)}`} this month${searches ? `, with ${searches} web search${searches === 1 ? '' : 'es'}` : ''}, by Maya’s own count. Anthropic’s page has the exact bill.`;
 }
 function labelKeys() { for (const name in MODELS) $(`${name}-key-state`).textContent = keys[name] ? 'Saved' : 'None'; labelCost(); }
 
@@ -412,7 +412,10 @@ async function answer() {
     $('messages').append(node);
     activeAssistantNode = node;
     let received = false;
+    const sources = [];
     for await (const chunk of stream) {
+      if (chunk.searching) setStatus(`${MODELS[currentModel].name} · searching the web`, 'busy');
+      if (chunk.source && !sources.some(s => s.url === chunk.source.url)) sources.push(chunk.source);
       const piece = chunk.choices?.[0]?.delta?.content || '';
       if (!piece) continue;
       received = true;
@@ -422,7 +425,7 @@ async function answer() {
       scrollToBottom();
     }
     if (!received) assistant.content = 'I lost that one. Say it again?';
-    if (savedNow.length) assistant.more = { saved: savedNow };
+    if (savedNow.length || sources.length) assistant.more = { ...(savedNow.length && { saved: savedNow }), ...(sources.length && { sources: sources.slice(0, 6) }) };
     messages.push(assistant);
     await db.put('messages', assistant);
     if (assistant.more) drawLater = true;
@@ -743,7 +746,7 @@ function herDays() {
   return `\n\nYOUR WORLD\n${String(theirs['p:world'] || 'Not described.').slice(0, 6000)}`
     + `\n\nUNDER WAY\n${(theirs['p:life'] || []).map(t => `- ${t.name}: ${t.state}`).join('\n') || '- Nothing in particular.'}`
     + `\n\nYOUR DIARY, NEWEST LAST\n${diary || 'Nothing yet.'}`
-    + '\n\nThis is your own imagined life. Mention it when it fits, never as a list, and do not add large events to it. What the diary says you read, with a link, is real. You write the diary and look things up on the user\u2019s Mac; here you cannot look things up on the web, so say so if asked.';
+    + '\n\nThis is your own imagined life. Mention it when it fits, never as a list, and do not add large events to it. What the diary says you read, with a link, is real. You write the diary and look things up on the user\u2019s Mac.' + (currentModel === 'gemini' ? ' Here you cannot look things up on the web, so say so if asked.' : '');
 }
 $('show-sync').addEventListener('click', () => { showSync(); openPanel('sync-panel'); together.sync(); });
 // ---- Tasks and reminders (tasks.js, reminders.js). They live in `theirs`, next to what came from the Mac.

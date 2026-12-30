@@ -73,7 +73,7 @@ try {
   // a talk: what was private stays, the notes go along, and nothing that Haiku refuses to take
   t.asked.length = 0; assert.equal(await t.say('Good evening'), 'Hello there.');
   const { b, headers: h } = t.asked[0]; assert.deepEqual(b.messages, [{ role: 'user', content: 'Good evening' }]); assert.match(b.system, /Dry and kind[\s\S]*Likes vanilla/); assert.equal(h['x-api-key'], KEY); assert.equal(b.model, 'claude-haiku-5-5');
-  for (const no of ['temperature', 'top_p', 'thinking']) assert(!(no in b)); assert.equal(b.tools[0].input_schema.type, 'object');
+  for (const no of ['temperature', 'top_p', 'thinking']) assert(!(no in b)); assert.equal(b.tools[1].input_schema.type, 'object');
   // a reminder: the call goes back with her thinking untouched
   t.asked.length = 0; const day = new Date(Date.now() + 864e5).toLocaleDateString('sv');
   t.answer = q => typeof q.messages.at(-1).content === 'string' ? stream('One moment.', { name: 'save_task', input: { title: 'Call Hery', what: 'Call Hery.', kind: 'remind', every: 'once', date: day, time: '09:00' } }) : stream('Tomorrow at nine, then.');
@@ -81,15 +81,32 @@ try {
   const back = t.asked[1].b.messages.slice(-2); assert.deepEqual(back[0].content.map(c => c.type), ['thinking', 'text', 'tool_use']); assert.equal(back[0].content[0].signature, 'sig'); assert.match(back[1].content[0].content, /^Saved: /); assert.equal(back[1].content[0].tool_use_id, 'toolu_1');
   // a call that was cut off is not carried out
   t.answer = () => stream('Let me', { name: 'save_task', input: { title: 'No', what: 'No', kind: 'remind', every: 'once', date: day, time: '10:00' } }, 'max_tokens'); assert.equal(await t.say('And at ten'), 'Let me');
+  // a search: what she found is told with its sources, a pause in the middle is gone on from, and everything goes back untouched
+  const found = (index, extra = []) => [{ type: 'content_block_start', index, content_block: { type: 'server_tool_use', id: 's1', name: 'web_search', input: {} } }, { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: '{"query":"vanilla price"}' } }, ...extra];
+  const result = { type: 'web_search_tool_result', tool_use_id: 's1', content: [{ type: 'web_search_result', title: 'Vanilla', url: 'https://example.com/v', encrypted_content: 'xyz' }] };
+  const raw = (events, usage, stop) => ({ status: 200, headers, contentType: 'text/event-stream', body: [{ type: 'message_start', message: { usage: { input_tokens: 5000 } } }, ...events, { type: 'message_delta', delta: { stop_reason: stop }, usage }].map(e => `data: ${JSON.stringify(e)}\n\n`).join('') });
+  const text = (index, words, cited) => [{ type: 'content_block_start', index, content_block: { type: 'text', text: '' } }, ...(cited ? [{ type: 'content_block_delta', index, delta: { type: 'citations_delta', citation: { type: 'web_search_result_location', url: 'https://example.com/v', title: 'Vanilla news', encrypted_index: 'i', cited_text: 'c' } } }] : []), { type: 'content_block_delta', index, delta: { type: 'text_delta', text: words } }];
+  t.asked.length = 0; let part = 0;
+  t.answer = () => part++ ? raw([{ type: 'content_block_start', index: 0, content_block: result }, ...text(1, 'It fell to '), ...text(2, 'fifty dollars', true), ...text(3, ' a kilo.')], { output_tokens: 90, server_tool_use: { web_search_requests: 1 } }, 'end_turn') : raw([...text(0, 'Let me look.'), ...found(1)], { output_tokens: 40 }, 'pause_turn');
+  assert.equal(await t.say('What does vanilla cost now?'), 'Let me look.\n\nIt fell to fifty dollars a kilo.Vanilla news'); await t.shot('5-search');
+  assert.deepEqual(t.asked[0].b.tools.map(x => x.name), ['web_search', 'save_task', 'delete_task']); assert.match(t.asked[0].b.system, /SEARCHING THE WEB/);
+  assert.deepEqual(t.asked[1].b.messages.at(-1), { role: 'assistant', content: [{ type: 'text', text: 'Let me look.' }, { type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'vanilla price' } }] });
+  // a search and a reminder in one answer: the search goes back whole, with its sources, before the reminder's result
+  t.asked.length = 0; part = 0;
+  t.answer = () => part++ ? stream('Done.') : raw([...found(0, [{ type: 'content_block_start', index: 1, content_block: result }]), ...text(2, 'Fifty.', true), { type: 'content_block_start', index: 3, content_block: { type: 'tool_use', id: 'u', name: 'delete_task', input: {} } }, { type: 'content_block_delta', index: 3, delta: { type: 'input_json_delta', partial_json: '{"id":"none"}' } }], { output_tokens: 9, server_tool_use: { web_search_requests: 1 } }, 'tool_use');
+  assert.match(await t.say('Both'), /^Fifty\.\s+Done\./); const whole = t.asked[1].b.messages.at(-2).content; assert.deepEqual(whole[1], result); assert.equal(whole[2].citations[0].encrypted_index, 'i'); assert.equal(t.asked[1].b.messages.at(-1).content[0].tool_use_id, 'u');
   // troubles: a busy moment is waited out, the others are said, and Google is never asked instead
   let n = 0; t.answer = () => n++ ? stream('Here I am.') : refuse(529, 'overloaded_error', 'Overloaded'); assert.equal(await t.say('Busy?'), 'Here I am.');
   t.answer = () => stream('I would', null, 'refusal'); assert.match(await t.say('Refused?'), /Anthropic would not let me answer that/);
   t.answer = () => refuse(400, 'invalid_request_error', 'Your credit balance is too low'); assert.match(await t.say('No money?'), /credit at Anthropic is used up/);
+  // searches switched off at Anthropic: she answers all the same, and does not ask for them again
+  t.answer = q => q.tools.some(x => x.name === 'web_search') ? refuse(400, 'invalid_request_error', 'Web search is not enabled for this organization.') : stream('Without the web, then.');
+  t.asked.length = 0; assert.equal(await t.say('No web?'), 'Without the web, then.'); assert.equal(await t.say('Again?'), 'Without the web, then.'); assert.equal(t.asked.length, 3); assert(!/SEARCHING THE WEB/.test(t.asked[2].b.system));
   assert.equal(t.google.length, 0);
 
   // she wakes by herself next time; Settings tells the cost; and Gemini takes over only when chosen
   t.answer = () => stream('Hello there.'); await p.reload(); await p.waitForSelector('#app:not(.hidden)'); await p.click('#menu-button'); await sleep(400);
-  assert.match(await p.textContent('#haiku-cost'), /less than a cent/); assert.equal(await p.textContent('#haiku-key-state'), 'Saved'); await t.shot('4-settings');
+  assert.match(await p.textContent('#haiku-cost'), /\$0\.03 this month, with 2 web searches/); assert.equal(await p.textContent('#haiku-key-state'), 'Saved'); await t.shot('4-settings');
   await p.selectOption('#model-select', 'gemini'); await p.click('#switch-model'); await until('Gemini', async () => /GEMINI · SENT TO GOOGLE/.test(await p.textContent('#footnote'))); assert.match(t.dialogs.at(-1), /go to Google/);
   t.asked.length = 0; assert.equal(await t.say('And you?'), 'Google here.'); assert.equal(t.asked.length, 0); assert(!JSON.stringify(t.google).includes('private thing'));
   await p.click('#menu-button'); await p.click('#forget-haiku'); await until('no key', async () => await p.textContent('#haiku-key-state') === 'None'); await p.selectOption('#model-select', 'haiku'); await p.click('#switch-model'); assert.match(await p.textContent('#model-status'), /needs a key first/);
