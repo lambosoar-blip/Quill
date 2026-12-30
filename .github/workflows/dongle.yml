@@ -43,7 +43,7 @@ jobs:
         run: |
           P="$RUNNER_TEMP/out/Dongle for Big Sur/parts"
           B="$P/macOS-RTL-WIFI.kext/Contents/MacOS/macOS-RTL-WIFI"
-          file "$B"; otool -l "$B" | grep -A4 -E 'LC_VERSION_MIN|LC_BUILD_VERSION'
+          file "$B"; otool -l "$B" | grep -A3 ' cmd LC'
           otool -l "$P/RTLWiFiBar.app/Contents/MacOS/RTLWiFiBar" | grep -A4 LC_BUILD_VERSION
           nm -u "$B" | sed 's/^ */NEEDS /'
           kmutil libraries -p "$P/macOS-RTL-WIFI.kext" 2>&1 | tail -30 || true
