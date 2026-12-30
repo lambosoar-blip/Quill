@@ -15,6 +15,7 @@ def there(path):
     t = str(path).strip().strip('/'); p = m.inside(t)
     if not t or p == m.HOME: return f'"{path}" is not a file or folder of the user.'
     if any(x.startswith('.') for x in p.relative_to(m.HOME).parts): return f'"{path}" is hidden and stays as it is.'
+    if p.exists() and m.HERS in p.parents and not m.shown(p): return f'{p.name} holds settings and keys of Maya OS. It is closed to you.'
     if p.exists(): return p
     same = [q for q in walk(m.HOME) if q.name.lower() == p.name.lower()]
     return same[0] if len(same) == 1 else f'There is no "{path}".' if not same else f'There are several called "{p.name}": ' + '; '.join(rel(q) for q in same[:8])

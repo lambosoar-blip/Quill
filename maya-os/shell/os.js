@@ -92,7 +92,9 @@ document.addEventListener('keydown', function (e) { if (e.key === 'Escape') clos
 OS.wifi = function (name) { wanted = name; if (open !== 'net') pop('net'); else OS.post('scan'); };
 var wanted = '';
 // Unsaved writing in Quill is kept aside first; it comes back at the next start.
-function leave(how) { Promise.resolve(OS.beforeLeaving && OS.beforeLeaving()).catch(function () {}).then(function () { OS.post('off', [how]); }); }
+function leave(how) {
+  if (how === 'sleep') { if (OS.talking && OS.talking()) OS.talk.stop(); if (OS.radio && OS.radio.on()) OS.radio.stop(); if (OS.player && OS.player.on()) OS.player.pause(); OS.hand('elsewhere', { do: 'pause' }, function () { OS.post('off', ['sleep']); }); return; }
+  Promise.resolve(OS.beforeLeaving && OS.beforeLeaving()).catch(function () {}).then(function () { OS.post('off', [how]); }); }
 OS.leave = leave;
 var PANELS = {
   net: function (p) {
@@ -110,6 +112,9 @@ var PANELS = {
       if (n.lamp) under.appendChild(button(n.way === 'light' ? 'The screen doesn\u2019t get darker' : 'Use the lamp of the screen again', 'link', function () { OS.hand('screen', { level: +b.value, way: n.way === 'light' ? 'picture' : 'light' }, look); }));
     }); }
     b.oninput = function () { clearTimeout(late); late = setTimeout(function () { OS.hand('screen', { level: +b.value }); }, 120); }; look(); OS.microphones(p);
+    var h = el('h3', '', 'Size of everything'), row = el('div', 'sizes'); p.insertBefore(h, under.nextSibling); p.insertBefore(row, h.nextSibling);
+    function sizes(s) { if (!s) return; row.textContent = ''; [['\u2212', 'Smaller', s.size - 25], ['+', 'Larger', s.size + 25]].forEach(function (x, i) { var b = button(x[0], 'button', function () { OS.hand('size', { size: x[2] }, sizes); }); b.setAttribute('aria-label', x[1]); row.appendChild(b); if (!i) row.appendChild(el('span', '', s.size + '%')); }); if (s.size !== s.fitting) row.appendChild(button('What fits', 'link', function () { OS.hand('size', { size: null }, sizes); })); }
+    OS.hand('sizeNow', {}, sizes);
   },
   bt: function (p) {
     p.appendChild(el('h3', '', 'Bluetooth')); var words = el('p', 'small'), list = el('div'); p.appendChild(words); p.appendChild(list);
@@ -135,7 +140,7 @@ var PANELS = {
     p.appendChild(el('h3', '', 'Start-up password'));
     var f = ['The one you use now', 'The new one', 'The new one again'].map(function (w) { var i = el('input', 'field'); i.type = 'password'; i.placeholder = w; i.setAttribute('aria-label', w); i.style.margin = '6px 0'; p.appendChild(i); return i; });
     var word = el('p', 'problem'), go = button('Change it', 'button', function () {
-      if (f[1].value.length < 6) { word.textContent = 'Use at least 6 characters.'; return; }
+      if (f[1].value.length < 10 || /^[\d\s]*$/.test(f[1].value)) { word.textContent = 'Use at least 10 characters, and not only numbers. Three or four words that have nothing to do with each other are good.'; return; }
       if (f[1].value !== f[2].value) { word.textContent = 'The two new ones are not the same.'; return; }
       go.disabled = true; word.textContent = ''; OS.post('password', [f[0].value, f[1].value]);
     });
@@ -143,9 +148,10 @@ var PANELS = {
   },
   off: function (p) {
     p.appendChild(el('h3', '', 'Good night?'));
-    p.appendChild(button('Switch off', 'button main', function () { leave('poweroff'); }));
+    p.appendChild(button('Sleep', 'button main', function () { closePop(); leave('sleep'); }));
+    p.appendChild(button('Switch off', 'button', function () { leave('poweroff'); }));
     p.appendChild(button('Start again', 'button', function () { leave('reboot'); }));
-    p.appendChild(el('p', 'small', 'Wait until the screen is black before you take the stick out.'));
+    p.appendChild(el('p', 'small', 'Asleep: leave the stick in. A key or the power button wakes the computer, and it asks for your password.')); p.appendChild(el('p', 'small', 'Switched off: wait until the screen is black before you take the stick out.'));
   }
 };
 OS.on('password', function (problem) { if (!$('pass-word')) return; $('pass-go').disabled = false; $('pass-word').textContent = problem || 'Changed.'; });

@@ -1,0 +1,10 @@
+[Unit]
+Description=Maya OS: closed to other computers
+ConditionPathExists=/usr/sbin/nft
+DefaultDependencies=no
+After=local-fs.target systemd-modules-load.service
+Before=NetworkManager.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/maya-firewall.nft

@@ -5,7 +5,7 @@ SRC=$(cd "$(dirname "$0")" && pwd); REPO=$(dirname "$SRC"); W=$1; P=$W/payload; 
 rm -rf "$P"; mkdir -p "$M" "$T"/{etc/{systemd/system,polkit-1/rules.d,firefox/policies,sudoers.d},usr/{bin,lib,share/{hunspell,doc/maya-os}}}
 [ -d "$W/node/node_modules/marked" ] || { mkdir -p "$W/node"; (cd "$W/node" && npm i --silent esbuild@0.28.2 marked@18.4.2 jszip@3.10.2); }
 python3 "$SRC/shell/patch.py" "$REPO" "$M/web" "$W/node/node_modules/.bin/esbuild"
-cp "$SRC"/shell/{maya,gate,disk,keyboards,voice,updates,hands,screen,bluetooth,ear}.py "$SRC"/shell/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session,openbox.xml} "$M/"; cp "$SRC/VERSION" "$M/version"
+cp "$SRC"/shell/{maya,gate,disk,keyboards,voice,updates,hands,screen,size,bluetooth,ear}.py "$SRC"/shell/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session,openbox.xml,update.pub} "$M/"; cp "$SRC/VERSION" "$M/version"
 chmod 755 "$M"/{maya,gate,screen}.py "$M"/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session}
 python3 -c "
 from PIL import Image, ImageDraw
@@ -28,5 +28,15 @@ printf '[Unit]\nConditionPathExists=/run/maya/bluetooth-on\n' > "$T/etc/systemd/
 echo '# Maya OS: nothing switches the Bluetooth chip by itself, see /usr/lib/maya/bluetooth-switch' > "$T/etc/udev/rules.d/97-hid2hci.rules"
 echo 'SUBSYSTEM=="backlight", ACTION=="add", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod g+w /sys/class/backlight/%k/brightness"' > "$T/etc/udev/rules.d/90-maya-screen.rules"
 echo 'bluez_monitor.properties["with-logind"] = false' > "$T/etc/wireplumber/bluetooth.lua.d/51-maya.lua"
-mkdir -p "$W/parts"; ls "$W"/parts/bluez_* >/dev/null 2>&1 || (cd "$W/parts" && apt-get download -qq $(cat "$SRC/system/parts"))
+# Closed to other computers; a tap on a touchpad; the password before sleep; Ubuntu's fixes soon after the start, because
+# a stick is rarely on for the twelve hours in which Ubuntu picks a moment
+cp "$SRC/system/firewall.nft" "$T/etc/maya-firewall.nft"
+d() { mkdir -p "$T/etc/systemd/system/$1.d"; printf "$2" > "$T/etc/systemd/system/$1.d/maya.conf"; }
+mkdir -p "$T/etc/X11/xorg.conf.d"; cp "$SRC/system/touchpad.conf" "$T/etc/X11/xorg.conf.d/50-maya-touchpad.conf"
+d NetworkManager.service '[Unit]\nWants=maya-firewall.service\nAfter=maya-firewall.service\n'
+for s in systemd-suspend systemd-suspend-then-hibernate; do d $s.service '[Unit]\nRequires=maya-lock.service\nAfter=maya-lock.service\n'; done
+d apt-daily.timer '[Timer]\nOnCalendar=\nPersistent=false\nRandomizedDelaySec=2min\nOnBootSec=8min\nOnUnitActiveSec=12h\n'
+d apt-daily-upgrade.timer '[Timer]\nOnCalendar=\nPersistent=false\nRandomizedDelaySec=2min\nOnBootSec=15min\nOnUnitActiveSec=12h\n'
+for s in apt-daily apt-daily-upgrade; do d $s.service '[Service]\nNice=15\nIOSchedulingClass=idle\n'; done
+mkdir -p "$W/parts"; ls "$W"/parts/bluez_* "$W"/parts/nftables_* >/dev/null 2>&1 || (cd "$W/parts" && apt-get download -qq $(cat "$SRC/system/parts"))
 cp -r "$W/parts" "$P/parts"; cp "$SRC/system/apply.py" "$P/"

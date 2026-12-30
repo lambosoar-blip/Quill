@@ -2,7 +2,7 @@
 """Puts an update in place: run as root inside Maya OS, from the update's own folder (made by payload.sh).
 tree/ holds single files of the system, maya/ the new /usr/lib/maya without the voices, which stay.
 Every step is whole or not there at all, so that a power cut leaves something that starts."""
-import ctypes, os, pathlib, pwd, shutil, subprocess, sys
+import ctypes, fcntl, os, pathlib, pwd, re, shutil, subprocess, sys
 here = pathlib.Path(__file__).resolve().parent; root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '/')
 lib = root / 'usr/lib'; now, new, state = lib / 'maya', lib / 'maya.other', root / 'var/lib/maya'
 os.umask(0o022)
@@ -24,10 +24,40 @@ if now.exists():
     if ctypes.CDLL(None, use_errno=True).syscall(316, -100, os.fsencode(now), -100, os.fsencode(new), 2): sys.exit(os.strerror(ctypes.get_errno()))   # renameat2, exchange
 else: new.rename(now)
 os.sync()
+# The start-up menu, on sticks made before 1.4: no driver for NVIDIA, on which some laptops stop, and a line more.
+menu = root / 'boot/grub/grub.cfg'
+def settle():
+    """The first program on the stick reads the files without the notes that Linux keeps of recent changes. Holding the
+    whole disk still for a moment writes all of it to its place. A second process lets go again, whatever happens here."""
+    os.sync(); d = os.open(root, os.O_RDONLY); child = os.fork()
+    if not child:
+        import time; time.sleep(5)
+        try: fcntl.ioctl(d, 0xC0045878, 0)   # FITHAW
+        except OSError: pass
+        os._exit(0)
+    try: fcntl.ioctl(d, 0xC0045877, 0); fcntl.ioctl(d, 0xC0045878, 0)   # FIFREEZE, FITHAW
+    except OSError as e: print('settle:', e, file=sys.stderr)
+    os.kill(child, 9); os.waitpid(child, 0); os.close(d)
+def better(text):
+    """None when it is not the menu we know, or up to date."""
+    e = re.findall(r"^menuentry '([^']*)' \{\n(.*?)^\}\n?", text, re.M | re.S)
+    if 'modprobe.blacklist=nouveau' in text or [n for n, _ in e] != ['Maya OS', 'Maya OS, simple picture']: return
+    a, b = e[0][1], e[1][1]
+    if a.count(' ro rootwait ') != 1 or b.count(' nomodeset efi=noruntime ') != 1: return
+    return text.replace(a, a.replace(' ro rootwait ', ' ro rootwait modprobe.blacklist=nouveau ')).rstrip('\n') + "\nmenuentry 'Maya OS, simple picture for a PC' {\n  set gfxpayload=1920x1080,1920x1200,2560x1440,1680x1050,1600x900,1366x768,1440x900,1280x800,keep\n" + b.replace(' efi=noruntime ', ' ') + '}\n'
+try:
+    text = better(menu.read_text()) if menu.exists() else None
+    if text:
+        t = menu.with_name('.grub.new'); t.write_text(text)
+        with open(t, 'rb') as f: os.fsync(f.fileno())
+        os.replace(t, menu); settle()
+except OSError as e: print('menu:', e, file=sys.stderr)
 # Parts of Ubuntu that the first image lacks, as proper packages, so that they get their security updates too. From this
-# folder when they fit what is on the stick; else fresh from Ubuntu. Without them only Bluetooth and reading PDFs are missing.
-WANTED = ('bluez', 'libspa-0.2-bluetooth', 'poppler-utils'); parts = sorted((here / 'parts').glob('*.deb')); info = root / 'var/lib/dpkg/info'
-def lacks(): return [w for w in WANTED if not (info / f'{w}.list').exists() and not (info / f'{w}:amd64.list').exists()]
+# folder when they fit what is on the stick; else fresh from Ubuntu. Without them only Bluetooth, reading PDFs and the firewall are missing.
+WANTED = ('bluez', 'libspa-0.2-bluetooth', 'poppler-utils', 'nftables'); parts = sorted((here / 'parts').glob('*.deb')); info = root / 'var/lib/dpkg/info'
+def has(w): return (info / f'{w}.list').exists() or (info / f'{w}:amd64.list').exists()
+def lacks(): return [w for w in WANTED if not has(w)]
+parts = [p for p in parts if not has(p.name.split('_')[0])]   # what is there may be newer already
 if parts and str(root) == '/' and lacks():
     env = {**os.environ, 'DEBIAN_FRONTEND': 'noninteractive', 'LC_ALL': 'C.UTF-8', 'PATH': '/usr/sbin:/usr/bin:/sbin:/bin'}; get = ['apt-get', '-y', '-q', '--no-install-recommends', '-o', 'DPkg::Lock::Timeout=120', '-o', 'APT::Sandbox::User=root']
     def do(*c):
@@ -40,4 +70,5 @@ if parts and str(root) == '/' and lacks():
     if not do(*get, 'install', *map(str, parts)) and lacks(): do('apt-get', '-q', 'update') and do(*get, 'install', *WANTED)
     for c in copies: c.unlink(missing_ok=True)
     print('parts still missing:', lacks(), file=sys.stderr); os.sync()
+if str(root) == '/': subprocess.run(['systemctl', 'daemon-reload'], stdout=sys.stderr)
 print('done')

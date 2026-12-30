@@ -4,6 +4,8 @@ import json, os, pathlib, subprocess, time
 STATE = pathlib.Path('/var/lib/maya'); READY = STATE / 'ready'; NAME = 'maya-home'; HOME = pathlib.Path('/home/maya')
 CIPHER = ['--type', 'luks2', '--cipher', 'aes-xts-plain64', '--key-size', '256', '--pbkdf', 'argon2id', '--pbkdf-memory', '262144', '--iter-time', '1500']
 
+WEAK = 'Use at least 10 characters, and not only numbers. Three or four words that have nothing to do with each other are good.'
+def strong(word): return len(word) >= 10 and not word.replace(' ', '').isdigit()
 def sh(*c, **k): return subprocess.run(c, check=True, capture_output=True, **k)
 def part(n):
     root = sh('findmnt', '-no', 'SOURCE', '/', text=True).stdout.strip()
@@ -26,6 +28,9 @@ def unlock(word):
         if r.returncode == 2: return False
         if r.returncode: raise RuntimeError(r.stderr.decode())
     mount(); return True
+def right(word):
+    """Is this the password? Nothing is opened by it."""
+    return subprocess.run(['cryptsetup', 'open', '--test-passphrase', '--key-file', '-', part(4)[1]], input=word.encode(), capture_output=True).returncode == 0
 def mount():
     subprocess.run(['fsck.ext4', '-p', f'/dev/mapper/{NAME}'], capture_output=True)
     if not os.path.ismount(HOME): sh('mount', '-o', 'noatime,commit=30,nosuid,nodev', f'/dev/mapper/{NAME}', str(HOME))

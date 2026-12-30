@@ -8,7 +8,7 @@ from gi.repository import Gdk, GLib, Gtk, WebKit2
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bluetooth, ear, hands, keyboards, screen, updates
+import bluetooth, ear, hands, keyboards, screen, size, updates
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path(os.environ.get('MAYA_FILES') or pathlib.Path.home()).resolve()
@@ -179,9 +179,14 @@ class Maya:
         v.connect('script-dialog', self.dialog); v.connect('decide-policy', self.policy); v.connect('context-menu', self.menu)
         v.connect('web-process-terminated', self.stopped)
         w.add(v); w.connect('notify::is-active', self.focus); w.connect('delete-event', lambda *a: True)
-        w.show_all(); w.fullscreen(); self.open_page()
+        w.show_all(); w.fullscreen(); Maya.me = self; self.fit(); w.get_screen().connect('size-changed', lambda *a: self.fit()); self.open_page()
         GLib.timeout_add_seconds(30, self.tick); GLib.timeout_add_seconds(5, self.watch)
 
+    def fit(self, n=None):
+        """Draws the page at the size for this screen. The dots of WebKit's own letters follow the page, not Xft.dpi."""
+        self.web.set_zoom_level((n or size.now())['size'] / 100)
+    def resize(self, want):
+        n = size.keep(want); GLib.idle_add(lambda: self.fit(n) and False); return n
     def open_page(self): self.web.load_uri((HERE / 'web/index.html').as_uri())
     def stopped(self, *a):
         self.crashes += 1; self.loaded = False; self.do_log('window: the page stopped and was opened again')
@@ -266,7 +271,7 @@ class Maya:
         except (OSError, KeyError, zipfile.BadZipFile): return {'kind': 'text', 'text': 'This file could not be opened.'}
         return {'kind': k, 'url': p.as_uri()}
     def ask_find(self, folder, words):
-        if inside(words).is_file(): return str(inside(words).relative_to(HOME))
+        if inside(words).is_file() and shown(inside(words)): return str(inside(words).relative_to(HOME))
         root = HOME / folder.capitalize() if folder and (HOME / folder.capitalize()).is_dir() else HOME
         want = [w for w in re.split(r'\W+', words.lower()) if w]
         best = None
@@ -342,7 +347,7 @@ class Maya:
             self.later('OS.got', 'quill', [ident, r])
         self.background(go)
     HANDS = {'files': hands.find, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'windows': hands.windows, 'elsewhere': hands.elsewhere, 'stations': hands.stations,
-             'screen': screen.change, 'screenNow': screen.now, 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.off, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose}
+             'screen': screen.change, 'screenNow': screen.now, 'sizeNow': size.now, 'size': lambda size=None: Maya.me.resize(size), 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.off, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose}
     def do_hand(self, ident, name, args):   # slow things for hands.js; the answer comes back as OS.got('hand', …)
         def go():
             try: r = self.HANDS[name](**args)
@@ -378,7 +383,15 @@ class Maya:
             self.later('OS.got', 'password', '' if r.returncode == 0 else 'That is not the password you use now.' if r.returncode == 2 else 'It could not be changed. The old one still works.')
         self.background(go)
     def do_off(self, how):
+        if how == 'sleep': return self.background(self.sleep)
         self.do_hush(); ear.stop(); ear.unmute(); run('sync'); subprocess.Popen(['systemctl', 'reboot' if how == 'reboot' else 'poweroff'], **QUIET)
+
+    def sleep(self):
+        """maya-lock.service puts the password in front first, also when the lid of a laptop is closed."""
+        GLib.idle_add(lambda: self.do_hush() and False); ear.stop(); ear.unmute()
+        if os.path.exists('/run/maya/bluetooth-on'): bluetooth.off(True)   # so that a Bluetooth keyboard can wake an old Mac by itself
+        run('sync'); r = run('systemctl', 'suspend')
+        if r.returncode: self.do_log('sleep: ' + r.stderr.strip()); self.do_notify('Maya', 'This computer did not go to sleep.')
 
     # ---- her voice: voice.py speaks and ends; stopping it is stopping the program
     def do_speak(self, ident, text, chosen, rate):

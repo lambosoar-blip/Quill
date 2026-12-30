@@ -7,5 +7,6 @@ if shutil.disk_usage('/var').free < 150_000_000: print('There is not enough room
 for old in pathlib.Path('/var/lib/maya').glob('update-*'): shutil.rmtree(old, ignore_errors=True)
 with tempfile.TemporaryDirectory(dir='/var/lib/maya', prefix='update-') as d:
     try: p = updates.fetch(d)
+    except updates.Refused as e: print(e); sys.exit(1)
     except Exception: traceback.print_exc(); print('The update did not arrive whole. Please try again.'); sys.exit(1)
     sys.exit(subprocess.run([sys.executable, p / 'apply.py'], stdout=sys.stderr).returncode)

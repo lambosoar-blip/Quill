@@ -1,11 +1,14 @@
 #!/usr/bin/python3
 """The first thing on the screen: her picture, the time and the password. At the very first start it asks for a new
-password instead, and makes the locked part of the stick. Runs as root, and ends when the user's files are open."""
-import datetime, os, pathlib, subprocess, sys, threading
+password instead, and makes the locked part of the stick. Runs as root, and ends when the user's files are open.
+With --lock (maya-lock.service) it stands in front of everything after sleep, and ends with the right password."""
+import datetime, os, pathlib, re, socket, subprocess, sys, threading
+sys.path.insert(0, '/usr/lib/maya')
+import size; size.others(); S = size.now()['size'] / 100   # before GTK looks how large things are
+def px(n): return round(n * S)
 import gi
 gi.require_version('Gtk', '3.0')
-from gi.repository import Gdk, GLib, Gtk
-sys.path.insert(0, '/usr/lib/maya')
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 import disk, keyboards
 
 CSS = b"""
@@ -17,9 +20,10 @@ button{background:#212b2e;color:#e8eceb;border:1px solid #3d5257;border-radius:1
 button.main{background:#8fb9b8;color:#10201f;border-color:#8fb9b8;font-weight:bold}button.flat{background:none;border:none;color:#9fabad}
 menu,window.popup{background:#1b2427;color:#e8eceb}menuitem:hover{background:#26343a}
 """
+CSS = re.sub(rb'(\d+)px', lambda m: b'%dpx' % max(1, px(int(m[1]))), CSS)
 class Gate(Gtk.Window):
     def __init__(self):
-        super().__init__(title='Maya OS'); self.new = not disk.READY.exists()
+        super().__init__(title='Maya OS'); self.lock = self.woken = '--lock' in sys.argv; self.new = not self.lock and not disk.READY.exists()
         self.first = disk.setup() if self.new else {}
         if self.new:
             keyboards.use(keyboards.MACOS.get(self.first.get('keyboard', ''), keyboards.now()))
@@ -29,8 +33,8 @@ class Gate(Gtk.Window):
         p = Gtk.CssProvider(); p.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), p, 600)
         self.set_decorated(False)
         over = Gtk.Overlay(); self.add(over)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER); over.add(box); box.set_size_request(400, -1)
-        face = Gtk.Image.new_from_file('/usr/lib/maya/face.png'); box.add(face)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER); over.add(box); box.set_size_request(px(400), -1)
+        face = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size('/usr/lib/maya/face.png', px(200), px(200))); box.add(face)
         def label(text, cls): l = Gtk.Label(label=text, justify=Gtk.Justification.CENTER, wrap=True, max_width_chars=46); l.get_style_context().add_class(cls); box.add(l); return l
         if not self.new: self.clock = label('', 'clock'); self.tick(); GLib.timeout_add_seconds(5, self.tick)
         else:
@@ -49,10 +53,23 @@ class Gate(Gtk.Window):
         self.button = Gtk.Button(label='Begin' if self.new else 'Open', halign=Gtk.Align.CENTER); self.button.get_style_context().add_class('main'); self.button.connect('clicked', self.go); box.add(self.button)
         self.note = label('', 'soft')
         if self.new: row.add(self.keys)
-        else: self.keys.set_halign(Gtk.Align.START); self.keys.set_valign(Gtk.Align.END); self.keys.set_margin_start(24); self.keys.set_margin_bottom(24); over.add_overlay(self.keys)
-        off = Gtk.Button(label='Switch off', halign=Gtk.Align.END, valign=Gtk.Align.END, margin_end=24, margin_bottom=24); off.get_style_context().add_class('flat')
+        else: self.keys.set_halign(Gtk.Align.START); self.keys.set_valign(Gtk.Align.END); self.keys.set_margin_start(px(24)); self.keys.set_margin_bottom(px(24)); over.add_overlay(self.keys)
+        off = Gtk.Button(label='Switch off', halign=Gtk.Align.END, valign=Gtk.Align.END, margin_end=px(24), margin_bottom=px(24)); off.get_style_context().add_class('flat')
         off.connect('clicked', lambda *a: subprocess.Popen(['systemctl', 'poweroff'])); over.add_overlay(off)
+        
+        if self.lock: self.set_keep_above(True); self.stick(); self.connect('delete-event', lambda *a: True)
         self.show_all(); self.fullscreen(); self.word.grab_focus()
+        if self.lock: GLib.timeout_add(100, self.front, True); GLib.timeout_add(700, self.front)
+    def front(self, first=False):
+        """Nothing may come before the lock, and every key goes to it. (The list of keyboards needs a moment of its own.)
+        It is drawn anew each time, because some graphics chips forget the picture while they sleep."""
+        w = self.get_window(); seat = Gdk.Display.get_default().get_default_seat()
+        if self.keys.get_property('popup-shown'): return True
+        w.raise_(); self.queue_draw(); held = seat.grab(w, Gdk.SeatCapabilities.ALL, True, None, None, None) == Gdk.GrabStatus.SUCCESS
+        if not self.is_active(): self.present_with_time(Gdk.CURRENT_TIME)
+        if first and held and os.environ.get('NOTIFY_SOCKET'):   # only now may the computer go to sleep
+            a = os.environ['NOTIFY_SOCKET']; socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM).sendto(b'READY=1', '\0' + a[1:] if a[0] == '@' else a)
+        return not (first and held)
     def tick(self): self.clock.set_text(datetime.datetime.now().strftime('%H:%M')); return True
     def keyboard(self, c): keyboards.use(c.get_active_id()); self.word.grab_focus()
     def show_words(self, b):
@@ -67,7 +84,7 @@ class Gate(Gtk.Window):
         if not self.button.get_sensitive(): return
         w = self.word.get_text()
         if self.new:
-            if len(w) < 6: return self.say('Use at least 6 characters.', True)
+            if not disk.strong(w): return self.say(disk.WEAK, True)
             if w != self.again.get_text(): self.again.grab_focus(); return self.say('The two are not the same.', True)
         elif not w: return
         self.busy(True); self.say('Preparing your stick. This happens only once and can take a few minutes.' if self.new else 'Opening…')
@@ -75,6 +92,8 @@ class Gate(Gtk.Window):
     def work(self, w):
         try:
             if self.new: disk.make(w, self.first); ok = True
+            elif self.lock:   # the key that woke the computer may have landed before the password
+                ok = disk.right(w) or self.woken and any(disk.right(w[n:]) for n in (1, 2) if len(w) > n + 5); self.woken = False
             else: ok = disk.unlock(w)
             GLib.idle_add(self.done, ok, '')
         except Exception as e:

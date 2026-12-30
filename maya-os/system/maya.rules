@@ -1,5 +1,5 @@
 // The person at the screen may choose the Wi-Fi and switch the computer off.
 polkit.addRule(function (action, subject) {
   if (subject.user !== 'maya') return;
-  if (/^org\.freedesktop\.NetworkManager\./.test(action.id) || /^org\.freedesktop\.login1\.(power-off|reboot)/.test(action.id)) return polkit.Result.YES;
+  if (/^org\.freedesktop\.NetworkManager\./.test(action.id) || /^org\.freedesktop\.login1\.(power-off|reboot|suspend)/.test(action.id)) return polkit.Result.YES;
 });
