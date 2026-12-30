@@ -1,13 +1,13 @@
 {
- "version": "1.4.1",
+ "version": "1.5",
  "words": [
-  "Bluetooth finds headphones and speakers again. Devices appear in the list while Maya is still looking",
-  "Paired devices are remembered and come back by themselves when Bluetooth is on. Forget them with a button, or ask Maya",
-  "On a PC, Bluetooth starts as you left it. On the iMac it still starts switched off, for your keyboard's sake",
-  "More laptop Bluetooth chips work. Start the computer again after this update"
+  "Maya's whole face again: the app buttons wait at the bottom left and come up when the mouse is there",
+  "Haiku, the small Claude from Anthropic, can answer instead of Gemini. It searches the web by itself. Settings, Who answers",
+  "See what Haiku has cost this month, at the bottom left and under Usage. It is paid from credit that you buy at Anthropic",
+  "Switch between Gemini and Haiku in Settings, or ask Maya"
  ],
- "file": "maya-update-1.4.1.tar.gz",
- "size": 10663051,
- "sha256": "84c73e8fd3525435090b80901de8388d1ba894faf72e1b778554d80a7485dede",
- "seal": "ryC0jCntBvWV+lcOChKLKWi1TNWs/luTla8paWGL+8qemHPOhHlQcf8mca3K/+lkSZ1EK/f+tN6s7axPqvxwDg=="
+ "file": "maya-update-1.5.tar.gz",
+ "size": 10670535,
+ "sha256": "7e6456f947a8d54a7a7e9762e043864761609c8ff71a570cbe8df898958863fd",
+ "seal": "Q0AvXWVatAGUMhIofnpnVW8byVr0X2nyraN9v32VztBqx28D9hDeWBzSppGugnL67/nC//92mNK3XjD0gPiRAw=="
 }
