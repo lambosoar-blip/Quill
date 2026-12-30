@@ -1,13 +1,13 @@
 {
- "version": "1.5",
+ "version": "1.6",
  "words": [
-  "Maya's whole face again: the app buttons wait at the bottom left and come up when the mouse is there",
-  "Haiku, the small Claude from Anthropic, can answer instead of Gemini. It searches the web by itself. Settings, Who answers",
-  "See what Haiku has cost this month, at the bottom left and under Usage. It is paid from credit that you buy at Anthropic",
-  "Switch between Gemini and Haiku in Settings, or ask Maya"
+  "Maya reads scanned pages and photos of paper: receipts, tables, handwriting, also photos straight from an iPhone. Ask her what is in them",
+  "Terminal, among the apps: a real Linux command line. sudo asks for your start-up password",
+  "The battery of a laptop at the top right: how full it is, how long it lasts, and how much it still holds compared with new",
+  "How full the stick is, at the top right: your files, Maya OS itself, and the start-up part (EFI)"
  ],
- "file": "maya-update-1.5.tar.gz",
- "size": 10670535,
- "sha256": "7e6456f947a8d54a7a7e9762e043864761609c8ff71a570cbe8df898958863fd",
- "seal": "Q0AvXWVatAGUMhIofnpnVW8byVr0X2nyraN9v32VztBqx28D9hDeWBzSppGugnL67/nC//92mNK3XjD0gPiRAw=="
+ "file": "maya-update-1.6.tar.gz",
+ "size": 11116597,
+ "sha256": "2ad6e432098e23d321c070c0ae47bb0fb331efa37a0c962c6ba1c585e4ad16aa",
+ "seal": "+8Bgz447dS3aw1U2/Ol3T0v7y+sBtyWnbVAFQjpe6Z+sbHCbeIq4zX/YAmCXx2DTQz3tQQcbnPCn8KBd1tRIAw=="
 }
