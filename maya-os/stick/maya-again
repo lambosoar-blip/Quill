@@ -1,0 +1,24 @@
+# Like maya-inside, for a stick whose Maya OS was written anew beside the locked part that was there (repair.sh).
+# First the room that the first start gave it, then the update, then the keyboard and the time zone.
+cd /var/lib/maya/from-mac
+D=$(readlink -f /dev/disk/by-uuid/$(findmnt -rno UUID / || blkid -s UUID -o value "$(findmnt -rno SOURCE /)"))
+echo "Maya OS is on $D"; resize2fs "$D"
+[ -e /var/lib/maya/ready ] || echo 1 > /var/lib/maya/ready
+modprobe vfat; modprobe nls_cp437; modprobe nls_iso8859-1
+mount /boot/efi && { rm -f /boot/efi/maya/update.cpio; sync; umount /boot/efi; }
+tar -xzf maya-update.tar.gz && python3 payload/apply.py; R=$?
+python3 - "${D%3}1" <<'P'
+import json, os, pathlib, sys
+sys.path.insert(0, '/usr/lib/maya'); import keyboards
+with open(sys.argv[1], 'r+b') as f:
+    d = f.read(65536)
+    try: s = json.loads(d[6:].split(b'\0')[0]) if d.startswith(b'MAYA1\n') else {}
+    except ValueError: s = {}
+    z = str(s.get('zone', '')); p = pathlib.Path('/usr/share/zoneinfo', z.lstrip('/'))
+    if z and '..' not in z and p.is_file():
+        t = pathlib.Path('/etc/.localtime'); t.unlink(missing_ok=True); t.symlink_to(p); os.replace(t, '/etc/localtime')
+    k = keyboards.MACOS.get(s.get('keyboard', ''))
+    if k: pathlib.Path('/var/lib/maya/keyboard').write_text(k)
+    f.seek(0); f.write(b'\0' * 65536); f.flush(); os.fsync(f.fileno())
+P
+exit $R

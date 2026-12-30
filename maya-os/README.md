@@ -49,3 +49,7 @@ A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007
 3. `maya-guard` runs before the password. A version whose page did not come up in two starts makes way for the one before.
 
 Sticks made from image 1.0 have no button. `maya-update.sh` puts `maya-update-N.cpio`, `start.cfg` and `BOOTX64.EFI` on their start-up part from the Mac; the update goes in at the next start. These three name image 1.0's own partition and kernel, so they are for sticks from that image only.
+
+## Repair
+
+`make-repair.sh` makes `repair-maya-stick.sh`, for a stick whose system part is damaged. On the Mac it copies the locked part (still locked) to `~/Maya stick backup`, then writes parts 3, 2 and 1 anew and never part 4. Part 3 is image 1.0 with one file more, `/var/lib/maya/ready`: without that file the first screen would ask for a new password and `disk.make` would make a new, empty locked part. `stick/maya-again` does the rest at the first start: the room, the update, the keyboard and the time zone.
