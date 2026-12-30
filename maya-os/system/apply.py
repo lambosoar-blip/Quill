@@ -70,5 +70,7 @@ if parts and str(root) == '/' and lacks():
     if not do(*get, 'install', *map(str, parts)) and lacks(): do('apt-get', '-q', 'update') and do(*get, 'install', *WANTED)
     for c in copies: c.unlink(missing_ok=True)
     print('parts still missing:', lacks(), file=sys.stderr); os.sync()
-if str(root) == '/': subprocess.run(['systemctl', 'daemon-reload'], stdout=sys.stderr)
+if str(root) == '/':
+    subprocess.run(['usermod', '-aG', 'render', 'maya'], stdout=sys.stderr)      # the browser opens the graphics chip itself; without this, dark pages on a MacBook Air
+    subprocess.run(['systemctl', 'daemon-reload'], stdout=sys.stderr)
 print('done')

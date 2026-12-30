@@ -1,6 +1,6 @@
 # Runs inside the new system, once, while the image is built.
 set -e
-id maya >/dev/null 2>&1 || useradd -m -s /bin/bash -G audio,video,input,netdev,plugdev maya 2>/dev/null || useradd -m -s /bin/bash -G audio,video,input,plugdev maya
+id maya >/dev/null 2>&1 || useradd -m -s /bin/bash -G audio,video,render,input,netdev,plugdev maya 2>/dev/null || useradd -m -s /bin/bash -G audio,video,render,input,plugdev maya
 passwd -l root >/dev/null; passwd -l maya >/dev/null
 rm -rf /home/maya; mkdir -m 700 /home/maya; chown maya:maya /home/maya
 mkdir -p /var/lib/maya; rm -f /var/lib/maya/ready; echo 'us mac' > /var/lib/maya/keyboard; chown maya:maya /var/lib/maya/keyboard
