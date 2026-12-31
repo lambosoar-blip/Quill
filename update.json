@@ -1,10 +1,16 @@
 {
- "version": "1.7.2",
+ "version": "1.7.3",
  "words": [
-  "On sticks made for testers, Maya is a friendly assistant: no flirting, and rules of her own that no description can change. Your own Maya stays as she is"
+  "Documents has a Sort button: name, kind, date modified, date created or size. You can also ask Maya",
+  "Every file opens in the app made for it: web pages in Web, texts in Quill, music and films in the player. A right click has \"Open with\"",
+  "Excel files show beside Maya, sheet by sheet. PowerPoint files show as a PDF, made through your Google Drive when you ask for it",
+  "Quill has \"Open recent\" and a search in Open, says where it saved, and shows when a text is a copy of a Google Doc",
+  "Python and shell scripts run in a closed box, when you press Run. Maya can write them for you",
+  "ZIP files open with a click. The browser's folder button shows Maya's own files, and Maya tells you about every download",
+  "Maya tells you once when a new version is ready. Nothing installs until you press the button"
  ],
- "file": "maya-update-1.7.2.tar.gz",
- "size": 12810010,
- "sha256": "77d89c40a8cd332479d46b3df1fa29eb26d296596fc937b7f4a8c917ccfb94b0",
- "seal": "uXynrzjGEQTqJ3i37GmhWd1K+lzoYoCLDbhSXx4VzoAbuEnFRcegy6P9L2iubKCCQf4FaXYU6cp42+PbpiRVBQ=="
+ "file": "maya-update-1.7.3.tar.gz",
+ "size": 12916888,
+ "sha256": "2efd040f6039d6edbe1b6d10ba630db2be32fa84a6d2c289f334b31b7f7f0cc3",
+ "seal": "GFnsoQfxjRWV11AI+uDPjdVs/7r7XtFTmA2rEgRmVRmBSsHU9qJplgQ3MBmOZEu4BDUwP8eDFolIyp3cHG/fAQ=="
 }
