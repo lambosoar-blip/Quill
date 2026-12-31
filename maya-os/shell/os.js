@@ -1,4 +1,5 @@
-// What Maya OS adds around her page: the greeting, the corner (Wi-Fi, sound, keyboard, off), the launcher, the documents.
+// What Maya OS adds around her page: the greeting, the corner (home, Wi-Fi, sound, keyboard, off), the launcher, and small
+// menus. The dock is in dock.js, the documents are in files.js.
 // A new app later needs one line in APPS.
 (function () {
 'use strict';
@@ -6,6 +7,7 @@ var $ = function (id) { return document.getElementById(id); };
 function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
 function button(text, cls, act) { var b = el('button', cls, text); b.onclick = act; return b; }
 var ICONS = {
+  more: '<path d="M5 10h.1M10 10h.1M15 10h.1"/>', bin: '<path d="M4 5.500h12M8 5.500V3.500h4v2M5.500 5.500l.8 11.500h7.400l.8-11.500M8.500 8.500v5.500M11.500 8.500v5.500"/>',
   apps: '<rect x="3" y="3" width="5.6" height="5.6" rx="1.4"/><rect x="11.4" y="3" width="5.6" height="5.6" rx="1.4"/><rect x="3" y="11.4" width="5.6" height="5.6" rx="1.4"/><rect x="11.4" y="11.4" width="5.6" height="5.6" rx="1.4"/>',
   web: '<circle cx="10" cy="10" r="7.5"/><path d="M2.5 10h15M10 2.5c5 5 5 10 0 15M10 2.5c-5 5-5 10 0 15"/>',
   docs: '<path d="M2.5 5.5v10h15v-8H9.5l-2-2z"/>', file: '<path d="M5 2.5h7l3.5 3.5v11.5H5zM12 2.5V6h3.5"/>',
@@ -49,6 +51,28 @@ function pane(id, title, build, strip) {
 }
 OS.panes = { icons: ICONS, open: pane, shut: shut, shown: function () { return shown; }, el: el, button: button, icon: icon };
 
+// ---------------------------------------------------------------- a small menu, for a right click or a tap with two fingers
+// OS.menu(x, y, [[words, what to do, not now?], '-', 'only words', ...], above): `above` puts it over the place instead of under it.
+var menu = null;
+OS.shutMenu = function () { if (menu) menu.remove(); menu = null; };
+OS.menu = function (x, y, items, above) {
+  OS.shutMenu(); var m = menu = el('div', 'menu'), line = false; m.setAttribute('role', 'menu');
+  items.forEach(function (i) {
+    if (!i) return; if (i === '-') { line = !!m.childNodes.length; return; } if (line) { m.appendChild(el('hr')); line = false; }
+    if (typeof i === 'string') return m.appendChild(el('p', '', i));
+    var b = button(i[0], '', function () { OS.shutMenu(); i[1](); }); b.setAttribute('role', 'menuitem'); b.disabled = !!i[2]; m.appendChild(b);
+  });
+  document.body.appendChild(m); var w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = Math.max(6, Math.min(x, innerWidth - w - 6)) + 'px'; m.style.top = Math.max(6, above ? y - h : y + h > innerHeight - 6 ? Math.min(y - h, innerHeight - h - 6) : y) + 'px';
+};
+document.addEventListener('mousedown', function (e) { if (menu && !menu.contains(e.target)) OS.shutMenu(); }, true);
+window.addEventListener('resize', OS.shutMenu); document.addEventListener('wheel', function (e) { if (menu && !menu.contains(e.target)) OS.shutMenu(); }, { passive: true });
+document.addEventListener('keydown', function (e) {
+  if (!menu) return; var l = Array.prototype.slice.call(menu.querySelectorAll('button:not(:disabled)')), i = l.indexOf(document.activeElement);
+  if (e.key === 'Escape') OS.shutMenu(); else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') l[(i + (e.key === 'ArrowDown' ? 1 : i < 0 ? 0 : -1) + l.length) % l.length].focus(); else if (e.key === 'Enter' && i >= 0) l[i].click(); else return;
+  e.preventDefault(); e.stopPropagation();
+}, true);
+
 // ---------------------------------------------------------------- launcher
 // The apps wait below the edge of her panel, so that her face has the room. They come up when the mouse is at the bottom
 // (or with a click on Apps, for a finger or the keyboard), and go when it leaves.
@@ -64,6 +88,7 @@ foot.addEventListener('keydown', function (e) { if (e.key === 'Escape' && foot.c
 foot.addEventListener('focusout', function (e) { if (e.relatedTarget && !foot.contains(e.relatedTarget) && !foot.matches(':hover')) drawer(false); });
 OS.app = function (a) {   // { id, name, icon, open, outside: a window of its own, after: the app it stands behind }
   var b = tiles[a.id] = button('', '', function () { if (shown === a.id) shut(); else a.open(b); if (!a.outside) drawer(false); }); b.id = 'app-' + a.id;
+  b.oncontextmenu = function (e) { e.preventDefault(); OS.menu(e.clientX, e.clientY, [['Open', function () { b.click(); }], OS.dock.choice(a)]); };
   b.appendChild(icon(a.icon, 20)); b.appendChild(el('span', '', a.name)); APPS.push(a); launch.insertBefore(b, a.after && tiles[a.after] ? tiles[a.after].nextSibling : null);
 };
 OS.appGone = function (id) {   // an app that the user made and took away again
@@ -75,7 +100,6 @@ OS.outside = function (name, start) { return function (b) {   // an app with a w
   start(); var w = b.lastChild; w.textContent = 'Opening\u2026'; var back = function () { w.textContent = name; }; window.addEventListener('blur', back, { once: true }); setTimeout(back, 30000);
 }; };
 OS.app({ id: 'web', name: 'Web', icon: 'web', outside: true, open: OS.outside('Web', function () { OS.post('web', ['']); }) });
-OS.app({ id: 'docs', name: 'Documents', icon: 'docs', open: function () { browse(at); } });
 
 // ---------------------------------------------------------------- greeting and clock
 var hello = el('div'), helloIn = el('div'), greeting = el('h1'), today = el('p'), name = '';
@@ -92,6 +116,13 @@ OS.on('state', function (s) { if (s.settings.name !== name) { name = s.settings.
 // ---------------------------------------------------------------- the corner
 var corner = el('div'), net = null, open = '';
 corner.id = 'corner';
+// Home: everything goes aside and Maya is there, whatever was open. Windows stay open, and so does a text in Quill.
+OS.home = function () {
+  closePop(); OS.shutMenu(); drawer(false); if (document.body.classList.contains('cinema')) OS.player.full(false);
+  shut(); if (document.querySelector('.view.on')) Maya.go('talk'); OS.post('home');
+};
+var house = button('', '', OS.home); house.id = 'c-home'; house.title = 'Home'; house.setAttribute('aria-label', 'Home'); // the M of the logo (logo/signature.svg) with its full stop, a little bolder; the wave would be lost at this size
+house.innerHTML = '<svg width="38" height="22" viewBox="9 23 100 58"><path d="M88.178 78.963Q87.346 78.852 85.905 78.547Q84.463 78.242 82.966 77.355Q81.47 76.468 80.416 74.666Q79.363 72.865 79.363 69.871Q79.363 66.434 80.777 62.303Q82.19 58.173 84.242 53.682Q86.293 49.192 88.178 44.812Q89.675 41.319 89.675 39.49Q89.675 37.66 88.289 37.66Q86.736 37.66 83.659 40.127Q80.582 42.594 76.535 47.584Q75.482 48.915 73.819 51.271Q72.156 53.627 70.271 56.482Q68.386 59.337 66.584 62.248Q64.782 65.158 63.424 67.598Q62.065 70.037 61.456 71.479Q60.735 73.197 59.792 73.835Q58.85 74.472 58.018 74.472Q57.298 74.472 56.799 74.084Q56.244 73.696 56.244 73.142Q56.244 72.809 56.411 72.587Q56.743 71.922 58.074 69.538Q59.404 67.154 61.178 63.218Q62.953 59.282 64.56 54.07Q65.059 52.463 65.586 50.356Q66.113 48.249 66.556 46.004Q67 43.759 67.305 41.79Q67.609 39.822 67.609 38.603Q67.609 36.662 66.944 35.748Q66.279 34.833 65.17 34.833Q63.95 34.833 62.398 35.886Q60.846 36.939 59.238 38.935Q56.466 42.428 54.359 45.394Q52.253 48.36 50.506 51.298Q48.76 54.237 47.069 57.563Q45.378 60.89 43.493 65.02Q41.608 69.15 39.169 74.583Q38.781 75.47 37.866 75.858Q36.951 76.246 36.175 76.246Q35.399 76.246 34.9 75.914Q34.401 75.581 34.567 74.971Q35.787 73.031 37.284 70.12Q38.781 67.21 40.333 63.662Q41.885 60.113 43.327 56.288Q44.768 52.463 45.905 48.804Q47.041 45.145 47.707 41.929Q48.372 38.714 48.372 36.441Q48.372 32.172 46.57 30.342Q44.768 28.513 41.941 28.513Q39.446 28.513 36.452 29.732Q33.458 30.952 30.437 33.059Q27.415 35.165 24.754 37.827Q20.929 41.652 18.739 46.143Q16.549 50.633 16.549 55.235Q16.549 58.339 17.713 60.502Q18.878 62.664 20.79 63.772Q22.703 64.881 25.032 64.881Q27.415 64.881 29.494 63.689Q31.573 62.497 33.153 60.585Q34.734 58.672 35.621 56.538Q36.508 54.403 36.508 52.518Q36.508 50.91 35.621 49.857Q34.734 48.804 32.793 48.804Q32.571 48.804 32.322 48.831Q32.072 48.859 31.795 48.859H31.629Q31.241 48.859 30.908 48.72Q30.576 48.582 30.576 48.36Q30.576 48.138 31.158 47.861Q31.74 47.584 33.292 47.584Q35.787 47.584 37.034 49.053Q38.282 50.522 38.282 52.795Q38.282 55.013 37.145 57.341Q36.009 59.67 34.068 61.666Q32.128 63.662 29.716 64.881Q27.305 66.101 24.754 66.101Q21.761 66.101 19.183 64.715Q16.605 63.329 15.052 60.696Q13.5 58.062 13.5 54.403Q13.5 50.91 14.941 47.501Q16.383 44.091 18.684 41.07Q20.984 38.048 23.59 35.72Q26.473 33.114 29.688 31.257Q32.904 29.4 36.092 28.374Q39.28 27.348 42.052 27.348Q46.154 27.348 48.843 29.788Q51.532 32.227 51.532 37.66Q51.532 39.878 50.922 42.733Q50.312 45.588 49.481 48.443Q48.649 51.298 47.873 53.516H47.984Q49.98 49.912 51.56 47.334Q53.14 44.757 54.747 42.539Q56.355 40.321 58.351 37.882Q60.07 35.831 62.287 34.611Q64.505 33.391 66.556 33.391Q68.386 33.391 69.661 34.611Q70.936 35.831 70.936 38.769Q70.936 39.102 70.936 39.323Q70.936 39.545 70.88 39.989Q70.381 45.311 68.774 50.439Q67.166 55.567 65.447 60.779Q67.166 58.118 70.104 54.015Q73.043 49.912 76.535 45.533Q80.804 40.21 84.463 37.549Q88.122 34.888 90.506 34.888Q93.5 34.888 93.5 38.547Q93.5 39.933 92.973 41.874Q92.447 43.814 91.338 45.976Q90.118 48.416 88.649 51.603Q87.18 54.791 85.849 58.284Q84.519 61.777 83.659 65.131Q82.8 68.485 82.8 71.312Q82.8 74.362 84.214 76.219Q85.628 78.076 89.12 78.076H89.453Q90.284 78.076 90.284 78.409Q90.284 78.63 89.73 78.852Q89.176 79.074 88.178 78.963Z"/><circle cx="100.5" cy="74" r="5.500"/></svg>'; corner.appendChild(house);
 var time = el('span'); time.id = 'clock'; corner.appendChild(time);
 [['battery', 'battery', 'Battery'], ['stick', 'stick', 'Room on the stick'], ['net', 'none', 'Internet'], ['bt', 'bt', 'Bluetooth'], ['sound', 'sound', 'Sound and screen'], ['looks', 'looks', 'Look of the chat'], ['keys', 'keys', 'Keyboard and password'], ['off', 'off', 'Switch off']].forEach(function (x) {
   var b = button('', '', function () { pop(x[0]); }); b.id = 'c-' + x[0]; b.title = x[2]; b.setAttribute('aria-label', x[2]); b.appendChild(icon(x[1])); corner.appendChild(b);
@@ -236,59 +267,21 @@ OS.on('nets', function (r) {
   list.appendChild(button('Look again', 'button tiny', function () { OS.post('scan'); }));
 });
 
-// ---------------------------------------------------------------- documents, at the right
-var at = '', watched = '';   // the folder, and the file that is open
-OS.looking = function () { return shown === 'docs' ? watched : ''; };
-function shelfPane() { var p = pane('docs', ''); p.title.id = 'path'; p.title.textContent = ''; p.body.textContent = ''; return p.body; }
-function trail(path) {
-  var p = $('path'), sofar = '';
-  p.appendChild(button('My files', '', function () { browse(''); }));
-  path.split('/').filter(Boolean).forEach(function (part) { sofar += (sofar ? '/' : '') + part; var to = sofar; p.appendChild(document.createTextNode(' / ')); p.appendChild(button(part, '', function () { browse(to); })); });
-}
-function size(n) { return n < 1000 ? n + ' B' : n < 1e6 ? Math.round(n / 1000) + ' KB' : (n / 1e6).toFixed(1) + ' MB'; }
-OS.drivePane = function () { watched = ''; at = ''; return shelfPane(); };
-OS.browse = function (p) { browse(p); }; OS.show = function (p) { show(p); };
-function browse(path) {
-  var r = OS.ask('list', [path]), d = shelfPane(), shelf = el('div'); shelf.id = 'shelf'; at = r.path; watched = ''; trail(at);
-  r.files.forEach(function (f) {
-    var b = button('', 'file', function () { if (f.kind === 'folder') browse(f.path); else if (!OS.openFile(f)) show(f.path); });
-    b.appendChild(icon({ folder: 'docs', picture: 'picture', sound: 'music', film: 'picture' }[f.kind] || 'file')); b.appendChild(el('b', '', f.name)); b.title = f.name;
-    b.appendChild(el('span', '', f.kind === 'folder' ? '' : new Date(f.at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' \u00b7 ' + size(f.size))); shelf.appendChild(b);
-  });
-  if (!at && OS.drive) { var g = button('', 'file', OS.drive.open); g.appendChild(icon('drive')); g.appendChild(el('b', '', 'Google Drive')); g.appendChild(el('span', '', 'On the internet')); shelf.appendChild(g); }
-  if (!r.files.length) shelf.appendChild(el('p', 'empty', 'Nothing here yet. What you download in the browser arrives in Downloads.'));
-  if (at === 'Bin' && r.files.length) { var e = button('Empty the bin', 'button tiny', function () { if (!e.sure) { e.sure = true; e.textContent = 'Really delete all of it for good?'; return; } OS.hand('change', { do: 'empty_bin' }, function () { browse('Bin'); }); }); shelf.insertBefore(e, shelf.firstChild); shelf.insertBefore(el('p', 'small pad-x', 'Ask Maya to put something back where it was.'), shelf.firstChild); }
-  d.appendChild(shelf);
-}
-function show(path) {
-  var r = OS.ask('view', [path]), d = shelfPane(), page = el('div'), n; page.id = 'page'; watched = path; at = path.split('/').slice(0, -1).join('/'); trail(path);
-  if (r.kind === 'text') n = el('pre', '', r.text);
-  else if (r.kind === 'picture') { n = el('img'); n.src = r.url; n.alt = ''; }
-  else if (r.kind === 'film' || r.kind === 'sound') { n = el(r.kind === 'film' ? 'video' : 'audio'); n.controls = true; n.src = r.url; }
-  else if (r.kind === 'pdf') { n = el('iframe'); n.src = r.url; }
-  else n = el('pre', '', r.text || 'I can\u2019t show this kind of file yet.');
-  page.appendChild(n); d.appendChild(page);
-}
-OS.refresh = function () { browse(at); };
-OS.on('arrived', function (names) {   // music and films that were fetched in the browser
-  if (shown === 'docs' && !watched && /^(Downloads|Media)?$/.test(at)) browse(at); if (OS.shelves) OS.shelves();
-  OS.post('notify', ['Media', names.length === 1 ? names[0] + ' has arrived.' : names.length + ' have arrived: ' + names.slice(0, 3).join(', ') + (names.length > 3 ? '\u2026' : ''), true]);
-});
 OS.openFile = function () { return false; };   // apps.js knows which app opens what
-OS.on('documents', function (w) {
-  if (w.find) { var hit = OS.ask('find', [w.folder, w.find]); if (hit) return OS.openFile({ path: hit, name: hit.split('/').pop() }) || show(hit); }
-  browse({ documents: 'Documents', downloads: 'Downloads', pictures: 'Pictures', media: 'Media', music: 'Media', maya: 'Maya', bin: 'Bin' }[w.folder] || '');
-});
-// ---------------------------------------------------------------- the corner over other programs (edge.py)
-// The window is cut down to the corner and its open panel; here they only take their place at the middle of the top.
-var over = false, sent = '', peek = 0;
+// ---------------------------------------------------------------- the corner and the dock over other programs (edge.py)
+// The window is cut down to the corner and its open panel, or to the dock and its menu; here they only take their place at the
+// middle of the top or the bottom. With only Maya in view nothing is cut, and edge.py just wants to know where the dock is.
+var over = '', sent = '', peek = 0;
 function rect(n, r) { var b = n.getBoundingClientRect(); return [b.left, b.top, b.width, b.height, r]; }
 function tellShape() {
-  if (!over) return; var p = document.querySelector('.pop'), l = [rect(corner, 12)], a = document.activeElement; if (p) l.push(rect(p, 14));
+  if (!over) return; var p = document.querySelector('.pop'), l = [over === 'dock' ? rect($('dock'), 14) : rect(corner, 12)], a = document.activeElement; if (p) l.push(rect(p, 14)); if (menu) l.push(rect(menu, 11));
   var hold = !!(p && a && p.contains(a) && a.tagName === 'INPUT' && /^(text|password)$/.test(a.type)), now = JSON.stringify([l, hold]); if (now !== sent) { sent = now; OS.post('shape', [l, hold]); }
 }
 setInterval(tellShape, 90);
-OS.over = function (yes) { over = yes; sent = ''; closePop(); document.body.classList.toggle('over', yes); if (yes) { fitCorner(); clock(); tellShape(); } };
+OS.over = function (what, home, windows) {   // 'top', 'dock' or ''
+  over = what; sent = ''; closePop(); OS.shutMenu(); document.body.classList.toggle('over', what === 'top');
+  if (what === 'dock') OS.dock.up(home, windows); else OS.dock.down(); if (what) { fitCorner(); clock(); tellShape(); }
+};
 document.addEventListener('keydown', function (e) { if (over && e.key === 'Escape' && !open) OS.post('edgeOff'); });
 // a film that fills Maya's own window hides the corner too
 document.addEventListener('mousemove', function (e) {

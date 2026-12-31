@@ -53,7 +53,7 @@ function get(f, b) {   // fetches it to Downloads and opens it at the right
   OS.hand('driveFetch', { id: f.id }, function (r) { going = null; get.at = null; said.textContent = was; b.classList.remove('now'); if (mine !== turn || P.shown() !== 'docs') return; if (r && r.path) return show(r);
     var p = el('p', 'problem pad-x', r ? r.problem : 'It did not work.'); b.parentNode.insertAdjacentElement('afterend', p); setTimeout(function () { p.remove(); }, 9000); });
 }
-OS.on('driveAt', function (a) { if (get.at && a[0] === going) get.at(a[1]); });
+OS.on('driveAt', function (a) { if (a[0] === 'up' && OS.sending) OS.sending(a[1], a[2]); if (get.at && a[0] === going) get.at(a[1]); });
 
 // ---------------------------------------------------------------- connecting it, once
 function setup(s, st) {
@@ -72,6 +72,9 @@ function setup(s, st) {
     box.appendChild(el('h3', '', '2. Connect')); var c = button('Connect', 'button main', join), w = el('p', 'small', 'Google\u2019s page opens in the browser. Choose your account there. Google will say that it hasn\u2019t checked this app; the app is your own, so choose Advanced, and then the line that goes on. Tick both boxes, and Maya does the rest.');
     box.appendChild(w); box.appendChild(c);
     var other = button('Use another key', 'link', function () { OS.hand('driveDropKey', {}, function () { open(); }); }); box.appendChild(el('p')).appendChild(other);
+    // An app that is still being "tested" is refused by Google before it asks anything, and Google sends no word of it to us.
+    box.appendChild(el('h3', '', 'If Google says that access is blocked')); box.appendChild(el('p', 'small', 'That happens while your app at Google still stands on \u201cTesting\u201d. No check by Google is needed for your own use: on the page Audience press Publish app, and then Connect again here.'));
+    box.appendChild(button('Google\u2019s page Audience', 'button', function () { OS.post('web', ['https://console.cloud.google.com/auth/audience']); }));
     if (st.waiting) waiting();
   }
   box.appendChild(bad);
