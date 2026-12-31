@@ -1,16 +1,10 @@
 {
- "version": "1.7.1",
+ "version": "1.7.2",
  "words": [
-  "A home button in the bar with Wi-Fi and sound: one click puts everything aside and brings you back to Maya",
-  "The logo of Maya OS, on the password screen and as the Home button",
-  "A dock: rest the mouse at the bottom middle of the screen, over any program, for your favourite apps and everything that is open",
-  "Right-click a file or folder, or tap it with two fingers, to rename, copy, cut, paste, duplicate, send to Google Drive or put it in the bin",
-  "Select several files with Ctrl (Command on a Mac keyboard) or Shift, and drag them onto a folder",
-  "A search box above your files finds them by name in all folders while you type",
-  "Connecting Google Drive is simpler: the page in Documents leads step by step to the new Personal kind of key, which Google does not have to check, and to the switch for the Drive API"
+  "On sticks made for testers, Maya is a friendly assistant: no flirting, and rules of her own that no description can change. Your own Maya stays as she is"
  ],
- "file": "maya-update-1.7.1.tar.gz",
- "size": 12808506,
- "sha256": "6cc0364d9984414f9148e9bf3985b9ca9bb4017969a5e32112512f9013c6e961",
- "seal": "5LIYIM7I9jXCpEyhI6QOE6RED2tCidFHheQ2pKjf0Nzl81w7jEQOUGb2dTrOmVG4dkQIKqxc6hY3A97O48P2DQ=="
+ "file": "maya-update-1.7.2.tar.gz",
+ "size": 12810010,
+ "sha256": "77d89c40a8cd332479d46b3df1fa29eb26d296596fc937b7f4a8c917ccfb94b0",
+ "seal": "uXynrzjGEQTqJ3i37GmhWd1K+lzoYoCLDbhSXx4VzoAbuEnFRcegy6P9L2iubKCCQf4FaXYU6cp42+PbpiRVBQ=="
 }
