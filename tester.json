@@ -1,0 +1,15 @@
+{
+ "version": "1.7.4",
+ "file": "maya-os-1.7.4.locked",
+ "locked_size": 1018220921,
+ "locked_sha256": "a4fec516d28294b9557002ffab2dbd00349af4ce156ed07f9c6235d7d702f102",
+ "size": 2831155200,
+ "sha256": "88ac2c7b08456ca92a973f20afd8d620cae4117a22e6724e423bb1c8520d88c8",
+ "door": "https://script.google.com/macros/s/AKfycbwb0kwWsN3WGmtGZPVR6nSxzRwIMkNz2_q_u44sQ0uny1blvxIpMPnLsM-c-bao5q_a1A/exec",
+ "key": {
+  "e": "63dc89686c1062a31145fe49921edb5f2b52c9a3253ba527fe3c841e84437322",
+  "w": "6baee54a0c534d140f3736429324e43a0d722290fdb481d7be7e7929a8117ce9",
+  "t": "9d30d86528430c85fa36ccaffe31faea88048685ef42a3582315805247142507"
+ },
+ "seal": "xopcZgVsfshvRnJlqhkYZ1g6XHS5xoEEShDuYj+E5OHERlT0gXUxSHJ14wA18S0y3k6f6Y6N7e9wMS75quqQBA=="
+}
