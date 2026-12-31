@@ -21,7 +21,7 @@ function name(p) { return p.split('/').pop(); }
 function folder(p) { return p.split('/').slice(0, -1).join('/'); }
 function called(p) { return p ? name(p) : 'My files'; }
 function names(l) { return l.length === 1 ? '\u201c' + name(l[0]) + '\u201d' : l.length + ' items'; }
-OS.drivePane = function () { watched = ''; at = ''; return shelfPane(); };
+OS.drivePane = function () { watched = ''; at = ''; P.way('docs', null); return shelfPane(); };
 OS.browse = function (p, said) { browse(p); if (said) note(said); }; OS.show = function (p, text, said) { show(p, text, said); };
 // An empty page for one file, with its trail above: for the kinds that opens.js draws.
 OS.leaf = function (path) { var d = shelfPane(), page = el('div'); page.id = 'page'; watched = path; at = folder(path); trail(path); d.appendChild(page); return page; };
@@ -29,7 +29,7 @@ OS.reveal = function (path) { browse(folder(path)); again([path]); };
 
 // ---------------------------------------------------------------- the list
 function browse(path) {
-  var r = OS.ask('list', [path]), d = shelfPane(), f = el('div', 'finder'), i = el('input', 'field'), shelf = el('div'), late; at = r.path; watched = ''; trail(at);
+  P.way('docs', null); var r = OS.ask('list', [path]), d = shelfPane(), f = el('div', 'finder'), i = el('input', 'field'), shelf = el('div'), late; at = r.path; watched = ''; trail(at);
   i.type = 'text'; i.id = 'find-file'; i.placeholder = 'Find in all your files'; i.spellcheck = false; i.autocomplete = 'off'; i.setAttribute('aria-label', 'Find in all your files, by name'); f.appendChild(i); d.appendChild(f);
   var o = button('', 'round', function () { var r = o.getBoundingClientRect(); sorts(r.left, r.bottom + 4); }); o.id = 'sort-files'; o.appendChild(icon('sort', 18)); f.appendChild(o); drawSort();
   i.oninput = function () { clearTimeout(late); late = setTimeout(function () { seek(i.value); }, 170); };
@@ -95,7 +95,20 @@ function pick(paths) {
 }
 function picked() { return list.filter(function (f) { return chosen[f.path]; }); }
 function dim() { each(function (b) { b.classList.toggle('cut', !!clip && clip.do === 'move' && clip.paths.indexOf(b.f.path) >= 0); }); }
-function open(f) { if (f.kind === 'folder') browse(f.path); else OS.openFile(f); }
+function open(f, how) {
+  if (f.kind === 'folder') return browse(f.path); OS.openFile(f, how, wayBack(f)); if ($('find-file') && P.shown() === 'docs') pick([f.path]);   // Web opens over it, and the list stays
+}
+// Where the user was when they opened this file: the folder or the search, how far down, and how wide. Closing the file brings it back,
+// with the file marked, also when it has another name in the same folder now.
+function wayBack(f) {
+  var w = { at: at, words: words, top: $('shelf').scrollTop, wide: $('main').classList.contains('wide') };
+  return function (now) {
+    var mark = now && folder(now) === folder(f.path) ? now : f.path; browse(w.at); if (w.wide) $('main').classList.add('wide');
+    function end() { $('shelf').scrollTop = w.top; pick([mark]); anchor = mark; var b = row(mark); if (b) { b.scrollIntoView({ block: 'nearest' }); window.focus(); b.focus({ preventScroll: true }); } }
+    if (!w.words) return end(); $('find-file').value = w.words; words = w.words; $('shelf').textContent = ''; var mine = ++turn;
+    OS.hand('seek', { words: w.words }, function (r) { if (mine !== turn || P.shown() !== 'docs' || !$('find-file')) return; fill(r ? r.list : [], true, r && r.more); end(); });
+  };
+}
 function press(e, f) {   // a click opens; with Ctrl (Command on a Mac's keyboard) or Shift it selects
   if (Date.now() - dragged < 250) return;
   if (e.ctrlKey || e.metaKey) { var l = Object.keys(chosen), i = l.indexOf(f.path); if (i < 0) l.push(f.path); else l.splice(i, 1); anchor = f.path; return pick(l); }
@@ -149,7 +162,7 @@ function menu(e, f) {
   if (bin) return OS.menu(e.clientX, e.clientY, l.length ? [one && ['Open', function () { open(one); }], ['Put back', function () { change({ do: 'put_back', paths: l.map(function (x) { return x.path; }) }, function (m) { return m.length === 1 ? names(m) + ' is back in ' + called(folder(m[0])) + '.' : m.length + ' items are back where they were.'; }); }, at !== 'Bin'], '-', ['Copy', function () { take('copy', l); }]] : [['Select all', all, !list.length]]);
   var pasteTo = inTo ? one.path : at, fresh = ['New folder', newFolder, closed], glue = [inTo && clip ? 'Paste into \u201c' + one.name.slice(0, 24) + (one.name.length > 24 ? '\u2026' : '') + '\u201d' : 'Paste', function () { paste(pasteTo); }, !clip || !inTo && closed];
   if (!l.length) return OS.menu(e.clientX, e.clientY, [fresh, glue, '-', ['Select all', all, !list.length], ['Sort by\u2026', function () { sorts(e.clientX, e.clientY); }]]);
-  OS.menu(e.clientX, e.clientY, [l.length > 1 && l.length + ' selected', one && ['Open', function () { open(one); }], one && OS.canChoose(one) && ['Open with\u2026', function () { OS.openWith(one, e.clientX, e.clientY); }], one && words && ['Show in its folder', function () { var p = one.path; browse(folder(p)); again([p]); }], '-',
+  OS.menu(e.clientX, e.clientY, [l.length > 1 && l.length + ' selected', one && ['Open', function () { open(one); }], one && OS.canChoose(one) && ['Open with\u2026', function () { OS.openWith(one, e.clientX, e.clientY, open); }], one && words && ['Show in its folder', function () { var p = one.path; browse(folder(p)); again([p]); }], '-',
     one && ['Rename', function () { rename(one); }, stay], ['Duplicate', function () { change({ do: 'copy', paths: l.map(function (x) { return x.path; }) }); }, stay || !words && closed], '-',
     ['Copy', function () { take('copy', l); }], ['Cut', function () { take('move', l); }, stay], glue, '-', fresh, ['Send to Google Drive', function () { toDrive(l); }, dirs], '-', ['Put in the bin', function () { toBin(l); }, stay]]);
 }

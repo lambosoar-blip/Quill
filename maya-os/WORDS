@@ -1,7 +1,5 @@
-Documents has a Sort button: name, kind, date modified, date created or size. You can also ask Maya
-Every file opens in the app made for it: web pages in Web, texts in Quill, music and films in the player. A right click has "Open with"
-Excel files show beside Maya, sheet by sheet. PowerPoint files show as a PDF, made through your Google Drive when you ask for it
-Quill has "Open recent" and a search in Open, says where it saved, and shows when a text is a copy of a Google Doc
-Python and shell scripts run in a closed box, when you press Run. Maya can write them for you
-ZIP files open with a click. The browser's folder button shows Maya's own files, and Maya tells you about every download
-Maya tells you once when a new version is ready. Nothing installs until you press the button
+Close a file that you opened from Documents, and you are back where you were: the same folder, the same place, the file marked
+Carnet keeps your contacts, and is among the apps. Maya adds, finds and changes them when you ask. People from the Carnet you made in Easel come along
+A click on an email address in Carnet copies it. Your contacts stay on the stick, in the part that your password locks
+Maya can install finished apps from your GitHub: ask her, or look under Update. Nothing is installed until you press Install
+An app from GitHub runs in a closed box, without your files and without the internet. A newer version keeps what it had saved

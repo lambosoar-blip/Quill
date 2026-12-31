@@ -22,10 +22,11 @@ var DO = {
   web: function (f) { OS.post('webFile', [f.path]); }, quill: function (f) { OS.openQuill(f.path); }, player: function (f) { OS.playFile(f.path); },
   here: function (f) { OS.show(f.path); }, text: function (f) { OS.show(f.path, true); }, sheet: sheet, code: code, zip: zip, slides: slides, none: none
 };
-OS.openFile = function (f, how) { DO[how || usual(f)](f); return true; };
-OS.openWith = function (f, x, y, keep) {   // the second menu, for one file
-  var e = end(f.name), now = usual(f), l = choices(f.name).map(function (a) { return [(a === now ? '\u2713 ' : '') + NAMES[a], function () { if (keep) { if (a === (KINDS[e] || {}).app) delete always[e]; else always[e] = a; OS.ask('write', ['opens.json', JSON.stringify(always)]); } OS.openFile(f, a); }]; });
-  OS.menu(x, y, ['Open \u201c' + (f.name.length > 30 ? f.name.slice(0, 28) + '\u2026' : f.name) + '\u201d with'].concat(l, e && l.length > 1 ? ['-', [(keep ? '\u2611' : '\u2610') + '  Always for .' + e + ' files', function () { OS.openWith(f, x, y, !keep); }]] : []));
+// way: how to come back to the list from which the user opened it, see P.way in os.js. Without one, closing just closes.
+OS.openFile = function (f, how, way) { var a = how || usual(f); DO[a](f); if (a !== 'web') P.way(P.shown(), way || null); return true; };
+OS.openWith = function (f, x, y, open, keep) {   // the second menu, for one file
+  var e = end(f.name), now = usual(f), l = choices(f.name).map(function (a) { return [(a === now ? '\u2713 ' : '') + NAMES[a], function () { if (keep) { if (a === (KINDS[e] || {}).app) delete always[e]; else always[e] = a; OS.ask('write', ['opens.json', JSON.stringify(always)]); } open(f, a); }]; });
+  OS.menu(x, y, ['Open \u201c' + (f.name.length > 30 ? f.name.slice(0, 28) + '\u2026' : f.name) + '\u201d with'].concat(l, e && l.length > 1 ? ['-', [(keep ? '\u2611' : '\u2610') + '  Always for .' + e + ' files', function () { OS.openWith(f, x, y, open, !keep); }]] : []));
 };
 OS.canChoose = function (f) { return f.kind !== 'folder' && !/^Maya\//.test(f.path) && choices(f.name).length > 1; };
 function size(n) { return n < 1000 ? n + ' B' : n < 1e6 ? Math.round(n / 1000) + ' KB' : n < 1e9 ? (n / 1e6).toFixed(1) + ' MB' : (n / 1e9).toFixed(1) + ' GB'; }
@@ -33,7 +34,7 @@ function top(page, text) { var t = el('div', 'leaf-top'), w = el('p', '', text |
 
 function none(f) {
   var page = OS.leaf(f.path), t = top(page, 'Maya OS has no app for this kind of file (' + (end(f.name) ? '.' + end(f.name) : 'without an ending') + ').'); page.className = 'plain';
-  t.appendChild(button('Show it as text', 'button tiny', function () { OS.openFile(f, 'text'); })); t.appendChild(button('Try it in Web', 'button tiny', function () { OS.openFile(f, 'web'); }));
+  t.appendChild(button('Show it as text', 'button tiny', function () { OS.openFile(f, 'text', P.way('docs')); })); t.appendChild(button('Try it in Web', 'button tiny', function () { OS.openFile(f, 'web'); }));
 }
 
 // ---------------------------------------------------------------- spreadsheets

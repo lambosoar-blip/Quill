@@ -17,7 +17,8 @@ function load(doc, from) { stamp++; google = from || null; hears['load-doc'](doc
 function blank() { load({ path: null, name: 'Untitled', ext: 'txt', bytes: new Uint8Array(), dirty: false }); }
 // Asks about unsaved writing first, then goes on.
 function after(act) { if (!state.dirty) return act(); next = act; run('close-request'); }
-function openPath(path) { after(function () { var d = found(path); load(d, d.from); }); }
+function openPath(path, here) { after(function () { if (here) own(); var d = found(path); load(d, d.from); }); }
+function own() { OS.panes.way('quill', null); }   // opened or begun in Quill itself, so closing it doesn't lead back to Documents
 // What a file is for the page. A Word copy of a Google document that nobody has saved yet has no place of its own: the first Save asks
 // for one, so that its owner knows where it is.
 function found(path) {
@@ -121,16 +122,16 @@ window.quill = {
   readFile: function (path) { var b = OS.ask('bytes', [path]); return b == null ? Promise.reject(new Error('The file could not be read.')) : Promise.resolve(toBytes(b)); },
   takeBytes: function () { return Promise.resolve(new Uint8Array()); },
   openDialog: function () {
-    return box('Open', function (m, row, end) { var want = /\.(docx|doc|rtf|odt|txt|md|markdown|html?)$/i; want.act = function (p) { end(p); }; places(m, 'Documents', want, function () {}); }).then(function (p) { if (p) openPath(p); });
+    return box('Open', function (m, row, end) { var want = /\.(docx|doc|rtf|odt|txt|md|markdown|html?)$/i; want.act = function (p) { end(p); }; places(m, 'Documents', want, function () {}); }).then(function (p) { if (p) openPath(p, true); });
   },
-  openPath: function (p) { openPath(p); return Promise.resolve(); },
-  newWindow: function () { after(blank); return Promise.resolve(); },
+  openPath: function (p) { openPath(p, true); return Promise.resolve(); },
+  newWindow: function () { after(function () { own(); blank(); }); return Promise.resolve(); },
   googleDoc: function (link) {
     var m = /\/document\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{20,})/.exec(link) || /^([A-Za-z0-9_-]{20,})$/.exec(String(link).trim());
     if (!m) return Promise.resolve({ error: 'link' });
-    return answer('googleDoc', [m[1]]).then(function (r) { if (r.error) return r; after(function () { load({ path: null, name: 'Google Doc', ext: 'docx', bytes: toBytes(r.data), dirty: true }, { name: '', old: '', link: 'https://docs.google.com/document/d/' + m[1] + '/edit' }); }); return {}; });
+    return answer('googleDoc', [m[1]]).then(function (r) { if (r.error) return r; after(function () { own(); load({ path: null, name: 'Google Doc', ext: 'docx', bytes: toBytes(r.data), dirty: true }, { name: '', old: '', link: 'https://docs.google.com/document/d/' + m[1] + '/edit' }); }); return {}; });
   },
-  requestClose: function () { after(function () { blank(); window.parent.OS.panes.shut(); }); return Promise.resolve(); },
+  requestClose: function () { after(function () { var was = state.path; blank(); OS.panes.close(was); }); return Promise.resolve(); },
   closeNow: function () { var act = next; next = null; state.dirty = false; if (act) act(); return Promise.resolve(); },
   openLink: function (url) { OS.post('web', [url]); return Promise.resolve(); },
   openKeyPage: function () { OS.post('web', ['https://aistudio.google.com/apikey']); return Promise.resolve(); },
@@ -175,7 +176,7 @@ window.QuillOS = {
   path: function () { return state.path || ''; }, name: function () { return state.name || 'Untitled'; },
   fresh: function (name, text) {
     if (state.dirty) return 'Nothing was changed: the text open in Quill, \u201c' + state.name + '\u201d, has words that are not saved. Ask the user whether to save it first.';
-    load({ path: null, name: name || 'Untitled', ext: 'html', bytes: new TextEncoder().encode('<!doctype html><meta charset="utf-8"><body>' + (html(text) || '<p></p>')), dirty: true }); changed = true; return 'It is in Quill now, not saved yet.';
+    own(); load({ path: null, name: name || 'Untitled', ext: 'html', bytes: new TextEncoder().encode('<!doctype html><meta charset="utf-8"><body>' + (html(text) || '<p></p>')), dirty: true }); changed = true; return 'It is in Quill now, not saved yet.';
   },
   add: function (text) {
     var e = $('editor'), s = window.getSelection(), r = document.createRange(), empty = !e.innerText.trim(), last = e.lastElementChild; e.focus();
@@ -224,7 +225,7 @@ function showMenu(name, button) {
 function sheet(button) { var m = el('div', 'os-menu'), r = button.getBoundingClientRect(); m.style.left = r.left + 'px'; m.style.top = r.bottom + 4 + 'px'; document.body.appendChild(m); button.classList.add('on'); openMenu = { node: m, button: button }; return m; }
 function showRecent(button) {
   var m = sheet(button), l = recent(); m.classList.add('recent'); function entry(text, act) { var b = el('button', '', text); b.onmousedown = function (e) { e.preventDefault(); }; b.onclick = function () { closeMenu(); act(); }; m.appendChild(b); return b; }
-  l.forEach(function (p) { entry(p.split('/').pop(), function () { openPath(p); }).appendChild(el('span', '', inside(p))); });
+  l.forEach(function (p) { entry(p.split('/').pop(), function () { openPath(p, true); }).appendChild(el('span', '', inside(p))); });
   if (!l.length) return m.appendChild(el('p', '', 'No texts yet.')); m.appendChild(el('hr')); entry('Clear this list', function () { OS.ask('write', ['quill-recent.json', '[]']); remember.last = ''; say('The list is empty. The texts themselves are still there.'); });
 }
 var bar = $('os-bar');

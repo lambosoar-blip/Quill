@@ -9,7 +9,7 @@ from gi.repository import Gdk, GdkX11, GLib, Gtk, WebKit2
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bluetooth, desk, drive, ear, edge, hands, keyboards, media, papers, pictures, power, screen, size, studio, updates
+import bluetooth, desk, drive, ear, edge, github, hands, keyboards, media, papers, pictures, power, screen, size, studio, updates
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path(os.environ.get('MAYA_FILES') or pathlib.Path.home()).resolve()
@@ -291,6 +291,11 @@ class Maya:
         p = self.path(name)
         return read_text_all(p) if p.is_file() else None
     def ask_write(self, name, text): keep(self.path(name), text)
+    def ask_save(self, name, text):
+        """The same, for what must not be lost: '' when it is on the stick, or why not."""
+        try: keep(self.path(name), text); return ''
+        except OSError as e: return 'the stick is full.' if e.errno in (28, 122) else f'{e.strerror}.'
+    def ask_copy(self, text): c = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD); c.set_text(str(text)[:2000], -1); return True
     def ask_hmac(self, key, code, text): return seal(bytes.fromhex(key) if key else code.encode(), text.encode()).hex()
     def ask_lock(self, enc, mac, ident, words): return lock(bytes.fromhex(enc), bytes.fromhex(mac), ident, words)
     def ask_unlock(self, enc, mac, ident, blob): return unlock(bytes.fromhex(enc), bytes.fromhex(mac), ident, blob)
@@ -453,7 +458,8 @@ class Maya:
     HANDS = {'files': hands.find, 'seek': hands.seek, 'stopCopy': hands.stop_copy, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'battery': power.battery_words, 'stick': power.stick, 'stickWords': power.stick_words, 'windows': hands.windows, 'closeWindows': lambda ids: [hands.close_windows(ids), GLib.idle_add(Maya.me.edge.closed)][0], 'elsewhere': hands.elsewhere, 'stations': hands.stations,
              'screen': screen.change, 'screenNow': screen.now, 'sizeNow': size.now, 'size': lambda size=None: Maya.me.resize(size), 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.leave, 'btForget': bluetooth.forget, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose, 'letters': studio.letters,
              'driveState': drive.state, 'driveKey': drive.key, 'driveDropKey': drive.forget_key, 'driveConnect': drive.connect, 'driveStop': drive.stop, 'driveForget': drive.forget, 'driveLook': drive.look, 'driveFetch': drive.fetch, 'driveSend': drive.send,
-             'sheet': papers.sheet, 'zipLook': papers.look_in, 'unpack': papers.unpack, 'script': papers.write_script, 'slides': drive.slides, 'slidesKnown': drive.slides_known}
+             'sheet': papers.sheet, 'zipLook': papers.look_in, 'unpack': papers.unpack, 'script': papers.write_script, 'slides': drive.slides, 'slidesKnown': drive.slides_known,
+             'appsLook': github.look, 'appsFetch': github.fetch}
     def do_hand(self, ident, name, args):   # slow things for hands.js; the answer comes back as OS.got('hand', …)
         def go():
             try: r = self.HANDS[name](**args)
@@ -537,9 +543,11 @@ def read_text_all(p):
 def keep(p, text, born=False):
     """All or nothing, so that pulling the stick out never leaves half a file. born: a file of the user keeps the day it was made."""
     fd, t = tempfile.mkstemp(dir=p.parent, prefix='.new-')
-    with os.fdopen(fd, 'wb') as f: f.write(text if isinstance(text, bytes) else text.encode()); f.flush(); os.fsync(f.fileno())
-    if born: papers.keep_born(p, t); os.chmod(t, p.stat().st_mode & 0o777 if p.exists() else 0o644)
-    os.replace(t, p)
+    try:
+        with os.fdopen(fd, 'wb') as f: f.write(text if isinstance(text, bytes) else text.encode()); f.flush(); os.fsync(f.fileno())
+        if born: papers.keep_born(p, t); os.chmod(t, p.stat().st_mode & 0o777 if p.exists() else 0o644)
+        os.replace(t, p)
+    except BaseException: pathlib.Path(t).unlink(missing_ok=True); raise   # a full stick isn't filled further by halves
 
 if __name__ == '__main__':
     signal.signal(signal.SIGINT, signal.SIG_DFL)

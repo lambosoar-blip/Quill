@@ -239,7 +239,7 @@ OS.on('news', function (n) { news = n; tellNews(n); if (state !== 'working') dra
 OS.updating = { look: function (done) { if (state === 'working') return done({ problem: 'An update is being put in place right now.' }); if (state === 'done') return done({ problem: 'The update is in place; the button in the Update pane opens the new version.' }); asking.push(done); OS.post('news'); }, install: function () { state = 'working'; drawUpdate(); OS.post('update'); } };
 OS.on('updated', function (problem) { state = problem ? 'idle' : 'done'; if (problem) news.problem = problem; drawUpdate(); });
 OS.on('renew', function (problem) { if ($('update-problem')) $('update-problem').textContent = problem; });
-OS.app({ id: 'update', name: 'Update', icon: 'update', open: function () { P.open('update', 'Update Maya OS', function (p) { var b = el('div'); b.id = 'update-box'; p.body.appendChild(b); }); drawUpdate(); if (!news || news.problem) OS.post('news'); } });
+OS.app({ id: 'update', name: 'Update', icon: 'update', open: function () { P.open('update', 'Update Maya OS', function (p) { var b = el('div'); b.id = 'update-box'; p.body.appendChild(b); OS.fromGitHub(p.body); }); drawUpdate(); if (!news || news.problem) OS.post('news'); } });
 setTimeout(function () { OS.post('news'); }, 90000); setInterval(function () { if (state === 'idle') OS.post('news'); }, 21600000);
 
 OS.openQuill = openQuill; OS.playFile = playFile;   // which app opens what is in opens.js

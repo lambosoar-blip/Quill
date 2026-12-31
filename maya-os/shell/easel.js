@@ -66,7 +66,7 @@ OS.designs = function (a, done, offer) {
 };
 OS.designPress = function (a, done) {
   if (a.do === 'keep') return open(function (e) { done(e.state().open ? e.keepApp() : 'The design is not open any more.'); });
-  if (a.do === 'app') { var x = apps.filter(function (x) { return x.id === a.id; })[0]; if (x) drop(x); return done(x ? '\u201c' + x.name + '\u201d is gone from the apps, with what it had saved. The design is still in Easel.' : 'It was gone already.'); }
+  if (a.do === 'app') { var x = apps.filter(function (x) { return x.id === a.id; })[0]; if (x) drop(x); return done(x ? '\u201c' + x.name + '\u201d is gone from the apps, with what it had saved.' + (x.from === 'github' ? ' It can be installed again from GitHub.' : ' The design is still in Easel.') : 'It was gone already.'); }
   if (a.do === 'design') { var e = studio(); if (e && e.state().open) e.home(); OS.ask('discard', ['easel-' + a.id + '.json']); if (frame) { frame.ready = false; frame.contentWindow.location.reload(); } return done('The design is gone.'); }
 };
 function named(list, w) { w = w.toLowerCase(); return list.filter(function (x) { return x.name.toLowerCase() === w; })[0] || list.filter(function (x) { return w && x.name.toLowerCase().indexOf(w) >= 0; })[0]; }
@@ -89,27 +89,42 @@ function runs() { OS.post('running', [[trying].concat(Object.keys(on).map(functi
 OS.easelRuns = function (name) { trying = name; runs(); };
 OS.easelKept = function (id) { var x = apps.filter(function (x) { return x.id === id; })[0]; return x ? x.name : ''; };
 OS.keptApps = function () { return apps.map(function (x) { return x.name; }); };
+OS.keptIds = function () { return apps.map(function (x) { return x.id; }); };
+OS.keptApp = function (w) { return apps.filter(function (x) { return x.id === w; })[0] || apps.filter(function (x) { return x.name === w; })[0] || null; };
+// An app from GitHub is code from outside, so the same closed door as in ../apps/easel/frame.js stands in front of it, whatever its page says itself.
+var DOOR = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; media-src data: blob:; form-action \'none\'; base-uri \'none\'">';
+OS.keepFrom = function (a, over) {   // for github.js: '' when it is among the apps. over: one of the user's own whose place it takes
+  var old = apps.filter(function (x) { return x.id === a.id; })[0], own = apps.filter(function (x) { return x.id === over; })[0], bad = '', kept = own && OS.ask('read', ['kept-' + own.id + '.json']);
+  if (!/^gh-[a-z][a-z0-9-]{1,30}$/.test(a.id) || a.from !== 'github') return 'its name is odd.'; if (kept && !old) bad = OS.ask('save', ['kept-' + a.id + '.json', kept]); a.at = Date.now();
+  if (bad === '') bad = OS.ask('save', ['app-' + a.id + '.json', JSON.stringify(a)]); if (bad !== '') return bad || 'this computer refused it.';
+  if (old) { settle(old); apps = apps.filter(function (x) { return x !== old; }); delete on[a.id]; OS.appGone('app-' + a.id); } if (own) drop(own); apps.push(a); add(a); runs(); return '';
+};
 function face(x) { P.icons['app-' + x.id] = '<rect x="2.500" y="2.500" width="15" height="15" rx="4"/><text x="10" y="13.600" text-anchor="middle" style="font:600 10px \'Noto Sans\',sans-serif;fill:currentColor;stroke:none">' + (x.name.charAt(0).toUpperCase().replace(/[^\p{L}\p{N}]/u, '\u2022')) + '</text>'; }
 function add(x) { face(x); OS.app({ id: 'app-' + x.id, name: x.name, icon: 'app-' + x.id, open: function () { show(x); } }); }
+// One of the user's own with the name of an app of Maya OS, such as the first Carnet, says where it is from, so that the two can be told apart.
+function names() { apps.forEach(function (x) { var a = OS.apps(), me = a.filter(function (y) { return y.id === 'app-' + x.id; })[0], b = document.getElementById('app-app-' + x.id); if (me && b && a.some(function (y) { return y.id.indexOf('app-') && y.name.toLowerCase() === x.name.toLowerCase(); })) { me.name = x.name + ' (Easel)'; b.lastChild.textContent = me.name; } }); }
+window.addEventListener('load', names);
+var late = {}, wait = {};
+function settle(x) { if (wait[x.id]) wait[x.id](); }   // what an app has just saved is on the stick before another takes its place
 function start(x, f) {
   var kept = {}, last = 0; try { kept = JSON.parse(OS.ask('read', ['kept-' + x.id + '.json'])) || {}; } catch (e) {}
   on[x.id] = x.name; runs();
-  f.contentWindow.run(x.html, kept, function (json) {
-    if (json.length > 2e6 || apps.indexOf(x) < 0) return; last = json; clearTimeout(f.late); f.late = setTimeout(function () { if (apps.indexOf(x) >= 0) OS.ask('write', ['kept-' + x.id + '.json', last]); }, 400);
+  f.contentWindow.run((x.from === 'github' ? DOOR : '') + x.html, kept, function (json) {
+    if (json.length > 2e6 || apps.indexOf(x) < 0) return; last = json; clearTimeout(late[x.id]); wait[x.id] = function () { delete wait[x.id]; clearTimeout(late[x.id]); if (apps.indexOf(x) >= 0) OS.ask('write', ['kept-' + x.id + '.json', last]); }; late[x.id] = setTimeout(function () { if (wait[x.id]) wait[x.id](); }, 400);
   });
 }
 function show(x) {
   P.open('app-' + x.id, x.name, function (p) {
     var f = p.frame = el('iframe'), top = p.title.parentNode; f.title = x.name; f.src = 'easel/app.html'; f.onload = function () { start(x, f); }; p.body.appendChild(f);
     var gone = button('Remove', 'link', function () { if (!gone.sure) { gone.sure = true; gone.textContent = 'Really remove it, and what it saved?'; setTimeout(function () { gone.sure = false; gone.textContent = 'Remove'; }, 6000); return; } drop(x); });
-    top.insertBefore(gone, p.title.nextSibling); top.insertBefore(button('Change', 'link', function () { open(function (e) { if (!e.open(x.name)) OS.say('The design of \u201c' + x.name + '\u201d is not there any more.'); }); }), gone);
+    top.insertBefore(gone, p.title.nextSibling); if (x.from === 'github') top.insertBefore(el('span', 'small version', x.version), gone); else top.insertBefore(button('Change', 'link', function () { open(function (e) { if (!e.open(x.name)) OS.say('The design of \u201c' + x.name + '\u201d is not there any more.'); }); }), gone);
     p.show = function () { $('right').className += x.kind === 'phone' ? ' app-phone' : ' app-wide'; };
   });
 }
 function drop(x) { apps = apps.filter(function (y) { return y !== x; }); delete on[x.id]; runs(); OS.appGone('app-' + x.id); OS.ask('discard', ['app-' + x.id + '.json']); OS.ask('discard', ['kept-' + x.id + '.json']); }
 OS.easelKeep = function (a) {
   var old = apps.filter(function (x) { return x.id === a.id; })[0]; a.at = Date.now(); OS.ask('write', ['app-' + a.id + '.json', JSON.stringify(a)]);
-  if (old) { apps = apps.filter(function (x) { return x !== old; }); delete on[a.id]; OS.appGone('app-' + a.id); } apps.push(a); add(a); runs();
+  if (old) { settle(old); apps = apps.filter(function (x) { return x !== old; }); delete on[a.id]; OS.appGone('app-' + a.id); } apps.push(a); add(a); names(); runs();
   return '\u201c' + a.name + '\u201d is ' + (old ? 'renewed; what it had saved is still there.' : 'an app now, with a button among the apps.');
 };
 apps.slice().reverse().forEach(add);

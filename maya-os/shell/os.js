@@ -33,6 +33,11 @@ function shut() {
   if (!shown) return;
   var p = panes[shown]; if (p.hide) p.hide(); shown = ''; right.className = 'hidden'; $('main').classList.remove('wide'); mark();
 }
+// Closing. What was opened from a list, such as Documents, has a way back to it: P.way(pane, what brings the list back). The cross, the
+// dock and "close" said to Maya take that way; Home and everything else only put the pane aside.
+var ways = {};
+function way(id, w) { if (arguments.length > 1) { if (w) ways[id] = w; else delete ways[id]; } return ways[id] || null; }
+function close(now) { var w = ways[shown]; if (!w) return shut(); delete ways[shown]; w(now); }
 function mark() { APPS.forEach(function (a) { tiles[a.id].classList.toggle('on', a.id === shown); }); if (OS.mini) OS.mini(shown); }
 // Gives the pane of an app and shows it. `build` runs once; `strip` puts the title beside the corner, to leave more room.
 function pane(id, title, build, strip) {
@@ -40,7 +45,7 @@ function pane(id, title, build, strip) {
   if (!p) {
     p = panes[id] = { box: el('div', 'pane' + (strip ? ' strip' : '')), title: el('div', 'title', title), body: el('div', 'body') }; p.box.id = 'pane-' + id;
     var top = el('div', 'top'); top.appendChild(p.title);
-    [['wide', 'Wider', function () { $('main').classList.toggle('wide'); }], ['close', 'Close', shut]].forEach(function (x) { var b = button('', 'tool', x[2]); b.title = x[1]; b.setAttribute('aria-label', x[1]); b.appendChild(icon(x[0], 16)); top.appendChild(b); });
+    [['wide', 'Wider', function () { $('main').classList.toggle('wide'); }], ['close', 'Close', function () { close(); }]].forEach(function (x) { var b = button('', 'tool', x[2]); b.title = x[1]; b.setAttribute('aria-label', x[1]); b.appendChild(icon(x[0], 16)); top.appendChild(b); });
     p.box.appendChild(top); p.box.appendChild(p.body); right.appendChild(p.box); if (build) build(p);
   }
   if (shown !== id) {
@@ -50,7 +55,7 @@ function pane(id, title, build, strip) {
   }
   return p;
 }
-OS.panes = { icons: ICONS, open: pane, shut: shut, shown: function () { return shown; }, el: el, button: button, icon: icon };
+OS.panes = { icons: ICONS, open: pane, shut: shut, close: close, way: way, shown: function () { return shown; }, el: el, button: button, icon: icon };
 
 // ---------------------------------------------------------------- a small menu, for a right click or a tap with two fingers
 // OS.menu(x, y, [[words, what to do, not now?], '-', 'only words', ...], above): `above` puts it over the place instead of under it.
@@ -88,14 +93,14 @@ document.addEventListener('mousedown', function (e) { if (!foot.contains(e.targe
 foot.addEventListener('keydown', function (e) { if (e.key === 'Escape' && foot.classList.contains('open')) { e.stopPropagation(); drawer(false); apps.focus(); } });
 foot.addEventListener('focusout', function (e) { if (e.relatedTarget && !foot.contains(e.relatedTarget) && !foot.matches(':hover')) drawer(false); });
 OS.app = function (a) {   // { id, name, icon, open, outside: a window of its own, after: the app it stands behind }
-  var b = tiles[a.id] = button('', '', function () { if (shown === a.id) shut(); else a.open(b); if (!a.outside) drawer(false); }); b.id = 'app-' + a.id;
+  var b = tiles[a.id] = button('', '', function () { if (shown === a.id) close(); else { way(a.id, null); a.open(b); } if (!a.outside) drawer(false); }); b.id = 'app-' + a.id;
   b.oncontextmenu = function (e) { e.preventDefault(); OS.menu(e.clientX, e.clientY, [['Open', function () { b.click(); }], OS.dock.choice(a)]); };
   b.appendChild(icon(a.icon, 20)); b.appendChild(el('span', '', a.name)); APPS.push(a); launch.insertBefore(b, a.after && tiles[a.after] ? tiles[a.after].nextSibling : null);
 };
 OS.appGone = function (id) {   // an app that the user made and took away again
   if (shown === id) shut(); var p = panes[id]; if (p) { right.removeChild(p.box); delete panes[id]; } if (tiles[id]) launch.removeChild(tiles[id]); delete tiles[id]; APPS = APPS.filter(function (a) { return a.id !== id; });
 };
-OS.openApp = function (id) { var n = String(id).toLowerCase(), a = APPS.filter(function (x) { return x.id === id; })[0] || APPS.filter(function (x) { return x.name.toLowerCase() === n; })[0]; if (a) id = a.id; if (a && shown !== id) a.open(tiles[id]); return !!a; };
+OS.openApp = function (id) { var n = String(id).toLowerCase(), a = APPS.filter(function (x) { return x.id === id; })[0] || APPS.filter(function (x) { return x.name.toLowerCase() === n; })[0]; if (a) id = a.id; if (a && shown !== id) { way(id, null); a.open(tiles[id]); } return !!a; };
 OS.apps = function () { return APPS; };
 OS.outside = function (name, start) { return function (b) {   // an app with a window of its own
   start(); var w = b.lastChild; w.textContent = 'Opening\u2026'; var back = function () { w.textContent = name; }; window.addEventListener('blur', back, { once: true }); setTimeout(back, 30000);

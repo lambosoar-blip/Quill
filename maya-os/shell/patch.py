@@ -26,7 +26,7 @@ fit(mac / 'web/ui.js', 'ui.js', [
 fit(mac / 'web/index.html', 'index.html', [
     ("window.webkit.messageHandlers.maya.postMessage({ name: 'oops', args: what + ', line ' + line });", "window.webkit.messageHandlers.maya.postMessage(JSON.stringify({ name: 'log', args: ['page: ' + what + ', line ' + line], word: window.MAYA_WORD }));"),
     ('<link rel="stylesheet" href="ui.css">', '<link rel="stylesheet" href="ui.css">\n<link rel="stylesheet" href="os.css">\n<link rel="stylesheet" href="looks.css">'),
-    ('<script src="ui.js"></script>', ''.join(f'<script src="{n}.js"></script>\n' for n in ('host', 'tester', 'haiku', 'sync', 'brain', 'ui', 'os', 'dock', 'opens', 'files', 'apps', 'easel', 'radio', 'drive', 'hands', 'looks', 'talk'))),
+    ('<script src="ui.js"></script>', ''.join(f'<script src="{n}.js"></script>\n' for n in ('host', 'tester', 'haiku', 'sync', 'brain', 'ui', 'os', 'dock', 'opens', 'files', 'apps', 'easel', 'carnet', 'github', 'radio', 'drive', 'hands', 'looks', 'talk'))),
     # Claude Haiku beside Gemini (haiku.js)
     (' title="Google usage today"></button>\n', '></button>\n    <div id="h-mini" class="hidden"></div>\n'),
     ('role="tab">Google usage</button>', 'role="tab">Usage</button>'), ('<h1>Google usage</h1>\n', '<h1>Usage</h1>\n      <h3>Claude Haiku</h3>\n      <p id="h-spent" class="lead"></p>\n      <h3>Google</h3>\n'),
@@ -44,7 +44,7 @@ fit(mac / 'web/index.html', 'index.html', [
 fit(mac / 'app/brain.js', 'brain.js', [
     ('in an app on their Mac.', 'on their computer, which starts from a USB stick into Maya OS. You are its home screen; there is no other desktop.'),
     ('This Mac', 'This computer'),
-    ('You cannot send mail, change files or buy anything.', "You can also show the documents of the user at the right of the screen, and open the web browser. You can open an app there too: Quill for writing, the player, the radio, the calculator, notes, the calendar with your tasks, Spotify, and Pulse. You read a document, a note or the text open in Quill only when the user asks something that needs it.' + OS.rules() + '"),
+    ('You cannot send mail, change files or buy anything.', "You can also show the documents of the user at the right of the screen, and open the web browser. You can open an app there too: Quill for writing, the player, the radio, the calculator, notes, the calendar with your tasks, Carnet with the contacts of the user, Spotify, and Pulse. You read a document, a note or the text open in Quill only when the user asks something that needs it.' + OS.rules() + '"),
     # on a tester's stick, rules of its own (tester.js)
     ("|| '') + '\\n\\n' + RULES;", "|| '') + '\\n\\n' + OS.alwaysTrue(RULES);"),
     ("    b.generationConfig = b.generationConfig || {};\n", "    b.generationConfig = b.generationConfig || {}; if (OS.env.tester) b.safetySettings = OS.SAFE;\n"),
@@ -89,18 +89,19 @@ fit(mac / 'app/brain.js', 'brain.js', [
      "    parameters: { type: 'OBJECT', properties: { folder: { type: 'STRING', enum: ['documents', 'downloads', 'pictures', 'media', 'bin'] }, file: { type: 'STRING', description: 'Only to open one file: its path, or words from its name.' }, sort: { type: 'STRING', enum: ['name', 'kind', 'modified', 'created', 'size'], description: 'Only when they ask for an order: A to Z, newest first, largest first.' }, other_way: { type: 'BOOLEAN', description: 'Z to A, oldest first or smallest first.' } } } },\n"
      "  { name: 'open_browser', description: 'Open the web browser, when the user asks for it. With an address only if the user gave or named that site.',\n"
      "    parameters: { type: 'OBJECT', properties: { url: { type: 'STRING' } } } },\n"
-     "  { name: 'open_app', description: 'Open one of the apps for the user, when they ask for it: quill (writing), player (music and films), calculator, radio, notes, calendar, spotify (its web player; you can open it, not choose the music), pulse (how busy the computer is), or terminal (a Linux command line; you can open it, but never see it or type in it, so tell the user what to type).',\n"
-     "    parameters: { type: 'OBJECT', properties: { app: { type: 'STRING', enum: ['quill', 'player', 'radio', 'calculator', 'notes', 'calendar', 'spotify', 'pulse', 'terminal'] } }, required: ['app'] } },\n"
+     "  { name: 'open_app', description: 'Open one of the apps for the user, when they ask for it: quill (writing), player (music and films), calculator, radio, notes, calendar, carnet (the contacts), spotify (its web player; you can open it, not choose the music), pulse (how busy the computer is), or terminal (a Linux command line; you can open it, but never see it or type in it, so tell the user what to type).',\n"
+     "    parameters: { type: 'OBJECT', properties: { app: { type: 'STRING', enum: ['quill', 'player', 'radio', 'calculator', 'notes', 'calendar', 'carnet', 'spotify', 'pulse', 'terminal'] } }, required: ['app'] } },\n"
      "  { name: 'read_draft', description: 'Read the text that is open in Quill. Only when the user asks you to look at what they are writing, or asks something that needs it.',\n"
      "    parameters: { type: 'OBJECT', properties: {} } },\n  { name: 'offer_page',"),
     ("  if (name === 'offer_page') {", "  if (name === 'show_documents') return done(host.documents(trim(a.folder), trim(a.file), trim(a.sort), a.other_way === true));\n"
      "  if (name === 'open_browser') {\n    if (a.url && !webAddress(a.url)) return done('That is not a web address.');\n    host.open(a.url || ''); return done('The browser is opening.');\n  }\n  if (name === 'open_app') return done(host.app(a.app === 'calculator' ? 'calc' : String(a.app)));\n"
      "  if (name === 'read_draft') return done(host.draft());\n  if (name === 'offer_page') {")])
 shutil.copy(repo / 'maya/src/sync.js', out)
-for name in ('host.js', 'tester.js', 'haiku.js', 'os.js', 'dock.js', 'opens.js', 'files.js', 'apps.js', 'easel.js', 'radio.js', 'drive.js', 'hands.js', 'looks.js', 'talk.js', 'os.css', 'looks.css'): shutil.copy(repo / 'maya-os/shell' / name, out)
+for name in ('host.js', 'tester.js', 'haiku.js', 'os.js', 'dock.js', 'opens.js', 'files.js', 'apps.js', 'easel.js', 'carnet.js', 'github.js', 'radio.js', 'drive.js', 'hands.js', 'looks.js', 'talk.js', 'os.css', 'looks.css'): shutil.copy(repo / 'maya-os/shell' / name, out)
 
 # Easel, and the page that apps made in it run in
 shutil.copytree(repo / 'maya-os/apps/easel', out / 'easel')
+shutil.copytree(repo / 'maya-os/apps/carnet', out / 'carnet')
 # Quill is the one for Windows, with Maya OS's own looks and its own way to the files
 win = repo / 'windows'; own = repo / 'maya-os/apps/quill'
 fit(win / 'app/index.html', 'quill/index.html', [
