@@ -61,7 +61,8 @@ class Gate(Gtk.Window):
         off = Gtk.Button(label='Switch off', halign=Gtk.Align.END, valign=Gtk.Align.END, margin_end=px(24), margin_bottom=px(24)); off.get_style_context().add_class('flat')
         off.connect('clicked', lambda *a: subprocess.Popen(['systemctl', 'poweroff'])); over.add_overlay(off)
         
-        if self.lock: self.set_keep_above(True); self.stick(); self.connect('delete-event', lambda *a: True)
+        self.connect('delete-event', lambda *a: True)   # Command-Q must not leave an empty screen
+        if self.lock: self.set_keep_above(True); self.stick()
         self.show_all(); self.fullscreen(); self.word.grab_focus()
         if self.lock: GLib.timeout_add(100, self.front, True); GLib.timeout_add(700, self.front)
     def front(self, first=False):
