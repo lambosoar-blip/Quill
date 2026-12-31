@@ -1,16 +1,16 @@
 {
- "version": "1.7.3",
+ "version": "1.7.4",
  "words": [
-  "Documents has a Sort button: name, kind, date modified, date created or size. You can also ask Maya",
-  "Every file opens in the app made for it: web pages in Web, texts in Quill, music and films in the player. A right click has \"Open with\"",
-  "Excel files show beside Maya, sheet by sheet. PowerPoint files show as a PDF, made through your Google Drive when you ask for it",
-  "Quill has \"Open recent\" and a search in Open, says where it saved, and shows when a text is a copy of a Google Doc",
-  "Python and shell scripts run in a closed box, when you press Run. Maya can write them for you",
-  "ZIP files open with a click. The browser's folder button shows Maya's own files, and Maya tells you about every download",
-  "Maya tells you once when a new version is ready. Nothing installs until you press the button"
+  "Pli brings your own Gmail beside Maya. Switch it on in Settings, under Mail, with the same Google key as Google Drive",
+  "Maya reads a letter only when you ask, and writes answers for you. Nothing is sent before you press Send",
+  "Carnet keeps your contacts. Maya adds, finds and changes them when you ask. People from the Carnet you made in Easel come along",
+  "A click on an address in Carnet offers a letter in Pli, or copies it when mail is off",
+  "Maya can install finished apps from your GitHub: ask her, or look under Update. Nothing is installed until you press Install",
+  "An app from GitHub runs in a closed box, without your files and without the internet. It can get the weather through Maya, if it says so before you install it",
+  "Close a file that you opened from Documents, and you are back where you were: the same folder, the same place, the file marked"
  ],
- "file": "maya-update-1.7.3.tar.gz",
- "size": 12916888,
- "sha256": "2efd040f6039d6edbe1b6d10ba630db2be32fa84a6d2c289f334b31b7f7f0cc3",
- "seal": "GFnsoQfxjRWV11AI+uDPjdVs/7r7XtFTmA2rEgRmVRmBSsHU9qJplgQ3MBmOZEu4BDUwP8eDFolIyp3cHG/fAQ=="
+ "file": "maya-update-1.7.4.tar.gz",
+ "size": 12975592,
+ "sha256": "951025ef83ff49c1b41f9b861082413f25b55405614fd0f425067329c78d028a",
+ "seal": "7QSdVwUXoP2Tg/b0/eacqg2luQfaLiWX5STyE5xhdf4Jxophkod53KpQy3kOsysPUwYjttcGVYY3mZjS7uz+CQ=="
 }
