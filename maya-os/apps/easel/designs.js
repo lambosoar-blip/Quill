@@ -15,8 +15,9 @@ const STARTERS = [
 @@token --font-head: 'Unbounded', sans-serif
 @@token --font-body: 'Figtree', sans-serif
 @@css
-.sea{position:relative;height:430px;background:linear-gradient(#bfeae6,#8fd8d6);color:var(--ink);padding:64px calc(var(--space)*3) 0;overflow:hidden}
+.sea{position:relative;height:430px;background:linear-gradient(#bfeae6,#8fd8d6);background:linear-gradient(color-mix(in srgb,var(--deep) 24%,var(--bg)),color-mix(in srgb,var(--deep) 42%,var(--bg)));color:var(--ink);padding:64px calc(var(--space)*3) 0;overflow:hidden}
 .sea svg{position:absolute;left:0;bottom:0;width:100%;height:260px}
+.sea .w1{fill:color-mix(in srgb,var(--deep) 60%,var(--bg))}.sea .w2{fill:color-mix(in srgb,var(--deep) 82%,var(--bg))}.sea .w3{fill:var(--deep)}
 .sea p{position:relative;z-index:1}
 .place{font-size:1rem;font-weight:600}
 .temp{font-family:var(--font-head);font-size:5.4rem;font-weight:600;letter-spacing:-.05em;line-height:1;margin-top:8px}
@@ -32,7 +33,7 @@ const STARTERS = [
 .join{background:var(--deep);color:#fff;border-radius:var(--radius);padding:10px 16px;font-weight:600}
 .join.in{background:var(--accent);color:var(--on-accent)}
 .tabs{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--surface);border-top:1px solid var(--line);padding:10px 24px 26px}
-.tab{flex:1;padding:10px;font-weight:600;color:var(--muted)}.tab.on{color:var(--deep)}
+.tab{flex:1;padding:10px;font-weight:600;color:var(--muted)}.tab.on{color:var(--ink)}
 .top{padding:72px calc(var(--space)*3) calc(var(--space)*3);background:var(--deep);color:#fff}
 .top h1{font-size:2rem;font-weight:500}
 .big{font-size:1rem;margin-top:8px;opacity:.9}
@@ -41,7 +42,7 @@ const STARTERS = [
 .log{border-top:1px solid var(--line);padding:calc(var(--space)*2) 0}.log span{color:var(--muted)}
 @@screen Today
 <header class="sea">
-<svg viewBox="0 0 390 260" preserveAspectRatio="none" aria-hidden="true"><path d="M0 50c60-40 120-40 190-8s140 26 200-10v228H0z" fill="#4dbdbe"/><path d="M0 100c70-34 130-20 200 4s130 22 190-14v170H0z" fill="#1c9aa1"/><path d="M0 158c60-28 130-24 200 0s130 16 190-8v110H0z" fill="#0b7d86"/></svg>
+<svg viewBox="0 0 390 260" preserveAspectRatio="none" aria-hidden="true"><path d="M0 50c60-40 120-40 190-8s140 26 200-10v228H0z" class="w1" fill="#4dbdbe"/><path d="M0 100c70-34 130-20 200 4s130 22 190-14v170H0z" class="w2" fill="#1c9aa1"/><path d="M0 158c60-28 130-24 200 0s130 16 190-8v110H0z" class="w3" fill="#0b7d86"/></svg>
 <p class="place">Harbour Pool</p>
 <p class="temp">17°</p>
 <p class="feel">Calm and clear. A good day for a long one.</p>
@@ -151,12 +152,12 @@ document.querySelectorAll('.pick .btn').forEach(b=>b.addEventListener('click',()
 .main{padding:calc(var(--space)*4)}
 .head{display:flex;align-items:end;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .head h1{font-size:2.6rem;font-weight:700;letter-spacing:-.02em}.head p{color:var(--muted);font-size:1.1rem}
-.new{background:var(--ink);color:#fff;border-radius:var(--radius);padding:13px 20px;font-weight:600}
+.new{background:var(--ink);color:var(--bg);border-radius:var(--radius);padding:13px 20px;font-weight:600}
 .board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:calc(var(--space)*2);margin-top:calc(var(--space)*4);align-items:start}
 .col{background:var(--surface);border-radius:var(--radius);padding:calc(var(--space)*2);display:grid;gap:calc(var(--space)*1.5)}
-.col.bake{background:var(--butter)}
+.col.bake{background:var(--butter);color:#2b1a10}
 .col h2{font-size:1.3rem;font-weight:600}
-.order{background:#fff;border-radius:var(--radius);padding:calc(var(--space)*2)}
+.order{background:var(--bg);color:var(--ink);border-radius:var(--radius);padding:calc(var(--space)*2)}
 .order b{font-size:1.2rem;display:block}.order p{color:var(--muted)}
 .order .row{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
 .move{background:var(--accent);color:var(--on-accent);border-radius:calc(var(--radius)*.7);padding:8px 14px;font-weight:600}

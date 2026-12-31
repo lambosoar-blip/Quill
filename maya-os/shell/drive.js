@@ -50,12 +50,17 @@ function fill(s, r, steps) {
   if (r.more) s.appendChild(el('p', 'small pad-x', 'There is more. Use the search to find the rest.'));
 }
 function outside(link) { if (link === SWITCH || /^https:\/\/(docs|drive)\.google\.com\//.test(link)) OS.post('web', [link]); }
-function show(r) { OS.refreshed = ''; if (!OS.openFile({ path: r.path, name: r.name })) OS.show(r.path); }
+function show(r) { OS.refreshed = ''; OS.openFile({ path: r.path, name: r.name }); }
 function get(f, b) {   // fetches it to Downloads and opens it at the right
   if (going) return; going = f.id; var said = b.lastChild, was = said.textContent, mine = turn; said.textContent = 'Fetching\u2026'; b.classList.add('now');
   get.at = function (n) { said.textContent = f.size ? Math.round(100 * n / f.size) + ' %' : size(n); };
-  OS.hand('driveFetch', { id: f.id }, function (r) { going = null; get.at = null; said.textContent = was; b.classList.remove('now'); if (mine !== turn || P.shown() !== 'docs') return; if (r && r.path) return show(r);
+  OS.hand('driveFetch', { id: f.id }, function (r) { going = null; get.at = null; said.textContent = was; b.classList.remove('now'); if (mine !== turn || P.shown() !== 'docs') return; if (r && r.ask) return which(r, b); if (r && r.path) return show(r);
     var p = el('p', 'problem pad-x', r ? r.problem : 'It did not work.'); b.parentNode.insertAdjacentElement('afterend', p); setTimeout(function () { p.remove(); }, 9000); });
+}
+function which(r, b) {   // the user has changed the copy that is here: theirs, or a fresh one
+  var old = document.getElementById('which'); if (old) old.remove(); var d = el('div', 'which'); d.id = 'which'; d.appendChild(el('p', '', 'You have changed your copy of this, \u201c' + r.name + '\u201d. ' + (r.newer ? 'The one in the Drive has changed too.' : 'The one in the Drive is as it was.')));
+  function take(w) { return function () { d.remove(); OS.hand('driveFetch', { id: r.id, which: w }, function (x) { if (x && x.path) show(x); else OS.post('notify', ['Google Drive', x ? x.problem : 'It did not work.', true]); }); }; }
+  d.appendChild(button('Open my copy', 'button main tiny', take('mine'))); d.appendChild(button('Get a fresh one', 'button tiny', take('fresh'))); b.parentNode.insertAdjacentElement('afterend', d);
 }
 OS.on('driveAt', function (a) { if (a[0] === 'up' && OS.sending) OS.sending(a[1], a[2]); if (get.at && a[0] === going) get.at(a[1]); });
 
@@ -103,12 +108,13 @@ OS.driveUse = function (a, done, offer, unsure) {
     if (a.do === 'folder') { var w = String(a.what || ''); if (!w || /^my drive$/i.test(w)) w = ''; var f = named(w, true); return OS.hand('driveLook', { where: /^shared/i.test(w) ? 'shared' : f ? f.id : w && a.id || a.id || '' }, function (r) { if (w && !f && !a.id && !/^shared/i.test(w)) return done('Which folder? Look for it with find first, and give its id.'); list(r, done, offer); }); }
     if (a.do === 'send') {
       var paths = [].concat(a.paths || []).map(String).filter(Boolean); if (!paths.length) return done('Which files of the computer? Find their paths with find_files first.');
-      if (unsure) return done(offer('Add ' + (paths.length > 1 ? paths.length + ' files' : paths[0].split('/').pop()) + ' to your Google Drive', { paths: paths })); return OS.hand('driveSend', { paths: paths }, done);
+      if (unsure) return done(offer('Add ' + (paths.length > 1 ? paths.length + ' files' : paths[0].split('/').pop()) + ' to your Google Drive', { paths: paths, doc: a.as_google_document === true })); return send(paths, a.as_google_document === true, done);
     }
     if (a.do === 'open' || a.do === 'browser') return pick(a, function (f) {
       if (!f) return done('Which one? Look for it with find first, and give its id.'); if (f.kind === 'folder') { folder([{ id: f.id, name: f.name }]); return done('The folder \u201c' + f.name + '\u201d is open at the right.'); }
       if (a.do === 'browser') { if (!f.link) return done('It has no page of its own.'); if (unsure) return done(offer('Open \u201c' + f.name.slice(0, 40) + '\u201d in the browser', { link: f.link })); outside(f.link); return done('It opens in the browser.'); }
-      OS.hand('driveFetch', { id: f.id }, function (r) { if (!r) return done(''); if (!r.path) return done(r.problem + (r.link ? ' ' + offer('Open it in the browser', { link: r.link }) : '')); show(r); done('It is open at the right. ' + (r.had ? 'This is the copy that was fetched before; the one in the Drive has not changed since.' : 'A copy is in ' + r.path + '.') + ' Changes to this copy do not reach the Drive; with send, a new file can be added there. Its words can be read with read_file, only when the user asks about what is in it.'); });
+      OS.hand('driveFetch', { id: f.id, which: a.which === 'mine' || a.which === 'fresh' ? a.which : '' }, function (r) { if (!r) return done('');
+        if (r.ask) return done('The user has changed their copy of it here, ' + r.path + '. ' + (r.newer ? 'The one in the Drive has changed since, too. ' : '') + offer('Open my copy', { fetch: r.id, which: 'mine' }, ['Get a fresh one', { fetch: r.id, which: 'fresh' }]) + ' Say in one line which two there are.'); if (!r.path) return done(r.problem + (r.link ? ' ' + offer('Open it in the browser', { link: r.link }) : '')); show(r); done('It is open at the right. ' + (r.had ? 'This is the copy that was fetched before; the one in the Drive has not changed since.' : 'A copy is in ' + r.path + '.') + ' If it is a Google document, this is a Word copy, and the document itself never changes; the first Save in Quill asks for a name and a folder. With send, a new file can be added to the Drive. Its words can be read with read_file, only when the user asks about what is in it.'); });
     });
     done('That is not something Google Drive can do from here. What is in the Drive can\u2019t be changed or deleted.');
   });
@@ -118,5 +124,8 @@ function pick(a, done) {
   var f = a.id && listed.filter(function (f) { return f.id === a.id; })[0] || a.what && named(String(a.what)); if (f || !a.what) return done(f || (a.id ? { id: String(a.id), name: 'The file', kind: '' } : null));
   OS.hand('driveLook', { words: String(a.what) }, function (r) { if (r && r.list) { listed = r.list; f = named(String(a.what)) || (r.list.length === 1 ? r.list[0] : null); } done(f); });
 }
-OS.drivePress = function (a, done) { if (a.link) { outside(a.link); return done('It opens in the browser.'); } OS.hand('driveSend', { paths: a.paths }, done); };
+function send(paths, doc, done) { OS.hand('driveSend', { paths: paths, doc: doc }, function (r) { done(r && r.words || r || 'That did not work.'); }); }
+OS.drivePress = function (a, done) {
+  if (a.fetch) return OS.hand('driveFetch', { id: a.fetch, which: a.which }, function (r) { if (r && r.path) { show(r); done('It is open at the right.'); } else done(r && r.problem || 'It did not work.'); });
+  if (a.link) { outside(a.link); return done('It opens in the browser.'); } send(a.paths, a.doc === true, done); };
 })();

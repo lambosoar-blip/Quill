@@ -13,7 +13,7 @@ function keep(id, yes) { var l = favourites().filter(function (x) { return x !==
 function choice(a) { var on = favourites().indexOf(a.id) >= 0; return [on ? 'Take out of the dock' : 'Keep in the dock', function () { keep(a.id, !on); }]; }
 
 // What is open: windows of other programs, by their app; and beside Maya the pane that is in view, and what is playing.
-var APP = { Web: 'web', Spotify: 'spotify', Pulse: 'pulse', Terminal: 'terminal' };
+var APP = { Web: 'web', Spotify: 'spotify', Pulse: 'pulse', Terminal: 'terminal', Script: 'terminal' };
 function here(id) { return P.shown() === id || id === 'player' && OS.player.on() || id === 'radio' && !!OS.radio.on(); }
 function items() {
   var l = favourites().map(app).filter(Boolean).map(function (a) { return { id: a.id, app: a, fav: true, wins: [] }; });

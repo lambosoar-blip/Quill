@@ -1,0 +1,6 @@
+#!/usr/bin/python3
+"""Opens files of the user in Maya: show <file or folder>... Other programs call it through maya-files.desktop."""
+import pathlib, sys
+from gi.repository import Gio, GLib
+l = [x if '://' in x else pathlib.Path(x).absolute().as_uri() for x in sys.argv[1:]]
+if l: Gio.bus_get_sync(Gio.BusType.SESSION).call_sync('org.mayaos.Files', '/org/mayaos/Files', 'org.mayaos.Files', 'Open', GLib.Variant('(as)', (l,)), None, Gio.DBusCallFlags.NONE, 5000)

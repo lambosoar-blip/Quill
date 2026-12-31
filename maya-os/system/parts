@@ -19,3 +19,4 @@ libvte-2.91-common
 heif-gdk-pixbuf
 libheif-plugin-libde265
 libde265-0
+python3-xlrd

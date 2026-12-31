@@ -6,6 +6,7 @@
 'use strict';
 var P = OS.panes, el = P.el, button = P.button, icon = P.icon, $ = function (id) { return document.getElementById(id); };
 var at = '', watched = '';                  // the folder, and the file that is open
+var order = { by: 'name', back: false }; try { order = Object.assign(order, JSON.parse(OS.ask('read', ['files.json']))); } catch (e) {}
 var words = '', turn = 0, closed = false;   // what is looked for; `closed`: a folder that takes no files, such as the bin
 var list = [], chosen = {}, anchor = '', clip = null, naming = false, drag = null, dragged = 0;
 OS.looking = function () { return P.shown() === 'docs' ? watched : ''; };
@@ -21,12 +22,16 @@ function folder(p) { return p.split('/').slice(0, -1).join('/'); }
 function called(p) { return p ? name(p) : 'My files'; }
 function names(l) { return l.length === 1 ? '\u201c' + name(l[0]) + '\u201d' : l.length + ' items'; }
 OS.drivePane = function () { watched = ''; at = ''; return shelfPane(); };
-OS.browse = function (p) { browse(p); }; OS.show = function (p) { show(p); };
+OS.browse = function (p, said) { browse(p); if (said) note(said); }; OS.show = function (p, text, said) { show(p, text, said); };
+// An empty page for one file, with its trail above: for the kinds that opens.js draws.
+OS.leaf = function (path) { var d = shelfPane(), page = el('div'); page.id = 'page'; watched = path; at = folder(path); trail(path); d.appendChild(page); return page; };
+OS.reveal = function (path) { browse(folder(path)); again([path]); };
 
 // ---------------------------------------------------------------- the list
 function browse(path) {
   var r = OS.ask('list', [path]), d = shelfPane(), f = el('div', 'finder'), i = el('input', 'field'), shelf = el('div'), late; at = r.path; watched = ''; trail(at);
   i.type = 'text'; i.id = 'find-file'; i.placeholder = 'Find in all your files'; i.spellcheck = false; i.autocomplete = 'off'; i.setAttribute('aria-label', 'Find in all your files, by name'); f.appendChild(i); d.appendChild(f);
+  var o = button('', 'round', function () { var r = o.getBoundingClientRect(); sorts(r.left, r.bottom + 4); }); o.id = 'sort-files'; o.appendChild(icon('sort', 18)); f.appendChild(o); drawSort();
   i.oninput = function () { clearTimeout(late); late = setTimeout(function () { seek(i.value); }, 170); };
   i.onkeydown = function (e) {
     if (e.key === 'Escape' && i.value) { e.stopPropagation(); i.value = ''; seek(''); }
@@ -49,8 +54,21 @@ function again(show) {   // the same list afresh, with these marked
   if (words) { var mine = ++turn; return OS.hand('seek', { words: words }, function (r) { if (mine === turn && r) done(r.list, true, r.more); }); }
   var r = OS.ask('list', [at]); if (r.path !== at) return browse(r.path); done(r.files, r.closed);
 }
+// ---------------------------------------------------------------- the order: chosen once, kept for every folder
+var ORDERS = { name: 'Name', kind: 'Kind', at: 'Date modified', made: 'Date created', size: 'Size' };
+function drawSort() { var o = $('sort-files'); if (!o) return; o.title = 'Sorted by ' + ORDERS[order.by].toLowerCase() + (order.back ? ', the other way round' : ''); o.setAttribute('aria-label', 'Sort. ' + o.title); o.classList.toggle('on', order.by !== 'name' || order.back); }
+function sorts(x, y) { OS.menu(x, y, ['Sort by'].concat(Object.keys(ORDERS).map(function (k) { return [(k === order.by ? (order.back === (k === 'name' || k === 'kind') ? '\u2193 ' : '\u2191 ') : '\u2003') + ORDERS[k], function () { sortBy(k, k === order.by && !order.back); }]; }))); }
+function sortBy(k, back) { order = { by: k, back: !!back }; OS.ask('write', ['files.json', JSON.stringify(order)]); drawSort(); if (P.shown() === 'docs' && $('find-file')) again(); }
+OS.sortFiles = function (by, back) { var k = { name: 'name', kind: 'kind', modified: 'at', created: 'made', size: 'size' }[by]; if (!k) return ''; sortBy(k, back); return 'Sorted by ' + ORDERS[k].toLowerCase() + (k === 'name' || k === 'kind' ? back ? ', from Z to A' : ', from A to Z' : k === 'size' ? back ? ', the smallest first' : ', the largest first' : back ? ', the oldest first' : ', the newest first') + '. Folders stay on top.'; };
+function inOrder(l) {   // folders first; what is the same in the order is by name
+  function name(a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }); }
+  var s = order.back ? -1 : 1, by = { name: name, kind: function (a, b) { return OS.kindOf(a).localeCompare(OS.kindOf(b)); }, at: function (a, b) { return b.at - a.at; }, made: function (a, b) { return b.made - a.made; }, size: function (a, b) { return b.size - a.size; } }[order.by];
+  return l.slice().sort(function (a, b) { var d = (b.kind === 'folder') - (a.kind === 'folder'); if (d) return d; return a.kind === 'folder' && (order.by === 'size' || order.by === 'kind') ? name(a, b) : s * by(a, b) || name(a, b); });
+}
 OS.refresh = function () { if (naming || drag) return; if (P.shown() === 'docs' && !watched && $('find-file')) again(); else browse(at); };
-var KINDS = { folder: 'docs', picture: 'picture', sound: 'music', film: 'picture' };
+var KINDS = { folder: 'docs', picture: 'picture', sound: 'music', film: 'picture', web: 'web', sheet: 'sheet', code: 'terminal', zip: 'zip', slides: 'slides' };
+function day(t) { var d = new Date(t * 1000); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }); }
+function about(f) { return f.kind === 'folder' ? '' : order.by === 'kind' ? OS.kindOf(f) + ' \u00b7 ' + size(f.size) : (order.by === 'made' ? 'made ' + day(f.made) : day(f.at)) + ' \u00b7 ' + size(f.size); }
 function line(f, meta) {
   var w = el('div', 'with-x'), b = button('', 'file', function (e) { press(e, f); }); b.f = f; b.title = f.name; if (f.kind === 'folder' && !f.closed) b.into = f.path;
   b.appendChild(icon(f.icon || KINDS[f.kind] || 'file')); b.appendChild(el('b', '', f.name)); b.appendChild(el('span', '', meta)); w.appendChild(b);
@@ -58,12 +76,12 @@ function line(f, meta) {
   w.oncontextmenu = function (e) { menu(e, f); }; b.onpointerdown = function (e) { grab(e, f); }; return w;
 }
 function fill(files, shut, more) {
-  var s = $('shelf'), bin = at === 'Bin' && !words; list = files; closed = !!shut; naming = false; s.textContent = '';
+  var s = $('shelf'), bin = at === 'Bin' && !words; if (!words || order.by !== 'name' || order.back) files = inOrder(files); list = files; closed = !!shut; naming = false; s.textContent = '';
   if (bin && files.length) {
     s.appendChild(el('p', 'small pad-x', 'With a right click you can put something back where it was.'));
     var e = button('Empty the bin', 'button tiny', function () { if (!e.sure) { e.sure = true; e.textContent = 'Really delete all of it for good?'; return; } OS.hand('change', { do: 'empty_bin' }, function () { again([]); note('The bin is empty.'); }); }); s.appendChild(e);
   }
-  files.forEach(function (f) { s.appendChild(line(f, words ? called(folder(f.path)) : f.kind === 'folder' ? '' : new Date(f.at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' \u00b7 ' + size(f.size))); });
+  files.forEach(function (f) { s.appendChild(line(f, words ? called(folder(f.path)) : about(f))); });
   if (!at && !words && OS.drive) { var g = button('', 'file', OS.drive.open); g.id = 'to-drive'; g.appendChild(icon('drive')); g.appendChild(el('b', '', 'Google Drive')); g.appendChild(el('span', '', 'On the internet')); s.appendChild(g); g.into = '@drive'; }
   if (!files.length) s.appendChild(el('p', 'empty', words ? 'No file or folder has a name like that. Maya can look at what is in a file, when you ask her.' : at === 'Bin' ? 'The bin is empty.' : 'Nothing here yet. What you download in the browser arrives in Downloads.'));
   if (more) s.appendChild(el('p', 'small pad-x', 'There are more. Another word narrows it down.'));
@@ -77,7 +95,7 @@ function pick(paths) {
 }
 function picked() { return list.filter(function (f) { return chosen[f.path]; }); }
 function dim() { each(function (b) { b.classList.toggle('cut', !!clip && clip.do === 'move' && clip.paths.indexOf(b.f.path) >= 0); }); }
-function open(f) { if (f.kind === 'folder') browse(f.path); else if (!OS.openFile(f)) show(f.path); }
+function open(f) { if (f.kind === 'folder') browse(f.path); else OS.openFile(f); }
 function press(e, f) {   // a click opens; with Ctrl (Command on a Mac's keyboard) or Shift it selects
   if (Date.now() - dragged < 250) return;
   if (e.ctrlKey || e.metaKey) { var l = Object.keys(chosen), i = l.indexOf(f.path); if (i < 0) l.push(f.path); else l.splice(i, 1); anchor = f.path; return pick(l); }
@@ -130,8 +148,8 @@ function menu(e, f) {
   var l = picked(), one = l.length === 1 && l[0], bin = /^Bin(\/|$)/.test(at) && !words, stay = l.some(function (x) { return x.stays; }), dirs = l.some(function (x) { return x.kind === 'folder'; }), inTo = one && one.kind === 'folder' && !one.closed && one.path !== 'Bin';
   if (bin) return OS.menu(e.clientX, e.clientY, l.length ? [one && ['Open', function () { open(one); }], ['Put back', function () { change({ do: 'put_back', paths: l.map(function (x) { return x.path; }) }, function (m) { return m.length === 1 ? names(m) + ' is back in ' + called(folder(m[0])) + '.' : m.length + ' items are back where they were.'; }); }, at !== 'Bin'], '-', ['Copy', function () { take('copy', l); }]] : [['Select all', all, !list.length]]);
   var pasteTo = inTo ? one.path : at, fresh = ['New folder', newFolder, closed], glue = [inTo && clip ? 'Paste into \u201c' + one.name.slice(0, 24) + (one.name.length > 24 ? '\u2026' : '') + '\u201d' : 'Paste', function () { paste(pasteTo); }, !clip || !inTo && closed];
-  if (!l.length) return OS.menu(e.clientX, e.clientY, [fresh, glue, '-', ['Select all', all, !list.length]]);
-  OS.menu(e.clientX, e.clientY, [l.length > 1 && l.length + ' selected', one && ['Open', function () { open(one); }], one && words && ['Show in its folder', function () { var p = one.path; browse(folder(p)); again([p]); }], '-',
+  if (!l.length) return OS.menu(e.clientX, e.clientY, [fresh, glue, '-', ['Select all', all, !list.length], ['Sort by\u2026', function () { sorts(e.clientX, e.clientY); }]]);
+  OS.menu(e.clientX, e.clientY, [l.length > 1 && l.length + ' selected', one && ['Open', function () { open(one); }], one && OS.canChoose(one) && ['Open with\u2026', function () { OS.openWith(one, e.clientX, e.clientY); }], one && words && ['Show in its folder', function () { var p = one.path; browse(folder(p)); again([p]); }], '-',
     one && ['Rename', function () { rename(one); }, stay], ['Duplicate', function () { change({ do: 'copy', paths: l.map(function (x) { return x.path; }) }); }, stay || !words && closed], '-',
     ['Copy', function () { take('copy', l); }], ['Cut', function () { take('move', l); }, stay], glue, '-', fresh, ['Send to Google Drive', function () { toDrive(l); }, dirs], '-', ['Put in the bin', function () { toBin(l); }, stay]]);
 }
@@ -167,22 +185,27 @@ document.addEventListener('pointerup', function () { if (drag) drop(drag.to); })
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && drag && drag.ghost) { e.preventDefault(); e.stopPropagation(); drop(null); } }, true);
 
 // ---------------------------------------------------------------- one file, opened here
-function show(path) {
-  var r = OS.ask('view', [path]), d = shelfPane(), page = el('div'), n; page.id = 'page'; watched = path; at = folder(path); trail(path);
+function show(path, text, said) {
+  var r = OS.ask(text ? 'viewText' : 'view', [path]), d = shelfPane(), page = el('div'), n; page.id = 'page'; watched = path; at = folder(path); trail(path);
   if (r.kind === 'text') n = el('pre', '', r.text);
   else if (r.kind === 'picture') { n = el('img'); n.src = r.url; n.alt = ''; }
   else if (r.kind === 'film' || r.kind === 'sound') { n = el(r.kind === 'film' ? 'video' : 'audio'); n.controls = true; n.src = r.url; }
   else if (r.kind === 'pdf') { n = el('iframe'); n.src = r.url; }
   else n = el('pre', '', r.text || 'I can\u2019t show this kind of file yet.');
-  page.appendChild(n); d.appendChild(page);
+  if (said) page.appendChild(el('p', 'small said', said)); page.appendChild(n); d.appendChild(page);
 }
 OS.app({ id: 'docs', name: 'Documents', icon: 'docs', open: function () { browse(at); } });
-OS.on('arrived', function (names) {   // music and films that were fetched in the browser
+OS.on('arrived', function (a) {   // what was fetched in the browser: music and films in Media, anything else in Downloads
+  var names = a.names;
   if (P.shown() === 'docs' && !watched && /^(Downloads|Media)?$/.test(at) && !words) OS.refresh(); if (OS.shelves) OS.shelves();
-  OS.post('notify', ['Media', names.length === 1 ? names[0] + ' has arrived.' : names.length + ' have arrived: ' + names.slice(0, 3).join(', ') + (names.length > 3 ? '\u2026' : ''), true]);
+  OS.post('notify', ['In ' + a.where, (names.length === 1 ? names[0] + ' has arrived.' : names.length + ' files have arrived: ' + names.slice(0, 3).join(', ') + (names.length > 3 ? '\u2026' : '')) + ' Click here to ' + (names.length === 1 ? 'open it.' : 'see them.'), true, { file: names.length === 1 ? a.where + '/' + names[0] : a.where, how: 'open' }]);
+});
+OS.on('show', function (w) {   // another program asks for it, or a message was clicked
+  if (document.body.classList.contains('cinema')) OS.player.full(false); if (w.app) return OS.openApp(w.app); if (w.file == null) return;
+  if (w.how === 'show') return OS.reveal(w.file); var f = OS.ask('about', [w.file]); if (!f || f.kind === 'folder') browse(f ? w.file : ''); else OS.openFile(f);
 });
 OS.on('documents', function (w) {
-  if (w.find) { var hit = OS.ask('find', [w.folder, w.find]); if (hit) return OS.openFile({ path: hit, name: name(hit) }) || show(hit); }
+  if (w.sort) OS.sortFiles(w.sort, w.back); if (w.find) { var hit = OS.ask('find', [w.folder, w.find]); if (hit) return OS.openFile({ path: hit, name: name(hit) }); } else if (w.sort && !w.folder && P.shown() === 'docs' && !watched) return;
   browse({ documents: 'Documents', downloads: 'Downloads', pictures: 'Pictures', media: 'Media', music: 'Media', maya: 'Maya', bin: 'Bin' }[w.folder] || '');
 });
 })();

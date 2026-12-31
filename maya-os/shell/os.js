@@ -7,6 +7,7 @@ var $ = function (id) { return document.getElementById(id); };
 function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
 function button(text, cls, act) { var b = el('button', cls, text); b.onclick = act; return b; }
 var ICONS = {
+  sort: '<path d="M3 5h9M3 10h6.500M3 15h4M15 4.500v11M12.300 12.700L15 15.500l2.700-2.800"/>', sheet: '<path d="M3 3.500h14v13H3zM3 8h14M3 12.300h14M8 3.500v13"/>', zip: '<path d="M5 2.500h10v15H5zM10 2.500v2M10 6.500v2M10 10.500v1.500M8.700 12h2.600v3H8.700z"/>', slides: '<path d="M2.500 4h15v9.500h-15zM10 13.500V16M7 17h6M5.500 10.500l3-3 2 2 3.500-3.500"/>',
   more: '<path d="M5 10h.1M10 10h.1M15 10h.1"/>', bin: '<path d="M4 5.500h12M8 5.500V3.500h4v2M5.500 5.500l.8 11.500h7.400l.8-11.500M8.500 8.500v5.500M11.500 8.500v5.500"/>',
   apps: '<rect x="3" y="3" width="5.6" height="5.6" rx="1.4"/><rect x="11.4" y="3" width="5.6" height="5.6" rx="1.4"/><rect x="3" y="11.4" width="5.6" height="5.6" rx="1.4"/><rect x="11.4" y="11.4" width="5.6" height="5.6" rx="1.4"/>',
   web: '<circle cx="10" cy="10" r="7.5"/><path d="M2.5 10h15M10 2.5c5 5 5 10 0 15M10 2.5c-5 5-5 10 0 15"/>',
@@ -267,7 +268,6 @@ OS.on('nets', function (r) {
   list.appendChild(button('Look again', 'button tiny', function () { OS.post('scan'); }));
 });
 
-OS.openFile = function () { return false; };   // apps.js knows which app opens what
 // ---------------------------------------------------------------- the corner and the dock over other programs (edge.py)
 // The window is cut down to the corner and its open panel, or to the dock and its menu; here they only take their place at the
 // middle of the top or the bottom. With only Maya in view nothing is cut, and edge.py just wants to know where the dock is.

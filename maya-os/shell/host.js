@@ -68,7 +68,7 @@ var host = {
   lock: function (enc, mac, id, words) { return OS.ask('lock', [enc, mac, id, words]); },
   unlock: function (enc, mac, id, blob) { return OS.ask('unlock', [enc, mac, id, blob]); },
   // Maya OS only: her own ways to show things. The answers go back to her.
-  documents: function (folder, name) { OS.got('documents', { folder: folder || '', find: name || '' }); return OS.ask('look', [folder || '', name || '']); },
+  documents: function (folder, name, sort, back) { OS.got('documents', { folder: folder || '', find: name || '', sort: sort || '', back: !!back }); return (sort && OS.sortFiles ? OS.sortFiles(sort, back) + ' ' : '') + OS.ask('look', [folder || '', name || '']); },
   app: function (id) { return OS.openApp(id) ? 'It is open.' : 'There is no such app.'; },
   draft: function () { return OS.draft(); }
 };
