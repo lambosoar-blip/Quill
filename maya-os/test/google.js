@@ -25,6 +25,7 @@ http.createServer((q, r) => {
       return send({ access_token: 'pass' + ++n, refresh_token: 'long1', expires_in: 3599, scope: set.half ? set.want.scope.split(' ')[0] : set.want.scope }); }
     if (p === '/revoke') return send({});
     if (!/^Bearer pass/.test(q.headers.authorization || '') || set.stale && q.headers.authorization === 'Bearer pass' + set.stale) return bad(401, 'authError');
+    if (set.off) return bad(403, 'accessNotConfigured');   // /set?off=1: the Drive API is not switched on
     if (p === '/drive/v3/about') return send({ user: { emailAddress: 'sam@example.com' } });
     if (p === '/drive/v3/files' && q.method === 'POST') { const o = JSON.parse(body); const f = { id: 'n' + ++n, modifiedTime: day, parents: ['root'], ...o }; files.push(f); return send({ id: f.id }); }
     if (p === '/drive/v3/files') { const s = g('q'); let l = files; const m = /'((?:[^'\\]|\\.)*)' in parents/.exec(s); if (m) l = l.filter(f => f.parents.includes(m[1])); if (/sharedWithMe/.test(s)) l = l.filter(f => f.parents.includes('shared'));

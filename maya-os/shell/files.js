@@ -113,7 +113,7 @@ function toBin(l) { change({ do: 'put_in_bin', paths: l.map(function (f) { retur
 function toDrive(l) {
   OS.hand('driveState', {}, function (s) {
     if (!s || !s.on) return OS.drive.open(); note('Sending to Google Drive\u2026'); OS.sending = function (n, all) { if (all) note('Sending to Google Drive\u2026 ' + Math.round(100 * n / all) + ' %'); };
-    OS.hand('driveSend', { paths: l.map(function (f) { return f.path; }) }, function (r) { OS.sending = null; note(r || 'That did not work.'); });
+    OS.hand('driveSend', { paths: l.map(function (f) { return f.path; }) }, function (r) { OS.sending = null; note(r || 'That did not work.', OS.drive.fix(r)); });
   });
 }
 function newFolder() { change({ do: 'new_folder', to: (at ? at + '/' : '') + 'New folder' }, null, function (m) { var f = list.filter(function (x) { return x.path === m[0]; })[0]; note(''); if (f) rename(f); }); }
