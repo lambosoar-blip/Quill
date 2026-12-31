@@ -61,7 +61,7 @@ def fetch(id, version, sha256):
 # ------------------------------------------------------------ the one door for an app: the weather
 # Fixed questions to one fixed service. The app gives letters of a place, or two rounded numbers, and gets plain figures back.
 SKY = os.environ.get('MAYA_WEATHER'); PLACES = (SKY or 'https://geocoding-api.open-meteo.com') + '/v1/search?'; FORECAST = (SKY or 'https://api.open-meteo.com') + '/v1/forecast?'
-GIVE = {'current': 'temperature_2m apparent_temperature relative_humidity_2m is_day precipitation weather_code wind_speed_10m wind_direction_10m', 'hourly': 'temperature_2m precipitation_probability weather_code wind_speed_10m', 'daily': 'weather_code temperature_2m_max temperature_2m_min sunrise sunset precipitation_sum precipitation_probability_max wind_speed_10m_max uv_index_max'}
+GIVE = {'current': 'temperature_2m apparent_temperature relative_humidity_2m is_day precipitation weather_code wind_speed_10m wind_gusts_10m wind_direction_10m', 'hourly': 'temperature_2m precipitation_probability precipitation weather_code wind_speed_10m is_day', 'daily': 'weather_code temperature_2m_max temperature_2m_min sunrise sunset precipitation_sum precipitation_probability_max wind_speed_10m_max uv_index_max'}
 known, asks, gate = {}, collections.deque(), threading.Lock()
 def weather(do='', words='', lat=None, lon=None, **other):
     if do == 'places':
@@ -69,7 +69,7 @@ def weather(do='', words='', lat=None, lon=None, **other):
         url = PLACES + urllib.parse.urlencode({'name': words.strip(), 'count': 8, 'language': 'en'})
     elif do == 'forecast':
         if any(type(x) not in (int, float) for x in (lat, lon)) or not (-90 <= lat <= 90 and -180 <= lon <= 180): return {'problem': 'That is not a place on earth.'}
-        url = FORECAST + urllib.parse.urlencode({'latitude': f'{lat:.2f}', 'longitude': f'{lon:.2f}', 'timezone': 'auto', 'forecast_days': 7, 'forecast_hours': 48, **{k: v.replace(' ', ',') for k, v in GIVE.items()}}, safe=',')
+        url = FORECAST + urllib.parse.urlencode({'latitude': f'{lat:.2f}', 'longitude': f'{lon:.2f}', 'timezone': 'auto', 'forecast_days': 8, **{k: v.replace(' ', ',') for k, v in GIVE.items()}}, safe=',')
     else: return {'problem': 'Maya can only be asked for the weather.'}
     now = time.time()
     with gate:
@@ -84,7 +84,7 @@ def weather(do='', words='', lat=None, lon=None, **other):
         if do == 'places': out = {'places': [{'name': str(p.get('name'))[:80], 'region': str(p.get('admin1') or '')[:80], 'country': str(p.get('country') or '')[:80], 'lat': round(float(p['latitude']), 2), 'lon': round(float(p['longitude']), 2)} for p in (d.get('results') or [])[:8]]}
         else:
             f = {k: num(d.get(k)) for k in ('timezone', 'utc_offset_seconds')}
-            for part, names in GIVE.items(): f[part] = {n: num(d[part].get(n)) if part == 'current' else [num(x) for x in (d[part].get(n) or [])[:60]] for n in ['time', *names.split()]}
+            for part, names in GIVE.items(): f[part] = {n: num(d[part].get(n)) if part == 'current' else [num(x) for x in (d[part].get(n) or [])[:200]] for n in ['time', *names.split()]}
             out = {'forecast': f, 'at': int(now * 1000)}
     except OSError: return {'problem': 'The weather could not be fetched. Is this computer connected to the internet?'}
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError): return {'problem': 'The weather service gave no answer that can be read.'}
