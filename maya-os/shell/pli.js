@@ -149,8 +149,9 @@ OS.heard = function (m, always) {   // brain.js asks this for every message that
 
 // ---------------------------------------------------------------- switching it on, in Settings
 var part = el('div'); part.id = 'mail-box'; (function () { var h = document.getElementById('s-sync'); if (h) h.parentNode.insertBefore(part, h); })();
+var wait = false; (function () { var b = document.querySelector('[data-view="settings"]'); if (b) b.addEventListener('click', function () { if (!st.on && !wait) know(); }); })();   // the key may have come since
 function draw(bad, waits) {
-  part.textContent = ''; part.appendChild(el('h3', '', 'Mail'));
+  wait = !!waits;   part.textContent = ''; part.appendChild(el('h3', '', 'Mail'));
   if (st.on) { part.appendChild(el('p', 'small', 'On, for ' + st.who + '. Pli is among the apps. Maya reads a letter only when you ask her to, and nothing is sent before you press Send.')); part.appendChild(button('Open Pli', 'button', function () { OS.openApp('pli'); }));
     var off = button('Switch mail off', 'link', function () { if (!off.sure) { off.sure = true; off.textContent = 'Really? Letters that wait for Send are lost; your Gmail stays as it is.'; return; } OS.mail.off(); }); part.appendChild(document.createTextNode(' ')); part.appendChild(off); return; }
   part.appendChild(el('p', 'lead', 'Pli shows your own Gmail beside Maya. It uses the same Google key as Google Drive, and Google asks you once more, for Gmail.'));
