@@ -9,7 +9,7 @@ from gi.repository import Gdk, GdkX11, GLib, Gtk, WebKit2
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bluetooth, desk, drive, ear, edge, github, hands, keyboards, media, papers, pictures, power, screen, size, studio, updates
+import bluetooth, desk, drive, ear, edge, github, hands, mail, keyboards, media, papers, pictures, power, screen, size, studio, updates
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path(os.environ.get('MAYA_FILES') or pathlib.Path.home()).resolve()
@@ -171,7 +171,7 @@ def join(name, word):
 
 class Maya:
     def __init__(self):
-        hands.m = bluetooth.m = ear.m = pictures.m = media.m = drive.m = papers.m = desk.m = sys.modules[__name__]; bluetooth.tell = ear.tell = media.tell = drive.tell = self.later
+        hands.m = bluetooth.m = ear.m = pictures.m = media.m = drive.m = mail.m = papers.m = desk.m = sys.modules[__name__]; bluetooth.tell = ear.tell = media.tell = drive.tell = self.later
         self.http = threading.BoundedSemaphore(8)
         self.voice = self.warm = None; self.speaking = ''; self.loaded = False; self.active = True; self.net = self.cell = None; self.crashes = 0
         HERS.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -368,7 +368,7 @@ class Maya:
             except (OSError, ValueError, TypeError) as e: self.do_log(f'{p.name}: {e}')
         return sorted(out, key=lambda d: -(d.get('at') or 0))
     def ask_discard(self, name):
-        if re.fullmatch(r'(easel|app|kept)-[\w-]+\.json', name): self.path(name).unlink(missing_ok=True)
+        if re.fullmatch(r'(easel|app|kept)-[\w-]+\.json|pli\.json', name): self.path(name).unlink(missing_ok=True)
     def ask_media(self): return recordings()
 
     # ---- messages
@@ -459,7 +459,8 @@ class Maya:
              'screen': screen.change, 'screenNow': screen.now, 'sizeNow': size.now, 'size': lambda size=None: Maya.me.resize(size), 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.leave, 'btForget': bluetooth.forget, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose, 'letters': studio.letters,
              'driveState': drive.state, 'driveKey': drive.key, 'driveDropKey': drive.forget_key, 'driveConnect': drive.connect, 'driveStop': drive.stop, 'driveForget': drive.forget, 'driveLook': drive.look, 'driveFetch': drive.fetch, 'driveSend': drive.send,
              'sheet': papers.sheet, 'zipLook': papers.look_in, 'unpack': papers.unpack, 'script': papers.write_script, 'slides': drive.slides, 'slidesKnown': drive.slides_known,
-             'appsLook': github.look, 'appsFetch': github.fetch}
+             'appsLook': github.look, 'appsFetch': github.fetch, 'appWeather': github.weather,
+             'mailState': mail.state, 'mailConnect': mail.connect, 'mailForget': mail.forget, 'mailLook': lambda words='', page='': mail.look(words, page), 'mailLetter': mail.letter, 'mailOpened': mail.opened, 'mailBin': mail.put_away, 'mailFile': mail.file, 'mailFar': mail.far, 'mailSend': mail.send}
     def do_hand(self, ident, name, args):   # slow things for hands.js; the answer comes back as OS.got('hand', …)
         def go():
             try: r = self.HANDS[name](**args)

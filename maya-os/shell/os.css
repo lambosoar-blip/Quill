@@ -115,6 +115,6 @@ body.over #corner,body.cinema.peek #corner{display:flex;top:0;left:50%;right:aut
 .which{margin:2px 10px 10px;padding:12px 14px;background:#1b2a2e;border-radius:10px}.which p{margin:0 0 10px;font-size:13px;line-height:1.5}#shelf .which .button{margin:0 8px 0 0}
 #setup-who .made{margin:22px 0 0}
 /* 1.7.4: Carnet, and apps from the user's GitHub */
-#pane-carnet iframe{border:0;flex:1;width:100%;min-height:0;background:#101517}#right.at-carnet{width:56%;max-width:1100px}
+#pane-carnet iframe,#pane-pli iframe{border:0;flex:1;width:100%;min-height:0;background:#101517}#right.at-carnet{width:56%;max-width:1100px}#right.at-pli{width:58%;max-width:1200px}
 #pane-update .body{overflow-y:auto}#update-box{flex:none;overflow:visible}#github-box{padding:22px 22px 26px;margin-top:22px;border-top:1px solid #232e32}#github-box h3{margin:0 0 10px}
 .gh-app{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;background:#1b2427;border-radius:10px;padding:12px 14px;margin:0 0 10px}.gh-app>div{flex:1 1 190px;min-width:0}.gh-app b{font-weight:600}.gh-app span{color:#9fabad}.gh-app p{margin:3px 0 0}.gh-app .button{margin:0}.pane .top .version{margin:0 8px 0 0;color:#8d9a9d}

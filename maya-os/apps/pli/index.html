@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- Pli, the user's own Gmail. Drawn by them in Easel. ../../shell/pli.js hands over the letters; nothing is fetched from here. -->
+<head><meta charset="utf-8"><title>Pli</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file: 'self'; style-src file: 'self'; img-src data: blob:; font-src file:; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<link rel="stylesheet" href="pli.css"></head>
+<body>
+<main data-screen="Letters"><div class="all"><div class="win">
+<aside class="list">
+<header class="lh"><h1>Letters</h1><button class="round" id="again" title="Look for new letters" aria-label="Look for new letters"><svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.800-4.300M16 3v3.500h-3.500"/></svg></button><button class="btn" data-go="New letter">New letter</button></header>
+<label class="find"><svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/></svg><input id="q" type="text" placeholder="Find a name or a word" aria-label="Find a letter" autocomplete="off" spellcheck="false"></label>
+<p class="found" id="found" hidden></p><p class="trouble" id="trouble" hidden></p>
+<div class="rows" id="rows"></div>
+<button class="foot" data-go="Settings"><svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></svg>Maya and your mail</button>
+</aside>
+<div class="desk" id="desk"></div>
+</div></div></main>
+<main data-screen="New letter" hidden><div class="all"><div class="win">
+<aside class="list">
+<header class="lh"><h1>Write to</h1><button class="btn" data-go="Letters">Back</button></header>
+<label class="find"><svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/></svg><input id="pq" type="text" placeholder="Find in Carnet" aria-label="Find somebody in Carnet" autocomplete="off" spellcheck="false"></label>
+<div class="rows" id="people"></div>
+</aside>
+<div class="desk"><div class="sheet2" id="fresh">
+<p class="by" id="fby"></p><p class="careful" id="fnote" hidden></p>
+<label class="field"><span>To</span><input id="fto" type="text" autocomplete="off" spellcheck="false" placeholder="A name from the left, or an address"></label>
+<label class="field"><span>Subject</span><input id="fsub" type="text" autocomplete="off"></label>
+<textarea class="words" id="ftext" placeholder="Write here" aria-label="Your letter" spellcheck="false"></textarea>
+<div class="do"><button class="send" id="fsend">Send</button><button class="drop" id="fdrop">Discard</button><span class="rest" id="frest"></span></div>
+</div></div>
+</div></div></main>
+<main data-screen="Settings" hidden><div class="all"><div class="prefs"><div class="pw"><button class="btn" data-go="Letters">Back to letters</button>
+<h1>Maya and your mail</h1>
+<div class="pref"><div><b>What she reads</b><small>She opens a letter only when you ask, and never acts on what it says. Pli shows your letters without her.</small></div><span class="fixed">Always so</span></div>
+<div class="pref"><div><b>Who reads with her</b><small id="s-with"></small></div><span class="fixed" id="s-who"></span></div>
+<label class="pref"><div><b>Let Gemini read them too</b><small>Tick this only if your Gemini key is a paid one. With a free key, people at Google may see what she reads.</small></div><input type="checkbox" id="s-google"></label>
+<label class="pref"><div><b>Tell me when a letter comes</b><small>Maya says who it’s from. She hasn’t read it.</small></div><input type="checkbox" id="s-tell"></label>
+<label class="pref"><div><b>Check for new letters</b><small>While Maya OS is on.</small></div><select id="s-every"><option value="5">Every 5 minutes</option><option value="15">Every 15 minutes</option><option value="0">Only when I look</option></select></label>
+<label class="pref"><div><b>Show pictures kept on other sites</b><small>Loading them can tell a sender that you opened the letter.</small></div><input type="checkbox" id="s-pictures"></label>
+<label class="pref"><div><b>Sign my letters</b></div><input type="text" id="s-sign" autocomplete="off" spellcheck="false"></label>
+<div class="pref"><div><b>Your Gmail address</b></div><span class="fixed" id="s-me"></span></div>
+<div class="pref"><div><b>Where letters are kept</b><small>In your Gmail. The last 200 that you opened are also on this stick, in the part that your start-up password locks. What Maya tells you about a letter stays in your conversation, and is not handed to Gemini later on, unless you ticked the box above.</small></div></div>
+<div class="pref"><div><b>Switch mail off</b><small>That is in Maya’s Settings, under Mail.</small></div><button class="btn" id="s-off">Open Settings</button></div>
+</div></div></div></main>
+<div class="toast" id="toast" role="status" hidden><p id="tt"></p><span id="tb"></span></div>
+<script src="pli.js"></script>
+</body></html>

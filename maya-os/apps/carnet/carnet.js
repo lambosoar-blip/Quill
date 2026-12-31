@@ -14,7 +14,13 @@ const span = (k, t) => { const s = document.createElement('span'); s.className =
 const button = (t, k, act) => { const b = document.createElement('button'); b.type = 'button'; b.className = k; b.textContent = t; b.addEventListener('click', act); return b };
 
 // ---------------------------------------------------------------- the list and the card
-const mails = c => { const box = $('d-email'); if (!c.emails.length) { box.textContent = 'None'; return } box.replaceChildren(...c.emails.map(e => { const d = document.createElement('div'), b = button(e, 'mail', () => tell(C.mail(e))); b.title = 'Copy this address'; d.append(b); return d })) };
+const mails = c => {   // with mail on, a click offers a letter in Pli; else it copies the address
+  const box = $('d-email'); if (!c.emails.length) { box.textContent = 'None'; return }
+  box.replaceChildren(...c.emails.map(e => { const d = document.createElement('div'), on = OS.mail && OS.mail.on(), b = button(e, 'mail', () => {
+    if (!on) return tell(C.copy(e)); const had = d.querySelector('.offer'); all('.offer', box).forEach(x => x.remove()); if (had) return;
+    const o = document.createElement('div'); o.className = 'offer'; o.append(button('Write to ' + call(c) + ' in Pli', 'pli', () => OS.mail.write([e])), button('Copy the address', '', () => { o.remove(); tell(C.copy(e)) })); d.append(o); o.firstChild.focus() });
+    b.title = on ? 'Write to this address, or copy it' : 'Copy this address'; d.append(b); return d }));
+};
 const row = c => { const li = document.createElement('li'), on = c.id === sel, a = span('av'), x = span('tx'); li.className = 'row' + (on ? ' on' : ''); li.setAttribute('role', 'option'); li.setAttribute('aria-selected', on); li.dataset.id = c.id; face(a, c); x.append(span('nm', c.name), span('rs', c.phones[0] || c.emails[0] || 'No phone or email')); li.append(a, x); return li };
 const render = () => {
   const q = search.value.trim(), n = C.list().length, w = k => k + (k === 1 ? ' contact' : ' contacts'); shown = C.list(q);

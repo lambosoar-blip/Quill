@@ -111,7 +111,9 @@ function start(x, f) {
   on[x.id] = x.name; runs();
   f.contentWindow.run((x.from === 'github' ? DOOR : '') + x.html, kept, function (json) {
     if (json.length > 2e6 || apps.indexOf(x) < 0) return; last = json; clearTimeout(late[x.id]); wait[x.id] = function () { delete wait[x.id]; clearTimeout(late[x.id]); if (apps.indexOf(x) >= 0) OS.ask('write', ['kept-' + x.id + '.json', last]); }; late[x.id] = setTimeout(function () { if (wait[x.id]) wait[x.id](); }, 400);
-  });
+  }, x.from === 'github' && Array.isArray(x.needs) && x.needs.indexOf('weather') >= 0 ? function (q, back) {   // only this, and only for an app whose need the user saw before Install
+    OS.hand('appWeather', { do: String(q.do), words: String(q.words || ''), lat: typeof q.lat === 'number' ? q.lat : null, lon: typeof q.lon === 'number' ? q.lon : null }, function (r) { back(r || { problem: 'The weather could not be fetched.' }); });
+  } : null);
 }
 function show(x) {
   P.open('app-' + x.id, x.name, function (p) {
