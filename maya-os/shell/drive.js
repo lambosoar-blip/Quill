@@ -4,6 +4,7 @@
 'use strict';
 var P = OS.panes, el = P.el, button = P.button, icon = P.icon, here = [], state = null, listed = [], turn = 0, going = null;
 P.icons.drive = '<path d="M7.200 3h5.600l5.200 9-2.800 5H4.800L2 12z"/><path d="M7.200 3l5.300 9H18M12.500 12H7.300L4.800 17M7.300 12L10 7.600"/>';
+var PERSONAL = 'https://console.cloud.google.com/auth/overview/personal';   // where Google makes an app for one account only: no check, no warning, no end after seven days
 var TOP = [{ id: '', name: 'My Drive', icon: 'docs' }, { id: 'shared', name: 'Shared with me', icon: 'docs' }, { id: 'recent', name: 'Recent', icon: 'file' }];
 function know(done) { OS.hand('driveState', {}, function (s) { state = s || { on: false, problem: 'Google Drive did not start.' }; if (done) done(state); }); }
 function day(t) { return t ? new Date(t + 'Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: t.slice(0, 4) === String(new Date().getFullYear()) ? undefined : 'numeric' }) : ''; }
@@ -66,15 +67,16 @@ function setup(s, st) {
     box.appendChild(el('p', 'small', st.files.length ? 'This is the file that Google gave you. You can also paste what is in it:' : 'Put the file that Google gave you (its name begins with client_secret) in Downloads and open this again. Or paste what is in it here:'));
     var row = el('div', 'adder'), i = el('input', 'field secret'); i.type = 'text'; i.autocomplete = 'off'; i.spellcheck = false; i.placeholder = 'Paste the key'; i.setAttribute('aria-label', 'The key from Google'); row.appendChild(i);
     var go = button('Save', 'button', function () { if (i.value.trim()) { OS.hand('driveKey', { text: i.value }, done); i.value = ''; } }); i.onkeydown = function (e) { if (e.key === 'Enter') go.click(); }; row.appendChild(go); box.appendChild(row);
-    box.appendChild(el('p', 'small', 'No key yet? Google makes one for free: a project with the Google Drive API switched on, and in it an OAuth client of the type \u201cDesktop app\u201d.'));
-    box.appendChild(button('Google\u2019s page for keys', 'button', function () { OS.post('web', ['https://console.cloud.google.com/apis/credentials']); }));
+    box.appendChild(el('p', 'small', 'No key yet? Google makes one for free, for a \u201cPersonal\u201d app that only your own account can use, so Google checks nothing. On its page choose the type \u201cDesktop app\u201d and download the file: it is shown only once. Then switch on the Google Drive API in the same project.'));
+    box.appendChild(button('Google\u2019s page for keys', 'button', function () { OS.post('web', [PERSONAL]); })); box.appendChild(button('Switch on the Drive API', 'button', function () { OS.post('web', ['https://console.cloud.google.com/apis/library/drive.googleapis.com']); }));
   } else {
-    box.appendChild(el('h3', '', '2. Connect')); var c = button('Connect', 'button main', join), w = el('p', 'small', 'Google\u2019s page opens in the browser. Choose your account there. Google will say that it hasn\u2019t checked this app; the app is your own, so choose Advanced, and then the line that goes on. Tick both boxes, and Maya does the rest.');
+    box.appendChild(el('h3', '', '2. Connect')); var c = button('Connect', 'button main', join), w = el('p', 'small', 'Google\u2019s page opens in the browser. Choose the account with which you made the key, tick both boxes, and Maya does the rest.');
     box.appendChild(w); box.appendChild(c);
     var other = button('Use another key', 'link', function () { OS.hand('driveDropKey', {}, function () { open(); }); }); box.appendChild(el('p')).appendChild(other);
-    // An app that is still being "tested" is refused by Google before it asks anything, and Google sends no word of it to us.
-    box.appendChild(el('h3', '', 'If Google says that access is blocked')); box.appendChild(el('p', 'small', 'That happens while your app at Google still stands on \u201cTesting\u201d. No check by Google is needed for your own use: on the page Audience press Publish app, and then Connect again here.'));
-    box.appendChild(button('Google\u2019s page Audience', 'button', function () { OS.post('web', ['https://console.cloud.google.com/auth/audience']); }));
+    // Google refuses on its own page, before it asks anything, and sends no word of it to us.
+    box.appendChild(el('h3', '', 'If Google blocks it')); box.appendChild(el('p', 'small', '\u201cclient_user_mismatch\u201d: another account was chosen than the one that made the key. Connect again with that one.'));
+    box.appendChild(el('p', 'small', 'Anything about verification: the key belongs to the older type of app. Make a new one of the type \u201cPersonal\u201d, which needs none, and press Use another key.'));
+    box.appendChild(button('Make a Personal key', 'button', function () { OS.post('web', [PERSONAL]); }));
     if (st.waiting) waiting();
   }
   box.appendChild(bad);

@@ -1,4 +1,5 @@
-"""Google Drive, beside the user's own files. The key is the user's own (type "Desktop app", made at Google), and the leave is
+"""Google Drive, beside the user's own files. The key is the user's own, made at Google: an app of the kind "Personal"
+(only for the account that made it, so without a check by Google, a warning or an end), client type "Desktop app". The leave is
 narrow on purpose: drive.readonly sees and fetches everything, drive.file touches only what Maya put there herself. So nothing
 that is in the Drive already can be changed or deleted from here, whoever asks. What is opened is fetched to Downloads."""
 import base64, hashlib, http.server, json, mimetypes, os, pathlib, re, secrets, shutil, threading, time, urllib.error, urllib.parse, urllib.request
@@ -95,7 +96,7 @@ def connect():
         s.server_close(); mine = wait is s
         if mine: wait = None
     if not got: return 'No answer came from Google’s page. Press Connect to try again.' if mine else 'stopped'
-    if 'error' in got: return 'You said no on Google’s page, so nothing is connected.' if got['error'] == 'access_denied' else f'Google refused: {got["error"][:80]}.'
+    if 'error' in got: return 'You said no on Google’s page, so nothing is connected.' if got['error'] == 'access_denied' else 'That was another Google account than the one that made the key. Press Connect and choose that one.' if got['error'] == 'client_user_mismatch' else f'Google refused: {got["error"][:80]}.'
     try:
         r = token({'grant_type': 'authorization_code', 'code': got['code'], 'redirect_uri': back, 'code_verifier': proof})
         if not all(x in r.get('scope', '').split() for x in SCOPES): return 'Google’s page has two boxes, one to see your files and one to add new ones. Both are needed. Press Connect and tick both.'
@@ -116,7 +117,7 @@ def token(ask):
         try: why = json.loads(e.read(20_000)).get('error', '')
         except ValueError: why = ''
         if why == 'invalid_grant' and ask['grant_type'] == 'refresh_token':
-            w = 'Google has ended the connection. That happens when it was taken back at Google, or after seven days while the app there is still “in testing”.'; keep(refresh='', ended=w); raise No(w + ' It can be connected again in Google Drive, under Documents.')
+            w = 'Google has ended the connection. That happens when it was taken back at Google, or after seven days when the app there is not of the type “Personal” and still “in testing”.'; keep(refresh='', ended=w); raise No(w + ' It can be connected again in Google Drive, under Documents.')
         raise No('Google does not accept the key. Look whether both halves belong together.' if why in ('invalid_client', 'unauthorized_client') else f'Google said no ({why or e.code}).')
     except OSError: raise No('Google could not be reached. Is this computer connected to the internet?')
     lease.update(word=r['access_token'], until=time.monotonic() + int(r.get('expires_in', 3600)) - 90); return r
