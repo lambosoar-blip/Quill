@@ -60,7 +60,7 @@ function know(done) {
   });
 }
 var leaving = OS.beforeLeaving; OS.beforeLeaving = function () { if (page()) page().leave(); return leaving && leaving(); };
-var looks = setInterval(function () { var k = st.on && kept(); if (k && k.every && navigator.onLine !== false && Date.now() - (looks.at || 0) > k.every * 60000 - 5000) { looks.at = Date.now(); OS.mail.look('', '', function (r) { if (page() && r.list) page().came(r); }); } }, 60000);
+var looked = 0; setInterval(function () { var k = st.on && kept(); if (k && k.every && navigator.onLine !== false && Date.now() - (looked) > k.every * 60000 - 5000) { looked = Date.now(); OS.mail.look('', '', function (r) { if (page() && r.list) page().came(r); }); } }, 60000);
 function seen(l) {   // a word about each new letter, once: who it is from, which is all that is known without reading it
   var k = kept(), first = !k.last, n = l.filter(function (r) { return r.at > k.last && r.fresh && !r.sent; }), top = Math.max.apply(null, [k.last].concat(l.map(function (r) { return r.at; }))); if (top > k.last) { k.last = top; save(); }
   if (first || !k.tell || !n.length || P.shown() === 'pli' && document.hasFocus()) return; var names = n.map(function (r) { return r.name || r.addr; });
@@ -163,5 +163,5 @@ function draw(bad, waits) {
   if (bad || st.problem) part.appendChild(el('p', 'problem', bad || st.problem));
 }
 OS.mailSetup = function () { var b = document.querySelector('[data-view="settings"]'); if (b) b.click(); setTimeout(function () { part.scrollIntoView(); }, 100); };
-OS.mail.know = know; know(function () { if (st.on) looks.at = 0; });
+OS.mail.know = know; know(function () { if (st.on) looked = 0; });
 })();
