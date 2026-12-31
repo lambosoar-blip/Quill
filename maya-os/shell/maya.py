@@ -282,7 +282,7 @@ class Maya:
         except Exception as e: self.do_log(f'question: {e!r}'); out = None
         d.prompt_set_text(json.dumps(out)); return True
     def path(self, name): return HERS / pathlib.PurePath(name).name
-    def ask_env(self): e = os.environ; return {'api': e.get('MAYA_API'), 'music': e.get('MAYA_MUSIC'), 'sync': e.get('MAYA_SYNC'), 'claude': e.get('MAYA_CLAUDE')}
+    def ask_env(self): e = os.environ; return {'api': e.get('MAYA_API'), 'music': e.get('MAYA_MUSIC'), 'sync': e.get('MAYA_SYNC'), 'claude': e.get('MAYA_CLAUDE'), 'tester': os.path.exists('/usr/share/maya-os/tester')}
     def ask_first(self):
         try: return json.loads(FIRST.read_text())
         except (OSError, ValueError): return None

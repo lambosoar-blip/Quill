@@ -26,7 +26,7 @@ fit(mac / 'web/ui.js', 'ui.js', [
 fit(mac / 'web/index.html', 'index.html', [
     ("window.webkit.messageHandlers.maya.postMessage({ name: 'oops', args: what + ', line ' + line });", "window.webkit.messageHandlers.maya.postMessage(JSON.stringify({ name: 'log', args: ['page: ' + what + ', line ' + line], word: window.MAYA_WORD }));"),
     ('<link rel="stylesheet" href="ui.css">', '<link rel="stylesheet" href="ui.css">\n<link rel="stylesheet" href="os.css">\n<link rel="stylesheet" href="looks.css">'),
-    ('<script src="ui.js"></script>', ''.join(f'<script src="{n}.js"></script>\n' for n in ('host', 'haiku', 'sync', 'brain', 'ui', 'os', 'dock', 'files', 'apps', 'easel', 'radio', 'drive', 'hands', 'looks', 'talk'))),
+    ('<script src="ui.js"></script>', ''.join(f'<script src="{n}.js"></script>\n' for n in ('host', 'tester', 'haiku', 'sync', 'brain', 'ui', 'os', 'dock', 'files', 'apps', 'easel', 'radio', 'drive', 'hands', 'looks', 'talk'))),
     # Claude Haiku beside Gemini (haiku.js)
     (' title="Google usage today"></button>\n', '></button>\n    <div id="h-mini" class="hidden"></div>\n'),
     ('role="tab">Google usage</button>', 'role="tab">Usage</button>'), ('<h1>Google usage</h1>\n', '<h1>Usage</h1>\n      <h3>Claude Haiku</h3>\n      <p id="h-spent" class="lead"></p>\n      <h3>Google</h3>\n'),
@@ -42,6 +42,9 @@ fit(mac / 'app/brain.js', 'brain.js', [
     ('in an app on their Mac.', 'on their computer, which starts from a USB stick into Maya OS. You are its home screen; there is no other desktop.'),
     ('This Mac', 'This computer'),
     ('You cannot send mail, change files or buy anything.', "You can also show the documents of the user at the right of the screen, and open the web browser. You can open an app there too: Quill for writing, the player, the radio, the calculator, notes, the calendar with your tasks, Spotify, and Pulse. You read a document, a note or the text open in Quill only when the user asks something that needs it.' + OS.rules() + '"),
+    # on a tester's stick, rules of its own (tester.js)
+    ("|| '') + '\\n\\n' + RULES;", "|| '') + '\\n\\n' + OS.alwaysTrue(RULES);"),
+    ("    b.generationConfig = b.generationConfig || {};\n", "    b.generationConfig = b.generationConfig || {}; if (OS.env.tester) b.safetySettings = OS.SAFE;\n"),
     # Claude Haiku in the place of Gemini, when the user chose it (haiku.js)
     ("mostOwn: 20, mode: 'thoughtful'", "mostOwn: 20, mode: 'thoughtful', brain: 'gemini', claude: '', claudeOk: false"),
     ("  // opt.search keeps the search limits apart", "  if (OS.haiku.mine(opt)) return OS.haiku.ask(opt.draw ? Object.assign({ draw: opt.draw }, body) : body, models === QUICK || opt.light, done);\n  // opt.search keeps the search limits apart"),
@@ -91,7 +94,7 @@ fit(mac / 'app/brain.js', 'brain.js', [
      "  if (name === 'open_browser') {\n    if (a.url && !webAddress(a.url)) return done('That is not a web address.');\n    host.open(a.url || ''); return done('The browser is opening.');\n  }\n  if (name === 'open_app') return done(host.app(a.app === 'calculator' ? 'calc' : String(a.app)));\n"
      "  if (name === 'read_draft') return done(host.draft());\n  if (name === 'offer_page') {")])
 shutil.copy(repo / 'maya/src/sync.js', out)
-for name in ('host.js', 'haiku.js', 'os.js', 'dock.js', 'files.js', 'apps.js', 'easel.js', 'radio.js', 'drive.js', 'hands.js', 'looks.js', 'talk.js', 'os.css', 'looks.css'): shutil.copy(repo / 'maya-os/shell' / name, out)
+for name in ('host.js', 'tester.js', 'haiku.js', 'os.js', 'dock.js', 'files.js', 'apps.js', 'easel.js', 'radio.js', 'drive.js', 'hands.js', 'looks.js', 'talk.js', 'os.css', 'looks.css'): shutil.copy(repo / 'maya-os/shell' / name, out)
 
 # Easel, and the page that apps made in it run in
 shutil.copytree(repo / 'maya-os/apps/easel', out / 'easel')
