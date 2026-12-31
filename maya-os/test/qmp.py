@@ -1,4 +1,4 @@
-"""Presses keys, moves the mouse and takes pictures in the pretend Mac. qmp.py <folder> shot a.png | type "text" | key ret | click x y | quit"""
+"""Presses keys, moves the mouse and takes pictures in the pretend Mac. qmp.py <folder> shot a.png | type "text" | key ret | click x y | right x y | move x y | drag x y x y | quit"""
 import json, os, socket, sys, time
 from PIL import Image
 D, do, *a = sys.argv[1:]
@@ -19,8 +19,12 @@ elif do == 'type':
         elif c == ':': key('shift', 'semicolon')
         else: key(NAMES.get(c, c))
 elif do == 'key': key(*a[0].split('+'))
-elif do == 'click':
-    x, y = int(a[0]) * 32767 // int(os.environ.get('W', 1680)), int(a[1]) * 32767 // int(os.environ.get('H', 1050))
-    cmd('input-send-event', events=[{'type': 'abs', 'data': {'axis': 'x', 'value': x}}, {'type': 'abs', 'data': {'axis': 'y', 'value': y}}]); time.sleep(.2)
-    for d in (True, False): cmd('input-send-event', events=[{'type': 'btn', 'data': {'button': 'left', 'down': d}}]); time.sleep(.15)
+elif do in ('click', 'right', 'move', 'drag'):   # drag x y x y
+    def go(x, y): cmd('input-send-event', events=[{'type': 'abs', 'data': {'axis': n, 'value': int(v) * 32767 // int(os.environ.get(*e))}} for n, v, e in (('x', x, ('W', 1680)), ('y', y, ('H', 1050)))]); time.sleep(.2)
+    def press(down): cmd('input-send-event', events=[{'type': 'btn', 'data': {'button': 'right' if do == 'right' else 'left', 'down': down}}]); time.sleep(.15)
+    go(*a[:2])
+    if do != 'move': press(True)
+    if do == 'drag':
+        for n in range(1, 9): go(*(int(a[k]) + (int(a[k + 2]) - int(a[k])) * n // 8 for k in (0, 1)))
+    if do != 'move': press(False)
 else: print(cmd(do))
