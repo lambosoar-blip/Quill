@@ -1,0 +1,15 @@
+#!/bin/sh
+# In the start-up system, before Maya OS's own part is opened: checks it, and repairs it when Linux or an earlier start
+# found damage. Ubuntu's start-up calls this by the name fsck; without it (image 1.0) it skips the check. On a healthy stick
+# it takes no time. It never says "failed", because then Ubuntu would stop at a line for commands instead of starting.
+for D; do :; done
+R=/maya-repair O=/run/maya-repair F=
+[ -b "$D" ] && [ -x $R/e2fsck ] || exit 0
+say() { printf '\n   %s\n' "$*" > /dev/console 2>/dev/null; }
+grep -q 'maya\.check' /proc/cmdline && F=-f && say 'Checking the stick. This takes a few minutes; leave it in.'
+$R/ld.so --library-path $R $R/e2fsck -y $F "$D" > $O.log 2>&1 &
+P=$! N=0
+while kill -0 $P 2>/dev/null; do sleep 0.2; N=$((N + 1)); [ $N = 30 ] && [ -z "$F" ] && say 'Maya OS is checking its own part of the stick. This can take a few minutes; leave it in.'; done
+wait $P; C=$?; echo $C > $O; chmod 644 $O $O.log
+case $C in 0) ;; 1|2|3) say 'There was damage, and it is repaired.' ;; *) say 'There is damage that could not be repaired here.' ;; esac
+exit 0

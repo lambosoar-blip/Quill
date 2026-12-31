@@ -67,6 +67,12 @@ input[type=range]{-webkit-appearance:none;height:4px;border-radius:2px;backgroun
 /* 1.4: small screens, and the size of everything */
 .sizes{display:flex;align-items:center;gap:10px}.sizes .button{margin:0;min-width:42px}.sizes span{min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
 @media(max-width:1250px){#hello{padding-top:62px}}
+/* 1.7: the corner over other programs, Easel and the apps made in it */
+body.over #corner,body.cinema.peek #corner{display:flex;top:0;left:50%;right:auto;transform:translateX(-50%);border-radius:0 0 12px 12px;background:#1b2427;z-index:42}body.over .pop,body.cinema.peek .pop{top:46px;left:50%;right:auto;transform:translateX(-50%);z-index:42;box-shadow:none;max-height:calc(100% - 70px)}
+#pane-easel iframe,[id^=pane-app-] iframe{border:0;flex:1;width:100%;min-height:0;background:#101517}
+#right.at-easel{width:60%;max-width:1240px}#right.app-phone{width:412px;min-width:0}#right.app-wide{width:58%;max-width:1200px}
+#main.wide #right.at-easel{max-width:none}#main.wide:has(#right.at-easel) #content{display:block;flex:0 0 320px}
+[id^=pane-app-] .top .link{margin-right:8px}#launch{max-height:calc(100vh - 420px);min-height:150px;overflow-y:auto}
 /* 1.6: battery, and the room on the stick */
 #corner .hidden{display:none}#c-battery{font-size:13px;font-variant-numeric:tabular-nums}#corner #c-battery .fill{fill:currentColor;stroke:none}#corner #c-battery .bolt{stroke:#f1f5f4;stroke-width:1.500}#corner button.low{color:#e2b36b}
 .bar{height:8px;border-radius:4px;background:#26343a;overflow:hidden}.bar i{display:block;height:100%;border-radius:4px;background:#8fb9b8}.bar.low i{background:#e2b36b}.bar+p{margin:8px 0 0}

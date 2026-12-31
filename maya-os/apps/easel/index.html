@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Easel</title>
+<!-- the frames with designs stay what they are: they can't be led to another address -->
+<meta http-equiv="Content-Security-Policy" content="frame-src about:">
+<link rel="stylesheet" href="easel.css">
+</head>
+<body class="at-home">
+<div id="home">
+  <div class="wrap">
+    <h1>What are we making?</h1>
+    <p class="lead">Tell Maya, in your own words: a phone app, a website, a web app or a program for the desktop. She draws it here, and you change it by telling her, or by hand.</p>
+    <ul class="say"><li>Design a reading journal for the phone that feels like a quiet library at night.</li><li>Make a website for a small ceramics studio, with a class calendar.</li><li>I need a program that sorts a band’s songs into setlists.</li></ul>
+    <p class="note" id="homeNote" role="status"></p>
+    <section id="mineBox" hidden><h2>Your designs</h2><div class="cards" id="mine"></div></section>
+    <section><h2>Open one and play</h2><div class="cards" id="starters"></div>
+    <p class="note">These are made-up samples. Opening one makes a copy of your own.</p></section>
+  </div>
+</div>
+<div id="studio">
+  <header>
+    <button id="back" class="quiet" aria-label="All designs" title="All designs"><svg viewBox="0 0 20 20"><path d="m12 4-6 6 6 6"/></svg></button>
+    <input id="name" aria-label="Design name" maxlength="60" autocomplete="off">
+    <span class="grow"></span>
+    <div class="seg" id="devices" role="group" aria-label="Screen size"></div>
+    <span class="grow"></span>
+    <button id="undo" class="quiet" aria-label="Undo" title="Undo"><svg viewBox="0 0 20 20"><path d="M7 4 3 8l4 4M3 8h8a5 5 0 0 1 0 10H8"/></svg></button>
+    <button id="redo" class="quiet" aria-label="Redo" title="Redo"><svg viewBox="0 0 20 20"><path d="m13 4 4 4-4 4m4-4H9a5 5 0 0 0 0 10h3"/></svg></button>
+    <button id="before" class="quiet" title="Hold to see it before the last change">Before</button>
+    <button id="more" class="quiet" aria-haspopup="true" aria-label="More" title="More"><svg viewBox="0 0 20 20"><path d="M4 10h.1M10 10h.1M16 10h.1" stroke-width="3"/></svg></button>
+    <button id="try" class="quiet">Try it</button>
+    <button id="keep" class="go" title="Makes it an app of its own, with a button among the apps">Keep</button>
+  </header>
+  <aside id="left">
+    <div class="tabs" role="group" aria-label="Left panel"><button data-l="layers" aria-pressed="true">Pieces</button><button data-l="add" aria-pressed="false">Add</button><button data-l="history" aria-pressed="false">History</button></div>
+    <div id="layers" class="pane"></div><div id="add" class="pane" hidden></div><div id="history" class="pane" hidden></div>
+  </aside>
+  <div id="stage">
+    <nav id="screens" aria-label="Screens"></nav>
+    <div id="view"><div id="bezel"><div id="tbar"><i></i><i></i><i></i><span id="winName"></span></div><iframe id="frame" title="Your design" sandbox="allow-scripts allow-forms"></iframe></div></div>
+    <div id="building" hidden><b id="buildMsg" role="status">Thinking about it…</b><span id="buildSw"></span><button id="buildStop" class="quiet">Stop</button></div>
+  </div>
+  <aside id="right"><div id="inspector" class="pane"></div></aside>
+  <div id="ask">
+    <div id="takes" hidden></div>
+    <div id="jobs"></div>
+    <div id="chips" class="scroll"></div>
+    <button type="button" id="target"></button>
+  </div>
+  <nav id="dock" aria-label="Panels"><button data-sheet="layers">Pieces</button><button data-sheet="add">Add</button><button data-sheet="style">Style</button><button data-sheet="history">History</button></nav>
+</div>
+<div id="menu" hidden></div>
+<div id="toast" role="status" hidden></div>
+<script src="designs.js"></script>
+<script src="frame.js"></script>
+<script src="easel.js"></script>
+</body>
+</html>

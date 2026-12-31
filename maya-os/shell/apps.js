@@ -80,9 +80,10 @@ function shelf() {
     var folder = f.path.split('/').slice(0, -1).join(' / '); if (folder !== place) { place = folder; ui.shelf.appendChild(el('h3', '', folder)); }
     var b = button('', 'file', function () { start(i); }); b.path = f.path; b.appendChild(icon(f.kind === 'film' ? 'play' : 'music')); b.appendChild(el('b', '', title(f))); ui.shelf.appendChild(b);
   });
-  if (!list.length) ui.shelf.appendChild(el('p', 'empty', 'No music or videos yet. What you put in Music or Downloads shows up here.'));
+  if (!list.length) ui.shelf.appendChild(el('p', 'empty', 'No music or videos yet. What you put in Media or Downloads shows up here.'));
   drawPlayer();
 }
+OS.shelves = function () { if (ui && P.shown() === 'player') shelf(); };
 function playFile(path) { player(); shelf(); for (var i = 0; i < list.length; i++) if (list[i].path === path) return start(i); }
 ['play', 'pause', 'ended'].forEach(function (e) { film.addEventListener(e, function () { if (e === 'play') mini.touched = true; if (e === 'ended' && now < list.length - 1 && list[now].kind === 'sound' && list[now + 1].kind === 'sound') return start(now + 1); drawPlayer(); }); });
 film.addEventListener('timeupdate', times); film.addEventListener('loadedmetadata', times);
@@ -235,7 +236,7 @@ setTimeout(function () { OS.post('news'); }, 90000); setInterval(function () { i
 // ---------------------------------------------------------------- which app opens what
 OS.openFile = function (f) {
   var e = (/\.([^.]+)$/.exec(f.name) || ['', ''])[1].toLowerCase();
-  if (/^(mp3|m4a|ogg|oga|wav|flac|opus|aac|mp4|webm|mkv|mov|m4v|ogv)$/.test(e)) { playFile(f.path); return true; }
+  if (/^(mp3|m4a|ogg|oga|wav|flac|opus|aac|wma|aiff?|mp4|webm|mkv|mov|m4v|ogv|avi|wmv|flv|mpe?g|3gp)$/.test(e)) { playFile(f.path); return true; }
   if (/^(docx|doc|odt|rtf|txt|md)$/.test(e) && f.path.indexOf('Maya/') !== 0) { openQuill(f.path); return true; }
   return false;
 };

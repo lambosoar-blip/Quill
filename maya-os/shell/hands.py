@@ -1,9 +1,9 @@
 """What Maya may do on the computer when the user asks her in the chat. The page (hands.js) decides which of these run
 at once and which first show a button. Every function answers with a sentence for her: what was done, or why not."""
 import json, os, pathlib, re, shutil, socket, subprocess, time, urllib.parse, urllib.request
-import pictures
+import media, pictures
 m = None   # maya.py itself, for its files and small helpers
-TOPS = ('Documents', 'Downloads', 'Pictures', 'Music', 'Maya', 'Bin')
+TOPS = ('Documents', 'Downloads', 'Pictures', 'Media', 'Maya', 'Bin')
 
 # ------------------------------------------------------------ files
 def rel(p): return str(p.relative_to(m.HOME)) if p != m.HOME else 'My files'
@@ -13,7 +13,7 @@ def origins():
     except (OSError, ValueError): return {}
 def there(path):
     """The file of this path, or the only one with this name. A string back means: no, and why."""
-    t = str(path).strip().strip('/'); p = m.inside(t)
+    t = media.moved(str(path).strip().strip('/')); p = m.inside(t)
     if not t or p == m.HOME: return f'"{path}" is not a file or folder of the user.'
     if any(x.startswith('.') for x in p.relative_to(m.HOME).parts): return f'"{path}" is hidden and stays as it is.'
     if p.exists() and m.HERS in p.parents and not m.shown(p): return f'{p.name} holds settings and keys of Maya OS. It is closed to you.'
@@ -88,7 +88,7 @@ def read(path, pages=''):
 def tidy(name): return re.sub(r'[/\\\0-\x1f]+', ' ', str(name)).strip().lstrip('.').strip()[:150]
 def target(to):
     """A folder to put things in; a new one is made in a folder that exists."""
-    t = str(to).strip().strip('/')
+    t = media.moved(str(to).strip().strip('/'))
     if t in ('', 'My files'): return m.HOME
     p = m.inside(t)
     if p == m.HOME or any(x.startswith('.') for x in p.relative_to(m.HOME).parts): return f'"{to}" can\'t be used as a folder.'

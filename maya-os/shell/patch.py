@@ -17,11 +17,16 @@ def fit(source, target, changes):
 fit(mac / 'web/ui.js', 'ui.js', [
     ("window.webkit.messageHandlers.maya.postMessage({ name: name, args: JSON.stringify(args || {}) });", "OS.tell(name, JSON.stringify(args || {}));"),
     ('  go: go, awake:', '  go: go, edit: edit, awake:'),
+    # When the talking film is broken off it never says that it ended, and her picture stood still until the next start.
+    # So her films are looked at: one that does not move for five seconds is begun again.
+    ("      talk.addEventListener('ended', rest);\n", "      talk.addEventListener('ended', rest);\n      var was = -1, still = 0, tried = 0;\n      setInterval(function () {\n"
+     "        if (!awake) { still = 0; return; }\n        var v = talking ? talk : idle, t = v.currentTime;\n        if (t !== was && !v.paused) { was = t; still = 0; tried = 0; return; }\n"
+     "        was = t; if (++still < 2 || tried > 8) return;\n        still = 0; tried++; window.stood = (window.stood || 0) + 1;\n        if (tried > 1) { idle.load(); talk.load(); }\n        rest();\n      }, 2500);\n"),
     ('Stop on this Mac', 'Stop on this computer')])
 fit(mac / 'web/index.html', 'index.html', [
-    ("window.webkit.messageHandlers.maya.postMessage({ name: 'oops', args: what + ', line ' + line });", "window.webkit.messageHandlers.maya.postMessage(JSON.stringify({ name: 'log', args: ['page: ' + what + ', line ' + line] }));"),
+    ("window.webkit.messageHandlers.maya.postMessage({ name: 'oops', args: what + ', line ' + line });", "window.webkit.messageHandlers.maya.postMessage(JSON.stringify({ name: 'log', args: ['page: ' + what + ', line ' + line], word: window.MAYA_WORD }));"),
     ('<link rel="stylesheet" href="ui.css">', '<link rel="stylesheet" href="ui.css">\n<link rel="stylesheet" href="os.css">\n<link rel="stylesheet" href="looks.css">'),
-    ('<script src="ui.js"></script>', ''.join(f'<script src="{n}.js"></script>\n' for n in ('host', 'haiku', 'sync', 'brain', 'ui', 'os', 'apps', 'radio', 'hands', 'looks', 'talk'))),
+    ('<script src="ui.js"></script>', ''.join(f'<script src="{n}.js"></script>\n' for n in ('host', 'haiku', 'sync', 'brain', 'ui', 'os', 'apps', 'easel', 'radio', 'hands', 'looks', 'talk'))),
     # Claude Haiku beside Gemini (haiku.js)
     (' title="Google usage today"></button>\n', '></button>\n    <div id="h-mini" class="hidden"></div>\n'),
     ('role="tab">Google usage</button>', 'role="tab">Usage</button>'), ('<h1>Google usage</h1>\n', '<h1>Usage</h1>\n      <h3>Claude Haiku</h3>\n      <p id="h-spent" class="lead"></p>\n      <h3>Google</h3>\n'),
@@ -39,8 +44,11 @@ fit(mac / 'app/brain.js', 'brain.js', [
     ('You cannot send mail, change files or buy anything.', "You can also show the documents of the user at the right of the screen, and open the web browser. You can open an app there too: Quill for writing, the player, the radio, the calculator, notes, the calendar with your tasks, Spotify, and Pulse. You read a document, a note or the text open in Quill only when the user asks something that needs it.' + OS.rules() + '"),
     # Claude Haiku in the place of Gemini, when the user chose it (haiku.js)
     ("mostOwn: 20, mode: 'thoughtful'", "mostOwn: 20, mode: 'thoughtful', brain: 'gemini', claude: '', claudeOk: false"),
-    ("  // opt.search keeps the search limits apart", "  if (OS.haiku.mine(opt)) return OS.haiku.ask(body, models === QUICK, done);\n  // opt.search keeps the search limits apart"),
-    ("function chatModels() {", "OS.haiku.begin({ http: http, later: later, now: now, broken: broken, clip: clip, trim: trim, webAddress: webAddress, longDate: longDate, changed: changed, saveSettings: saveSettings,\n  settings: function () { return settings; }, usage: function () { return usage; }, saveUsage: function () { saveJSON('usage.json', usage); }, log: function (l) { host.log(l); } });\n// one question about pictures, apart from the conversation; who answers her answers this too (hands.js)\nOS.eyes = function (system, parts, done) {\n  gemini(chatModels(), { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: parts }], generationConfig: { maxOutputTokens: 16000 } }, {}, function (error, a) { done(error ? explain(error) : '', a ? a.text : ''); });\n};\nfunction chatModels() {"),
+    ("  // opt.search keeps the search limits apart", "  if (OS.haiku.mine(opt)) return OS.haiku.ask(opt.draw ? Object.assign({ draw: opt.draw }, body) : body, models === QUICK || opt.light, done);\n  // opt.search keeps the search limits apart"),
+    ("function chatModels() {", "OS.haiku.begin({ http: http, later: later, now: now, broken: broken, clip: clip, trim: trim, webAddress: webAddress, longDate: longDate, changed: changed, saveSettings: saveSettings,\n  settings: function () { return settings; }, usage: function () { return usage; }, saveUsage: function () { saveJSON('usage.json', usage); }, log: function (l) { host.log(l); } });\n// one question about pictures, apart from the conversation; who answers her answers this too (hands.js)\nOS.eyes = function (system, parts, done) {\n  gemini(chatModels(), { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: parts }], generationConfig: { maxOutputTokens: 16000 } }, {}, function (error, a) { done(error ? explain(error) : '', a ? a.text : ''); });\n};\n// a drawing for Easel (easel.js): the answer is heard while it is written, and never enters the conversation\nOS.drawing = function (system, parts, opt, done) {\n  gemini(chatModels(), { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: parts }], generationConfig: { maxOutputTokens: 32000 } }, { draw: opt.id, light: opt.light }, function (error, a) { done(error ? explain(error) : '', a ? a.text : ''); });\n};\nOS.say = function (text) { say(text); };\nfunction chatModels() {"),
+    ("{ 'Content-Type': 'application/json', 'x-goog-api-key': settings.key },\n      JSON.stringify(b)", "Object.assign({ 'Content-Type': 'application/json', 'x-goog-api-key': settings.key }, opt.draw ? { 'X-Maya-Draw': opt.draw } : {}),\n      JSON.stringify(b)"),
+    ("{ thinkingLevel: THINK[model] };", "{ thinkingLevel: opt.draw && !opt.light ? 'low' : THINK[model] };"),
+    ("'This is your first conversation.') +\n", "'This is your first conversation.') + OS.easelNow() +\n"),
     ("function explain(kind) {\n", "function explain(kind) {\n  if (OS.haiku.explain(kind)) return OS.haiku.explain(kind);\n"),
     ("function search(question, opt, done) {\n", "function search(question, opt, done) {\n  if (OS.haiku.on()) return opt.place ? weather(opt.place, function (error, sky) { if (error) OS.haiku.search(question, done); else done(null, sky); }) : OS.haiku.search(question, done);\n"),
     ("  var extra = { sources: [], queries: [], actions: [] };\n", "  var extra = { sources: [], queries: [], actions: [] }, kept = '';\n"),
@@ -71,8 +79,8 @@ fit(mac / 'app/brain.js', 'brain.js', [
      "      contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'audio/wav', data: '@@what-the-user-said@@' } }, { text: 'Write down this recording.' }] }], generationConfig: { temperature: 0, maxOutputTokens: 3000 } }, { google: true }, function (error, answer) { OS.understood(error ? explain(error) : '', answer ? answer.text : ''); });\n  },\n"),
     # a model that is silent is left alone for a while, so that the next question goes to another one first
     ("          if (why0 === 'slow' && queue.length) model = queue.shift(); // perhaps only this one is slow\n", "          if (why0 === 'slow') { rest(tag + model, 10 * MIN); if (queue.length) model = queue.shift(); doing = 'Google is slow, trying another way\\u2026'; changed(); }\n"),
-    ("  { name: 'offer_page',", "  { name: 'show_documents', description: 'Show the files of the user at the right of the screen, when they ask to see their documents, pictures, music or downloads, or one file.',\n"
-     "    parameters: { type: 'OBJECT', properties: { folder: { type: 'STRING', enum: ['documents', 'downloads', 'pictures', 'music', 'bin'] }, file: { type: 'STRING', description: 'Only to open one file: its path, or words from its name.' } } } },\n"
+    ("  { name: 'offer_page',", "  { name: 'show_documents', description: 'Show the files of the user at the right of the screen, when they ask to see their documents, pictures, media (music and films) or downloads, or one file.',\n"
+     "    parameters: { type: 'OBJECT', properties: { folder: { type: 'STRING', enum: ['documents', 'downloads', 'pictures', 'media', 'bin'] }, file: { type: 'STRING', description: 'Only to open one file: its path, or words from its name.' } } } },\n"
      "  { name: 'open_browser', description: 'Open the web browser, when the user asks for it. With an address only if the user gave or named that site.',\n"
      "    parameters: { type: 'OBJECT', properties: { url: { type: 'STRING' } } } },\n"
      "  { name: 'open_app', description: 'Open one of the apps for the user, when they ask for it: quill (writing), player (music and films), calculator, radio, notes, calendar, spotify (its web player; you can open it, not choose the music), pulse (how busy the computer is), or terminal (a Linux command line; you can open it, but never see it or type in it, so tell the user what to type).',\n"
@@ -83,8 +91,10 @@ fit(mac / 'app/brain.js', 'brain.js', [
      "  if (name === 'open_browser') {\n    if (a.url && !webAddress(a.url)) return done('That is not a web address.');\n    host.open(a.url || ''); return done('The browser is opening.');\n  }\n  if (name === 'open_app') return done(host.app(a.app === 'calculator' ? 'calc' : String(a.app)));\n"
      "  if (name === 'read_draft') return done(host.draft());\n  if (name === 'offer_page') {")])
 shutil.copy(repo / 'maya/src/sync.js', out)
-for name in ('host.js', 'haiku.js', 'os.js', 'apps.js', 'radio.js', 'hands.js', 'looks.js', 'talk.js', 'os.css', 'looks.css'): shutil.copy(repo / 'maya-os/shell' / name, out)
+for name in ('host.js', 'haiku.js', 'os.js', 'apps.js', 'easel.js', 'radio.js', 'hands.js', 'looks.js', 'talk.js', 'os.css', 'looks.css'): shutil.copy(repo / 'maya-os/shell' / name, out)
 
+# Easel, and the page that apps made in it run in
+shutil.copytree(repo / 'maya-os/apps/easel', out / 'easel')
 # Quill is the one for Windows, with Maya OS's own looks and its own way to the files
 win = repo / 'windows'; own = repo / 'maya-os/apps/quill'
 fit(win / 'app/index.html', 'quill/index.html', [

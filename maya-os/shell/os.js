@@ -20,7 +20,7 @@ var ICONS = {
   radio: '<rect x="2.500" y="7" width="15" height="10" rx="2"/><circle cx="7" cy="12" r="2.400"/><path d="M12.500 10.500h2.500M12.500 13.500h2.500M5 7l9.500-4"/>', bt: '<path d="M5.500 6l9 8-4.500 3.500v-15L14.500 6l-9 8"/>', lamp: '<circle cx="10" cy="10" r="3.300"/><path d="M10 2.500v1.500M10 16v1.500M2.500 10H4M16 10h1.500M4.700 4.700l1 1M14.300 14.300l1 1M15.300 4.700l-1 1M5.700 14.300l-1 1"/>',
   looks: '<path d="M10 2.500a7.500 7.500 0 1 0 0 15c1.600 0 1.900-1 1.400-2-.6-1.300.2-2.500 1.700-2.500h1.900c1.500 0 2.500-1.200 2.500-3C17.500 5.800 14.200 2.500 10 2.500z"/><path d="M6.300 9v.1M8.500 6v.1M12 6v.1M14.300 8.700v.1"/>',
   terminal: '<rect x="2.500" y="3.500" width="15" height="13" rx="2"/><path d="M5.500 7.500l3 2.500-3 2.500M10.500 13h4"/>', stick: '<rect x="5.500" y="7" width="9" height="10.500" rx="1.800"/><path d="M7.500 7V2.500h5V7M9.300 4.700v.1M10.900 4.700v.1"/>', battery: '',
-  back: '<path d="M15 4.500v11L7 10zM5 4.500v11"/>', next: '<path d="M5 4.500v11L13 10zM15 4.500v11"/>', go: '<path d="M6 4v12l10-6z"/>', hold: '<path d="M6.5 4.500v11M13.5 4.500v11"/>'
+  easel: '<path d="M4 3.500h12v8.500H4zM10 12v2.500M6.500 12L4.500 17.500M13.500 12l2 5.500M6.500 9.500l2.500-3 2 2 1.500-1.500 1.500 2.500"/>', back: '<path d="M15 4.500v11L7 10zM5 4.500v11"/>', next: '<path d="M5 4.500v11L13 10zM15 4.500v11"/>', go: '<path d="M6 4v12l10-6z"/>', hold: '<path d="M6.5 4.500v11M13.5 4.500v11"/>'
 };
 function icon(name, size) { var s = el('span'); s.style.display = 'flex'; s.innerHTML = '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 20 20">' + ICONS[name] + '</svg>'; return s; }
 
@@ -47,7 +47,7 @@ function pane(id, title, build, strip) {
   }
   return p;
 }
-OS.panes = { open: pane, shut: shut, shown: function () { return shown; }, el: el, button: button, icon: icon };
+OS.panes = { icons: ICONS, open: pane, shut: shut, shown: function () { return shown; }, el: el, button: button, icon: icon };
 
 // ---------------------------------------------------------------- launcher
 // The apps wait below the edge of her panel, so that her face has the room. They come up when the mouse is at the bottom
@@ -66,7 +66,10 @@ OS.app = function (a) {   // { id, name, icon, open, outside: a window of its ow
   var b = tiles[a.id] = button('', '', function () { if (shown === a.id) shut(); else a.open(b); if (!a.outside) drawer(false); }); b.id = 'app-' + a.id;
   b.appendChild(icon(a.icon, 20)); b.appendChild(el('span', '', a.name)); APPS.push(a); launch.insertBefore(b, a.after && tiles[a.after] ? tiles[a.after].nextSibling : null);
 };
-OS.openApp = function (id) { var a = APPS.filter(function (x) { return x.id === id; })[0]; if (a && shown !== id) a.open(tiles[id]); return !!a; };
+OS.appGone = function (id) {   // an app that the user made and took away again
+  if (shown === id) shut(); var p = panes[id]; if (p) { right.removeChild(p.box); delete panes[id]; } if (tiles[id]) launch.removeChild(tiles[id]); delete tiles[id]; APPS = APPS.filter(function (a) { return a.id !== id; });
+};
+OS.openApp = function (id) { var n = String(id).toLowerCase(), a = APPS.filter(function (x) { return x.id === id; })[0] || APPS.filter(function (x) { return x.name.toLowerCase() === n; })[0]; if (a) id = a.id; if (a && shown !== id) a.open(tiles[id]); return !!a; };
 OS.apps = function () { return APPS; };
 OS.outside = function (name, start) { return function (b) {   // an app with a window of its own
   start(); var w = b.lastChild; w.textContent = 'Opening\u2026'; var back = function () { w.textContent = name; }; window.addEventListener('blur', back, { once: true }); setTimeout(back, 30000);
@@ -264,10 +267,31 @@ function show(path) {
   page.appendChild(n); d.appendChild(page);
 }
 OS.refresh = function () { browse(at); };
+OS.on('arrived', function (names) {   // music and films that were fetched in the browser
+  if (shown === 'docs' && !watched && /^(Downloads|Media)?$/.test(at)) browse(at); if (OS.shelves) OS.shelves();
+  OS.post('notify', ['Media', names.length === 1 ? names[0] + ' has arrived.' : names.length + ' have arrived: ' + names.slice(0, 3).join(', ') + (names.length > 3 ? '\u2026' : ''), true]);
+});
 OS.openFile = function () { return false; };   // apps.js knows which app opens what
 OS.on('documents', function (w) {
   if (w.find) { var hit = OS.ask('find', [w.folder, w.find]); if (hit) return OS.openFile({ path: hit, name: hit.split('/').pop() }) || show(hit); }
-  browse({ documents: 'Documents', downloads: 'Downloads', pictures: 'Pictures', music: 'Music', maya: 'Maya', bin: 'Bin' }[w.folder] || '');
+  browse({ documents: 'Documents', downloads: 'Downloads', pictures: 'Pictures', media: 'Media', music: 'Media', maya: 'Maya', bin: 'Bin' }[w.folder] || '');
+});
+// ---------------------------------------------------------------- the corner over other programs (edge.py)
+// The window is cut down to the corner and its open panel; here they only take their place at the middle of the top.
+var over = false, sent = '', peek = 0;
+function rect(n, r) { var b = n.getBoundingClientRect(); return [b.left, b.top, b.width, b.height, r]; }
+function tellShape() {
+  if (!over) return; var p = document.querySelector('.pop'), l = [rect(corner, 12)], a = document.activeElement; if (p) l.push(rect(p, 14));
+  var hold = !!(p && a && p.contains(a) && a.tagName === 'INPUT' && /^(text|password)$/.test(a.type)), now = JSON.stringify([l, hold]); if (now !== sent) { sent = now; OS.post('shape', [l, hold]); }
+}
+setInterval(tellShape, 90);
+OS.over = function (yes) { over = yes; sent = ''; closePop(); document.body.classList.toggle('over', yes); if (yes) { fitCorner(); clock(); tellShape(); } };
+document.addEventListener('keydown', function (e) { if (over && e.key === 'Escape' && !open) OS.post('edgeOff'); });
+// a film that fills Maya's own window hides the corner too
+document.addEventListener('mousemove', function (e) {
+  if (!document.body.classList.contains('cinema')) return; var b = document.body.classList;
+  if (b.contains('peek')) { var n = [corner, document.querySelector('.pop')].some(function (x) { if (!x) return false; var r = x.getBoundingClientRect(); return e.clientX > r.left - 26 && e.clientX < r.right + 26 && e.clientY < r.bottom + 26; }); if (!n) { b.remove('peek'); closePop(); } return; }
+  clearTimeout(peek); if (e.clientY <= 2 && e.clientX > innerWidth / 4 && e.clientX < innerWidth * .75) peek = setTimeout(function () { b.add('peek'); }, 450);
 });
 clock(); setInterval(clock, 5000); OS.post('net');
 })();
