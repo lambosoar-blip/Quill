@@ -55,7 +55,7 @@ A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007
 ## Updates
 
 1. Raise the number in `VERSION`, write what is new in `WORDS` (a line each, shown beside the button), run `update.sh`.
-   It needs the private key for the seal: `MAYA_KEY=<file> ./update.sh …`. The key is never in this repository, which is public. Its other half is `shell/update.pub`. Maya OS from 1.4 on refuses updates without the seal and versions that are not newer, so a lost key means one update by hand.
+   It needs the private key for the seal: `MAYA_KEY=<file> ./update.sh …`. Without `MAYA_KEY` everything is made except the seal, and whoever holds the key adds it with `seal.py <folder> <key>`. The key is never in this repository, which is public. Its other half is `shell/update.pub`. Maya OS from 1.4 on refuses updates without the seal and versions that are not newer, so a lost key means one update by hand.
 2. Put `update.json` and `maya-update-N.tar.gz` on the branch `maya-os-image`. The Update button finds them, checks the fingerprint and swaps `/usr/lib/maya` in one step. Home, password, voices and Ubuntu's packages are not touched.
 3. `maya-guard` runs before the password. A version whose page did not come up in two starts makes way for the one before.
 

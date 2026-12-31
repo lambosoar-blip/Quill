@@ -33,7 +33,7 @@ http.createServer((q, r) => {
     let m = /^\/drive\/v3\/files\/([^/]+)(\/export)?$/.exec(p); if (m) { const f = files.find(f => f.id === decodeURIComponent(m[1])); if (!f) return bad(404, 'notFound'); if (q.method !== 'GET') return bad(403, 'appNotAuthorizedToFile');
       if (m[2]) { r.writeHead(200); return r.end(zip); } if (g('alt') !== 'media') return send(show(f)); if (f.closed) return bad(403, 'cannotDownloadFile'); r.writeHead(200, { 'Content-Length': f.data.length }); if (!f.slow) return r.end(f.data);
       for (let i = 0; i < f.data.length; i += 1e6) { if (set.cut && i > 5e6) return r.destroy(); r.write(f.data.subarray(i, i + 1e6)); await new Promise(x => setTimeout(x, 60)); } return r.end(); }
-    if (p === '/upload/drive/v3/files' && q.method === 'POST') { const id = 'n' + ++n; up[id] = { o: JSON.parse(body), total: +q.headers['x-upload-content-length'], got: [] }; return send({}, 200, { Location: 'http://127.0.0.1:' + PORT + '/up/' + id }); }
+    if (p === '/upload/drive/v3/files' && q.method === 'POST') { const id = 'n' + ++n; up[id] = { o: JSON.parse(body), total: +q.headers['x-upload-content-length'], got: [] }; return send({}, 200, { Location: 'http://' + q.headers.host + '/up/' + id }); }
     m = /^\/up\/(.+)$/.exec(p); if (m) { const x = up[m[1]], have = Buffer.concat(x.got).length; if (set.stumble && have) { set.stumble = 0; return bad(503, 'backendError'); } x.got.push(body); const now = have + body.length; if (now < x.total) { r.writeHead(308, { Range: 'bytes=0-' + (now - 1) }); return r.end(); } files.push({ id: m[1], mimeType: 'application/octet-stream', modifiedTime: day, ...x.o, data: Buffer.concat(x.got) }); return send({ id: m[1] }); }
     bad(404, 'notFound');
   });
