@@ -8,9 +8,12 @@ A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007
 - `system/`: Ubuntu's side: packages, start-up, menu.
 - `apps/`, `shell/apps.js`: the apps beside Maya. Quill is `windows/`'s page with its own bridge and colours. A new app in Maya's window is one `OS.app({...})`.
 - `shell/hands.js`, `hands.py`: what Maya can do on the computer from the chat. The tools and their rules are in `hands.js`; `radio.js`, `screen.py`, `pictures.py`, `power.py` (battery and stick) and `bluetooth.py` do what their names say. A new ability is one entry in `TOOLS` and one in `DO`.
+- `shell/easel.js` with `apps/easel/`: Easel, the design studio, beside Maya. `apps/easel/easel.js` is the studio's page; it has no text box and no key. `shell/studio.py` streams the drawing and fetches the letters (fonts).
+- `shell/drive.py`, `drive.js`: Google Drive, as a place in Documents and as Maya's tool `drive`.
+- `shell/media.py`: the folder Media. `shell/edge.py`: the corner over other programs.
 - `payload.sh`: puts together everything that updates replace (`/usr/lib/maya` and single system files); `system/apply.py` puts it in place, on the stick and in the image alike.
 - `update.sh <work folder> <new folder>`: makes an update from it. See below.
-- `test/`: a pretend old Mac (QEMU). `start.sh` goes from a fresh stick to Maya's first screen.
+- `test/`: a pretend old Mac (QEMU). `start.sh` goes from a fresh stick to Maya's first screen. `ai.js` is a pretend Gemini and Claude, `google.js` a pretend Google Drive.
 
 ## Good to know
 
@@ -41,6 +44,13 @@ A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007
 - Sleep: `maya-lock.service` puts `gate.py --lock` in front before the computer goes to sleep, also when a lid is closed. Without it there is no sleep. The locked part stays open in memory meanwhile. Bluetooth is switched off first, for the keyboard's sake.
 - `system/firewall.nft` lets nothing in from outside. Nothing listens either.
 - `test/qmp.py` types by key position: on the French layout "piano" arrives as "piqno".
+- A drawing in Easel is asked from whoever answers Maya, in a question of its own (`OS.drawing`, header `X-Maya-Draw`): its rules and its answer never enter the conversation, the notebook or the diary. Its cost is counted with the rest.
+- Designs are programs written by a model, so they are shut in: frames with `sandbox` and without an origin, and a content policy (`SHUT` in `apps/easel/frame.js`) that allows no address at all. WebKit gives `webkit.messageHandlers.maya` to every frame, so each question of her page carries a word that only the top page knows; `mine()` in `maya.py` refuses the rest. A program that never ends holds up the page; `beat()` notices and opens the page anew without it.
+- Apps made in Easel are `Maya/app-ID.json`, what they saved is `Maya/kept-ID.json`, designs are `Maya/easel-ID.json`.
+- Google Drive: the key is the user's own OAuth client of the type "Desktop app", kept with the leave in `~/.config/maya/drive.json`, in the locked part. Asked for are only `drive.readonly` and `drive.file`, so Google itself refuses any change to files that Maya did not add. New files go in her folder "From Maya", because `drive.file` may not write in others. Google's answer comes to a port of this computer that is open only meanwhile. `MAYA_GOOGLE` points to a pretend Google for tests.
+- Finished music and films go from Downloads to Media (`shell/media.py`): when the size stands still, Firefox has no `.part` for it and no program has it open. Nothing is replaced; a taken name gets a number.
+- The corner over other programs is Maya's own window, cut to the corner with the X server's Shape; so there is only one of it.
+- The check at the start: Ubuntu's initrd has no fsck here, so `boot/maya-repair.cpio` is loaded behind it by the menu and brings one (`system/repair`). Both of its programs always end well: a stick that can't be repaired still starts, and one without the file starts as before. The result is in `/run/maya-repair.log`. The menu has a line without the check, and one that checks everything.
 
 ## Updates
 
