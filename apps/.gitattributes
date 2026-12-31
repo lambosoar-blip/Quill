@@ -1,0 +1,3 @@
+# The list holds the size and sum of each page, so no system may change the line ends.
+* text eol=lf
+*.woff2 binary

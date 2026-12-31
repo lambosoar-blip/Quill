@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "apps": [
+    {
+      "id": "pli",
+      "name": "Pli",
+      "version": "0.1.0",
+      "kind": "desktop",
+      "about": "Maya's mail app, trial version. The letters are invented and nothing is really sent.",
+      "page": "pli/index.html",
+      "size": 149460,
+      "sha256": "19a70c0eb94d45cbb88bdfdf2b59b6689dc0e064ef1ddafbd5acbc0c3960d2f6"
+    }
+  ]
+}
