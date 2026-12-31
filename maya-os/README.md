@@ -58,6 +58,15 @@ A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007
 - Changes to files go through `change` in `hands.py`, from the chat and from the mouse. `exact` is the mouse: paths are taken as they are (no search for a similar name), and a taken name gets a number. In the chat, replacing is offered with a button, or `both` keeps both. Copies are made under a hidden name first and named when they are whole.
 - The search above the files looks at names only and forgets accents. The names are collected once and kept for 20 seconds, so that typing on does not read the stick again.
 - A tap with two fingers is a right click (`system/touchpad.conf`). For mice without a right button there is a button with three dots at each file.
+- What opens what is in one place, `shell/opens.js`; the user's own choices are in `Maya/opens.json`. Nothing that is opened is ever run.
+- Web pages from the user's files open in Firefox, which gives each such page an origin of its own: it can show a picture beside it, but not read any file.
+- Spreadsheets are read by `shell/sheet.py` in a process with limits for memory and time (.xls by Ubuntu's python3-xlrd), and the page only gets text. Formulas are never worked out here.
+- `shell/box.py` runs scripts: bubblewrap with a file system made for it, no network unless switched on, a seccomp rule (no sockets of this computer, no ptrace, no io_uring) and limits. Only the user's own click on Run starts one; Maya's tool can write a script and show it.
+- "Show as PDF" for presentations sends a copy to the user's Drive, fetches it as PDF and deletes that copy. This is the only delete that is ever asked of Google, and it names the file that Google made a moment before (`slides` in `drive.py`).
+- Copies of Google documents: `~/.config/maya/drive-copies.json` knows where they are and whether the user changed them. `shifted` in `hands.py` keeps it, and Quill's `Maya/quill-recent.json`, right when files move.
+- When a file was made is Linux's own birth time; saving puts a new file in the old one's place, so `keep_born` writes the first moment on it.
+- `shell/desk.py` answers for the file manager on the session bus, so that Firefox's folder button shows the file in Maya. `system/mimeapps.list` and `shell/show` open files that other programs hand on.
+- `python3 test/files.test.py` tries spreadsheets, ZIP files, the closed box and the pretend Drive without a screen.
 - The check at the start: Ubuntu's initrd has no fsck here, so `boot/maya-repair.cpio` is loaded behind it by the menu and brings one (`system/repair`). Both of its programs always end well: a stick that can't be repaired still starts, and one without the file starts as before. The result is in `/run/maya-repair.log`. The menu has a line without the check, and one that checks everything.
 
 ## Updates

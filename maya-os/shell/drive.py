@@ -175,16 +175,51 @@ def copies():
     try: return json.loads((book().parent / 'drive-copies.json').read_text())
     except (OSError, ValueError): return {}
 def safe(name): return hands.tidy(re.sub(r'\s+', ' ', name)) or 'From Drive'
-def fetch(id):
-    """{'path', 'words'} or {'problem', 'link'}. A copy that was fetched before is used again, unless the one in the Drive is newer."""
+def note_copies(all_):
+    all_ = dict(sorted(all_.items(), key=lambda x: x[1].get('when', 0))[-500:]); c = book().parent / 'drive-copies.json'; c.parent.mkdir(parents=True, exist_ok=True); c.with_suffix('.new').write_text(json.dumps(all_)); os.replace(c.with_suffix('.new'), c)
+def mark(p): s = p.stat(); return [s.st_size, s.st_mtime_ns]
+def copy_of(old):
+    """The file of a copy that was fetched before, and whether the user has changed it since. Copies from before 1.7.3 carry no mark; a text among them may have been changed."""
+    for p in (m.HOME / old.get('path', '-'), m.HOME / 'Media' / pathlib.PurePath(old.get('path', '-')).name):
+        if p.is_file() and not hands.shut(p.parent): return p, old['mark'] != mark(p) if old.get('mark') else p.suffix.lower() == '.docx'
+    return None, False
+def moved(p, q):
+    """A file or folder of the user has another place now: what is known of its copies goes with it. For hands.py."""
+    a, b = hands.rel(p), hands.rel(q); all_ = copies(); hit = False
+    for c in all_.values():
+        w = c.get('path', '')
+        if w == a or w.startswith(a + '/'): c['path'] = b + w[len(a):]; hit = True
+    if hit: note_copies(all_)
+def origin(path):
+    """Where a file came from, for Quill: a Google document has only a copy here, and one that nobody has saved yet is still 'fresh'."""
+    for i, c in copies().items():
+        if c.get('path') == str(path).strip('/') and c.get('doc'):
+            p, changed = copy_of(c); return {'id': i.split(' ')[0], 'name': c.get('name') or '', 'link': c.get('link') or '', 'fresh': not changed and not c.get('kept')} if p else None
+def kept_as(old, new):
+    """The first time a copy of a Google document is saved, under a name and in a folder that the user chose, it is that file, and the untouched copy in Downloads goes."""
+    old, new = str(old).strip('/'), str(new).strip('/'); all_ = copies()
+    for c in all_.values():
+        if c.get('path') == old and c.get('doc'):
+            p, changed = copy_of(c)
+            if p and not changed and old != new and hands.rel(p) == old: p.unlink()
+            c.update(path=new, kept=True); note_copies(all_); return
+def fetch(id, which=''):
+    """{'path', 'name', 'had'} or {'problem', 'link'}, or {'ask', 'path', 'name', 'newer'}: there is a copy that the user has changed, so
+    they say which one they want: 'mine', or 'fresh' from the Drive, which then lies beside theirs."""
     link = ''
     try:
         f = plain(api(f'/files/{urllib.parse.quote(str(id), safe="")}?fields={FIELDS}&supportsAllDrives=true')); link = f['link']
         if f['kind'] == 'folder': return {'problem': f'“{f["name"]}” is a folder.'}
-        all_ = copies(); old = all_.get(f['id']) or {}
-        if old.get('at') == f['at']:
-            for p in (m.HOME / old['path'], m.HOME / 'Media' / pathlib.PurePath(old['path']).name):
-                if p.is_file(): return {'path': hands.rel(p), 'name': p.name, 'had': True}
+        all_ = copies(); mine = clean = None   # the user's own copy that was changed last, and one that nobody has touched
+        for k, c in all_.items():
+            if k.split(' ')[0] != f['id']: continue
+            had, changed = copy_of(c)
+            if had and (changed or c.get('kept')): mine = max([x for x in (mine, (had.stat().st_mtime, had, c)) if x], key=lambda x: x[0])
+            elif had: clean = (k, had, c)
+        if mine and which == 'mine': return {'path': hands.rel(mine[1]), 'name': mine[1].name, 'had': True}
+        if mine and which != 'fresh': return {'ask': True, 'path': hands.rel(mine[1]), 'name': mine[1].name, 'title': f['name'], 'newer': mine[2].get('at') != f['at'], 'id': f['id']}
+        if clean and clean[2].get('at') == f['at']: return {'path': hands.rel(clean[1]), 'name': clean[1].name, 'had': True}
+        instead = clean and clean[2].get('mark') and clean[1]   # Google has a newer one: that takes the place of the untouched one
         name = safe(f['name']); own = f['mime'].startswith(GOOGLE)
         if own:
             how = AS.get(f['mime'][len(GOOGLE):])
@@ -193,30 +228,65 @@ def fetch(id):
         else:
             url = f'{API}/files/{f["id"]}?alt=media&supportsAllDrives=true'
             if f['size'] + 300e6 > shutil.disk_usage(m.HOME).free: raise No(f'There is not enough room on the stick for it ({hands.size(f["size"])}).')
-        d = m.HOME / 'Downloads'; d.mkdir(exist_ok=True); t = d / f'.drive-{secrets.token_hex(6)}'; n = 0; told = time.monotonic()
-        try:
-            with ask(url, wait=120 if own else 40) as a, open(t, 'wb') as o:
-                while b := a.read(262144):
-                    o.write(b); n += len(b)
-                    if time.monotonic() - told > .4: told = time.monotonic(); tell('OS.got', 'driveAt', [f['id'], n, f['size']])
-            if not own and f['size'] and n != f['size']: raise No('The connection broke off before all of it was here.')
-            p = m.free_name(d / name)
-            if media.fits(name): (m.HOME / 'Media').mkdir(exist_ok=True); p = m.free_name(m.HOME / 'Media' / name)
-            os.rename(t, p)
-        except OSError as e: raise No(f'It could not be kept: {e.strerror}.' if getattr(e, 'errno', 0) in (28, 30, 122) else 'The connection broke off before all of it was here.')
-        finally: t.unlink(missing_ok=True)
-        all_ = copies(); all_[f['id']] = {'at': f['at'], 'path': hands.rel(p)}; all_ = dict(list(all_.items())[-500:]); c = book().parent / 'drive-copies.json'; c.with_suffix('.new').write_text(json.dumps(all_)); os.replace(c.with_suffix('.new'), c)
+        d = m.HOME / 'Downloads'; d.mkdir(exist_ok=True); p = instead or m.free_name((m.HOME / 'Media' if media.fits(name) else d) / name); p.parent.mkdir(exist_ok=True)
+        down(url, p, f['size'], f['id'], own)
+        all_ = copies()
+        if f['id'] in all_ and not instead: all_[f'{f["id"]} {secrets.token_hex(4)}'] = all_[f['id']]   # what is known of the user's own copy stays
+        all_[clean[0] if instead else f['id']] = {'at': f['at'], 'path': hands.rel(p), 'name': f['name'], 'link': link, 'doc': f['mime'] == GOOGLE + 'document', 'mark': mark(p), 'when': time.time()}; note_copies(all_)
         return {'path': hands.rel(p), 'name': p.name, 'had': False}
     except No as e: return {'problem': str(e), 'link': link if re.match(r'https://(docs|drive)\.google\.com/', link) else ''}
+def down(url, p, size, id='', own=False):
+    """Fetches to a hidden file first, so that p is there whole or not at all."""
+    t = p.with_name(f'.drive-{secrets.token_hex(6)}'); n = 0; told = time.monotonic()
+    try:
+        with ask(url, wait=120 if own else 40) as a, open(t, 'wb') as o:
+            while b := a.read(262144):
+                o.write(b); n += len(b)
+                if time.monotonic() - told > .4: told = time.monotonic(); tell('OS.got', 'driveAt', [id, n, size])
+        if not own and size and n != size: raise No('The connection broke off before all of it was here.')
+        media.own(p); os.replace(t, p)
+    except OSError as e: raise No(f'It could not be kept: {e.strerror}.' if getattr(e, 'errno', 0) in (28, 30, 122) else 'The connection broke off before all of it was here.')
+    finally: t.unlink(missing_ok=True)
+
+# ------------------------------------------------------------ PowerPoint as PDF
+SLIDES = {'.pptx', '.ppt', '.ppsx', '.pps', '.odp'}
+def slides_known(path):
+    """The PDF that was made of a presentation before, when neither has changed since."""
+    p = m.inside(path)
+    try: k = json.loads((m.HERS / 'slides.json').read_text()).get(hands.rel(p)); q = m.HOME / k['pdf']; return {'pdf': k['pdf']} if k['mark'] == mark(p) and q.is_file() else {'on': state()['on']}
+    except (OSError, ValueError, TypeError, KeyError): return {'on': state()['on'] if p.is_file() else False}
+def slides(path):
+    """Google turns a presentation into a PDF: a copy goes to the Drive as Google slides, comes back as PDF, and is deleted there. The one
+    delete that is ever asked of the Drive is right here, and it names the file that Google made a moment ago for this very request."""
+    p = m.inside(path); made = None; left = ''
+    if not p.is_file() or p.suffix.lower() not in SLIDES: return {'problem': 'This is not a presentation.'}
+    if p.stat().st_size > 100_000_000: return {'problem': f'It is too large for Google to turn into a PDF ({hands.size(p.stat().st_size)}).'}
+    name = f'{p.stem[:80]} (Maya\u2019s copy, for the PDF)'; q = m.free_name(p.with_suffix('.pdf'))
+    if hands.shut(p.parent): return {'problem': hands.shut(p.parent)}
+    try:
+        was = mark(p); made = put(p, name, nest(), GOOGLE + 'presentation')
+        if not re.fullmatch(r'[\w-]+', made): made = None; left = f'A copy may be left in your Drive, in the folder “{HERE}”, called “{name}”.'; raise No('Google did not say where the copy is, so there is no PDF.')
+        down(f'{API}/files/{urllib.parse.quote(made, safe="")}/export?' + urllib.parse.urlencode({'mimeType': 'application/pdf'}), q, 0, own=True)
+        with open(q, 'rb') as f: good = f.read(5) == b'%PDF-'
+        if not good: q.unlink(); raise No('What Google sent back is not a PDF.')
+        try: k = json.loads((m.HERS / 'slides.json').read_text())
+        except (OSError, ValueError): k = {}
+        k[hands.rel(p)] = {'pdf': hands.rel(q), 'mark': was}; m.keep(m.HERS / 'slides.json', json.dumps(dict(list(k.items())[-300:]))); out = {'pdf': hands.rel(q)}
+    except No as e: w = str(e); out = {'problem': 'Google makes PDFs of up to 10 MB, and this one would be larger.' if 'too large' in w else w}
+    finally:
+        if made:
+            try: ask(f'{API}/files/{urllib.parse.quote(made, safe="")}', method='DELETE').close()
+            except No: left = f'The copy could not be removed. It is in your Drive, in the folder “{HERE}”, called “{name}”.'
+    return {**out, 'left': left}
 
 # ------------------------------------------------------------ adding
 def nest():
     """Her folder. It carries a mark, because the leave to add files only holds in a folder that she made."""
     r = api('/files?' + urllib.parse.urlencode({'q': "appProperties has {key='maya' and value='folder'} and trashed = false", 'fields': 'files(id)'})).get('files')
     return r[0]['id'] if r else api('/files?fields=id', {'name': HERE, 'mimeType': FOLDER, 'appProperties': {'maya': 'folder'}})['id']
-def send(paths):
-    """Adds copies to the folder "From Maya" in the Drive. A name that is taken there gets a number; nothing is replaced."""
-    done, bad = [], []
+def send(paths, doc=False):
+    """Adds copies to the folder "From Maya" in the Drive. A name that is taken there gets a number; nothing is replaced. doc: a text becomes a new Google document."""
+    done, bad = [], []; last = ''; doc = doc and all(pathlib.PurePath(str(x)).suffix.lower() in ('.docx', '.odt', '.rtf', '.txt') for x in paths)
     try:
         todo = []
         for x in list(paths)[:50]:
@@ -227,29 +297,34 @@ def send(paths):
         if not todo: return ' '.join(bad) or 'Which file?'
         home = nest(); have = {f['name'].lower() for f in rows(f'{quote(home)} in parents and trashed = false', 'name', 1000)[0]}
         for i, p in enumerate(todo):
-            name, n = p.name, 2
-            while name.lower() in have: name = f'{p.stem} {n}{p.suffix}'; n += 1
-            try: put(p, name, home); have.add(name.lower()); done.append(name)
+            end = '' if doc else p.suffix; name, n = p.stem + end, 2
+            while name.lower() in have: name = f'{p.stem} {n}{end}'; n += 1
+            try: last = put(p, name, home, GOOGLE + 'document' if doc else ''); have.add(name.lower()); done.append(name)
             except No as e: bad.append(f'{p.name}: {e}')
             except OSError as e: bad.append(f'{p.name}: {e.strerror or "the connection broke off"}.')
     except No as e: bad.append(str(e))
-    return (f'In the Drive now, in the folder “{HERE}”: ' + '; '.join(done) + '. ' if done else '') + ('Not added: ' + ' '.join(bad) if bad else '')
-def put(p, name, home):
+    words = (f'In the Drive now, in the folder “{HERE}”: ' + '; '.join(done) + '. ' if done else '') + ('Not added: ' + ' '.join(bad) if bad else '')
+    return {'words': words, 'link': f'https://docs.google.com/document/d/{last}/edit' if done and re.fullmatch(r'[\w-]+', last) else ''} if doc else words
+def number(a):
+    try: return str(json.loads(a.read(100000)).get('id') or '')
+    except ValueError: return ''
+def put(p, name, home, become=''):
+    """Uploads a file, and tells the number that it has in the Drive. become: the kind of Google file that it should turn into."""
     total = p.stat().st_size; kind = mimetypes.guess_type(p.name)[0] or 'application/octet-stream'
-    with ask(f'{UPLOAD}/files?uploadType=resumable&fields=id', json.dumps({'name': name, 'parents': [home]}).encode(), {'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': kind, 'X-Upload-Content-Length': str(total)}) as a: to = a.headers['Location']
+    with ask(f'{UPLOAD}/files?uploadType=resumable&fields=id', json.dumps({'name': name, 'parents': [home], **({'mimeType': become} if become else {})}).encode(), {'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': kind, 'X-Upload-Content-Length': str(total)}) as a: to = a.headers['Location']
     at, bad, step, told = 0, 0, 4 * 1024 * 1024, 0
     with open(p, 'rb') as f:
         while True:
             f.seek(at); b = f.read(step)
             try:
                 with ask(to, b, {'Content-Range': f'bytes {at}-{at + len(b) - 1}/{total}' if total else 'bytes */0'}, 'PUT', 180) as a:
-                    if a.status in (200, 201): return
+                    if a.status in (200, 201): return number(a)
                     r = re.search(r'-(\d+)$', a.headers.get('Range') or ''); at = int(r[1]) + 1 if r else 0
             except No:
                 bad += 1
                 if bad > 3: raise
                 time.sleep(2 * bad)
                 with ask(to, b'', {'Content-Range': f'bytes */{total}'}, 'PUT') as a:   # how much has arrived?
-                    if a.status in (200, 201): return
+                    if a.status in (200, 201): return number(a)
                     r = re.search(r'-(\d+)$', a.headers.get('Range') or ''); at = int(r[1]) + 1 if r else 0
             tell('OS.got', 'driveAt', ['up', at, total])

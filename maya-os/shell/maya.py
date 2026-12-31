@@ -9,7 +9,7 @@ from gi.repository import Gdk, GdkX11, GLib, Gtk, WebKit2
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bluetooth, drive, ear, edge, hands, keyboards, media, pictures, power, screen, size, studio, updates
+import bluetooth, desk, drive, ear, edge, hands, keyboards, media, papers, pictures, power, screen, size, studio, updates
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path(os.environ.get('MAYA_FILES') or pathlib.Path.home()).resolve()
@@ -18,7 +18,8 @@ FIRST = HERS / '.first.json'          # what was pasted in Terminal, until it ha
 PICTURES = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp', '.avif', '.heic', '.heif', '.tif', '.tiff'}
 SOUNDS = {'.mp3', '.m4a', '.ogg', '.oga', '.wav', '.flac', '.opus', '.aac', '.wma', '.aif', '.aiff'}
 FILMS = {'.mp4', '.webm', '.mkv', '.mov', '.m4v', '.ogv', '.avi', '.wmv', '.flv', '.mpg', '.mpeg', '.3gp'}
-TEXTS = {'.txt', '.md', '.csv', '.log', '.json', '.srt', '.ini', '.py', '.js', '.css', '.xml', '.html', '.htm', '.rtf'}
+TEXTS = {'.txt', '.md', '.markdown', '.csv', '.tsv', '.log', '.json', '.srt', '.vtt', '.ini', '.conf', '.js', '.ts', '.css', '.xml', '.yml', '.yaml', '.toml', '.rtf', '.tex', '.sql', '.c', '.h', '.cpp', '.java', '.go', '.rs', '.rb', '.php', '.r', '.bat', '.ps1', '.ics', '.vcf'}
+OTHER = {'.html': 'web', '.htm': 'web', '.xhtml': 'web', '.py': 'code', '.sh': 'code', '.xlsx': 'sheet', '.xlsm': 'sheet', '.xls': 'sheet', '.ods': 'sheet', '.zip': 'zip', **dict.fromkeys(drive.SLIDES, 'slides')}
 QUIET = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 def run(*command, wait=30, **more):
@@ -35,7 +36,7 @@ def inside(path):
 def kind_of(p):
     if p.is_dir(): return 'folder'
     e = p.suffix.lower()
-    return 'picture' if e in PICTURES else 'sound' if e in SOUNDS else 'film' if e in FILMS else 'pdf' if e == '.pdf' else 'text' if e in TEXTS else 'words' if e in ('.docx', '.odt') else 'other'
+    return 'picture' if e in PICTURES else 'sound' if e in SOUNDS else 'film' if e in FILMS else 'pdf' if e == '.pdf' else 'text' if e in TEXTS else 'words' if e in ('.docx', '.odt') else OTHER.get(e, 'other')
 
 def shown(p): return not p.name.startswith('.') and p.name != 'lost+found' and not (p.parent == HERS and p.suffix in ('.json', '.damaged'))
 
@@ -47,7 +48,7 @@ def entry(p):
     """A file for the page. stays: it belongs to Maya OS; closed: a folder in which nothing can be put."""
     try: s = p.stat()
     except OSError: return None
-    k = kind_of(p); return {'name': p.name, 'path': str(p.relative_to(HOME)), 'kind': k, 'size': s.st_size, 'at': s.st_mtime, 'stays': bool(hands.fixed(p)), 'closed': k == 'folder' and p == HERS}
+    k = kind_of(p); return {'name': p.name, 'path': str(p.relative_to(HOME)), 'kind': k, 'size': s.st_size, 'at': s.st_mtime, 'made': papers.born(p), 'stays': bool(hands.fixed(p)), 'closed': k == 'folder' and p == HERS}
 
 def recordings():
     """Every sound and film of the user, folder by folder."""
@@ -170,7 +171,7 @@ def join(name, word):
 
 class Maya:
     def __init__(self):
-        hands.m = bluetooth.m = ear.m = pictures.m = media.m = drive.m = sys.modules[__name__]; bluetooth.tell = ear.tell = media.tell = drive.tell = self.later
+        hands.m = bluetooth.m = ear.m = pictures.m = media.m = drive.m = papers.m = desk.m = sys.modules[__name__]; bluetooth.tell = ear.tell = media.tell = drive.tell = self.later
         self.http = threading.BoundedSemaphore(8)
         self.voice = self.warm = None; self.speaking = ''; self.loaded = False; self.active = True; self.net = self.cell = None; self.crashes = 0
         HERS.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -194,7 +195,7 @@ class Maya:
         v.connect('web-process-terminated', self.stopped); self.running = ''; self.unheard = 0; self.beating = False; self.dropped = set()
         w.add(v); w.connect('notify::is-active', self.focus); w.connect('delete-event', lambda *a: True)
         w.show_all(); w.fullscreen(); Maya.me = self; self.fit(); w.get_screen().connect('size-changed', lambda *a: self.fit()); self.open_page()
-        self.edge = edge.Edge(self); self.arrivals = media.Watch()
+        self.edge = edge.Edge(self); self.arrivals = media.Watch(); desk.begin()
         GLib.timeout_add_seconds(30, self.tick); GLib.timeout_add_seconds(5, self.watch)
 
     def fit(self, n=None):
@@ -301,14 +302,22 @@ class Maya:
         p = inside(path)
         if not p.is_dir(): p = HOME
         return {'path': '' if p == HOME else str(p.relative_to(HOME)), 'files': listing(p), 'closed': bool(hands.shut(p))}
+    def ask_about(self, path): p = inside(path); return entry(p) if p.exists() and shown(p) else None
     def ask_view(self, path):
         p = inside(path); k = kind_of(p)
         try:
-            if k == 'text': return {'kind': 'text', 'text': read_text(p)}
+            if k in ('text', 'code', 'web'): return {'kind': 'text', 'text': read_text(p)}
             if k == 'words': return {'kind': 'text', 'text': words_of(p)}
         except (OSError, KeyError, zipfile.BadZipFile): return {'kind': 'text', 'text': 'This file could not be opened.'}
         try: return {'kind': k, 'url': pictures.shown(p) if p.suffix.lower() in pictures.OLD else p.as_uri()}
         except Exception: return {'kind': 'text', 'text': 'This picture could not be opened.'}
+    def ask_viewText(self, path):
+        """Any file as text; one that is not text says so."""
+        p = inside(path)
+        try:
+            with open(p, 'rb') as f: raw = b'\0' in f.read(4000)
+            return {'kind': 'text', 'text': 'This is not text, so there is nothing to read in it.' if raw else read_text(p)}
+        except OSError: return {'kind': 'text', 'text': 'This file could not be opened.'}
     def ask_find(self, folder, words):
         if inside(words).is_file() and shown(inside(words)): return str(inside(words).relative_to(HOME))
         folder = media.moved(folder); root = HOME / folder.capitalize() if folder and (HOME / folder.capitalize()).is_dir() else HOME
@@ -338,9 +347,11 @@ class Maya:
         return base64.b64encode(p.read_bytes()).decode() if p.is_file() else None
     def ask_saveBytes(self, path, data):
         p = inside(path)
-        try: keep(p, base64.b64decode(data))
+        try: media.own(p); keep(p, base64.b64decode(data), True)
         except OSError as e: return {'ok': False, 'error': 'The stick is full.' if e.errno == 28 else e.strerror}
         return {'ok': True, 'name': p.name, 'path': str(p.relative_to(HOME)), 'dir': str(p.parent.relative_to(HOME)) if p.parent != HOME else ''}
+    def ask_origin(self, path): return drive.origin(path)
+    def ask_keptAs(self, old, new): drive.kept_as(old, new)
     def ask_fonts(self): return sorted({f.get_name() for f in self.window.get_pango_context().list_families() if not f.get_name().startswith('.')})
     def ask_clipboard(self): return Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).wait_for_text()
     def do_pdf(self, path, size, text): p = inside(path); self.paper(free_name(p.with_name(re.sub(r'\.(docx|odt|rtf|txt|md|doc)$', '', p.name) + '.pdf')), size, text)
@@ -401,10 +412,27 @@ class Maya:
     def do_edgeOff(self): self.edge.hide()
     def do_home(self): self.edge.home()
     def do_goTo(self, window): self.edge.go_to(str(window))
-    def do_notify(self, title, text, soft=False): subprocess.Popen(['notify-send', '-a', 'Maya', *(['-u', 'low'] if soft else []), '--', title, html.escape(text)], **QUIET)
+    def do_notify(self, title, text, soft=False, click=None):
+        """click: what Maya shows when the message is clicked, such as {'file': …} or {'app': …}."""
+        c = ['notify-send', '-a', 'Maya', *(['-u', 'low'] if soft else []), *(['-A', 'default=Open'] if click else []), *(['-t', '20000'] if click and soft else []), '--', title, html.escape(text)]
+        if not click: return subprocess.Popen(c, **QUIET)
+        def wait():
+            try: r = subprocess.run(c, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=86400)
+            except (OSError, subprocess.TimeoutExpired): return
+            if 'default' in r.stdout.split(): GLib.idle_add(lambda: self.come(click) and False)
+        self.background(wait)
+    def come(self, what):
+        """Maya in front, showing this: another program asked for it, or the user clicked a message."""
+        self.do_front(); self.call('OS.got', 'show', what)
     def do_web(self, url):
         if url and re.match(r'https?://', url): subprocess.Popen(['/usr/lib/maya/web-browser', url], start_new_session=True, **QUIET)
         else: subprocess.Popen(['/usr/lib/maya/web-browser'], start_new_session=True, **QUIET)
+    def do_webFile(self, path):
+        p = inside(path)
+        if p.is_file(): subprocess.Popen(['/usr/lib/maya/web-browser', p.as_uri()], start_new_session=True, **QUIET)
+    def do_run(self, path, net, write):
+        no = papers.run(path, bool(net), bool(write))
+        if no: self.do_notify('Maya', no)
     def do_spotify(self): subprocess.Popen(['/usr/lib/maya/spotify'], start_new_session=True, **QUIET)
     def do_terminal(self): subprocess.Popen(['/usr/lib/maya/terminal.py'], start_new_session=True, **QUIET)
     def do_pulse(self): subprocess.Popen(['pulse-monitor'], start_new_session=True, **QUIET)
@@ -424,7 +452,8 @@ class Maya:
         self.background(go)
     HANDS = {'files': hands.find, 'seek': hands.seek, 'stopCopy': hands.stop_copy, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'battery': power.battery_words, 'stick': power.stick, 'stickWords': power.stick_words, 'windows': hands.windows, 'closeWindows': lambda ids: [hands.close_windows(ids), GLib.idle_add(Maya.me.edge.closed)][0], 'elsewhere': hands.elsewhere, 'stations': hands.stations,
              'screen': screen.change, 'screenNow': screen.now, 'sizeNow': size.now, 'size': lambda size=None: Maya.me.resize(size), 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.leave, 'btForget': bluetooth.forget, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose, 'letters': studio.letters,
-             'driveState': drive.state, 'driveKey': drive.key, 'driveDropKey': drive.forget_key, 'driveConnect': drive.connect, 'driveStop': drive.stop, 'driveForget': drive.forget, 'driveLook': drive.look, 'driveFetch': drive.fetch, 'driveSend': drive.send}
+             'driveState': drive.state, 'driveKey': drive.key, 'driveDropKey': drive.forget_key, 'driveConnect': drive.connect, 'driveStop': drive.stop, 'driveForget': drive.forget, 'driveLook': drive.look, 'driveFetch': drive.fetch, 'driveSend': drive.send,
+             'sheet': papers.sheet, 'zipLook': papers.look_in, 'unpack': papers.unpack, 'script': papers.write_script, 'slides': drive.slides, 'slidesKnown': drive.slides_known}
     def do_hand(self, ident, name, args):   # slow things for hands.js; the answer comes back as OS.got('hand', …)
         def go():
             try: r = self.HANDS[name](**args)
@@ -505,10 +534,11 @@ def read_text_all(p):
     d = p.read_bytes()
     try: return d.decode('utf-8')
     except UnicodeDecodeError: return d.decode('cp1252', 'replace')
-def keep(p, text):
-    """All or nothing, so that pulling the stick out never leaves half a file."""
+def keep(p, text, born=False):
+    """All or nothing, so that pulling the stick out never leaves half a file. born: a file of the user keeps the day it was made."""
     fd, t = tempfile.mkstemp(dir=p.parent, prefix='.new-')
     with os.fdopen(fd, 'wb') as f: f.write(text if isinstance(text, bytes) else text.encode()); f.flush(); os.fsync(f.fileno())
+    if born: papers.keep_born(p, t); os.chmod(t, p.stat().st_mode & 0o777 if p.exists() else 0o644)
     os.replace(t, p)
 
 if __name__ == '__main__':

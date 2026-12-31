@@ -56,4 +56,4 @@ class Terminal(Gtk.Window):
         if r == 1: Gtk.main_quit()
         return True
 
-signal.signal(signal.SIGINT, signal.SIG_DFL); Terminal(); Gtk.main()
+if __name__ == '__main__': signal.signal(signal.SIGINT, signal.SIG_DFL); Terminal(); Gtk.main()

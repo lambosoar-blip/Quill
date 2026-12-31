@@ -5,8 +5,8 @@ SRC=$(cd "$(dirname "$0")" && pwd); REPO=$(dirname "$SRC"); W=$1; P=$W/payload; 
 rm -rf "$P"; mkdir -p "$M" "$T"/{etc/{systemd/system,polkit-1/rules.d,firefox/policies,sudoers.d},usr/{bin,lib,share/{hunspell,doc/maya-os}}}
 [ -d "$W/node/node_modules/marked" ] || { mkdir -p "$W/node"; (cd "$W/node" && npm i --silent esbuild@0.28.2 marked@18.4.2 jszip@3.10.2); }
 python3 "$SRC/shell/patch.py" "$REPO" "$M/web" "$W/node/node_modules/.bin/esbuild"
-cp "$SRC"/shell/{maya,gate,disk,keyboards,voice,updates,hands,media,edge,drive,studio,screen,size,bluetooth,ear,pictures,power,terminal,drawing}.py "$SRC"/shell/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session,admin,terminal.bashrc,openbox.xml,update.pub} "$M/"; cp -r "$SRC/shell/terminal-bin" "$M/"; cp "$SRC/VERSION" "$M/version"; cp "$SRC/logo/signature.png" "$M/logo.png"
-chmod 755 "$M"/{maya,gate,screen,terminal,drawing}.py "$M"/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session,admin,terminal-bin/sudo}
+cp "$SRC"/shell/{maya,gate,disk,keyboards,voice,updates,hands,media,edge,drive,studio,screen,size,bluetooth,ear,pictures,power,terminal,drawing,papers,sheet,box,desk}.py "$SRC"/shell/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session,admin,show,terminal.bashrc,openbox.xml,update.pub} "$M/"; cp -r "$SRC/shell/terminal-bin" "$M/"; cp "$SRC/VERSION" "$M/version"; cp "$SRC/logo/signature.png" "$M/logo.png"
+chmod 755 "$M"/{maya,gate,screen,terminal,drawing,sheet,box}.py "$M"/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session,admin,show,terminal-bin/sudo}
 python3 -c "
 from PIL import Image, ImageDraw
 i = Image.open('$REPO/mac/Maya/web/face/portrait.jpg').convert('RGB'); s = 640; x, y = int(i.width * .47 - s / 2), 30
@@ -15,6 +15,9 @@ i.putalpha(m.resize((200, 200), Image.LANCZOS)); i.save('$M/face.png')"
 cp "$SRC"/system/maya-*.service "$T/etc/systemd/system/"; cp "$SRC/system/maya.rules" "$T/etc/polkit-1/rules.d/50-maya.rules"; cp "$SRC/system/firefox-policies.json" "$T/etc/firefox/policies/policies.json"
 echo 'maya ALL=(root) NOPASSWD: /usr/lib/maya/new-password "", /usr/lib/maya/update "", /usr/lib/maya/bluetooth-switch, /usr/lib/maya/admin' > "$T/etc/sudoers.d/maya"
 mkdir -p "$T/usr/share/themes/Maya/openbox-3" "$T/etc/gtk-3.0"; cp "$SRC/system/themerc" "$T/usr/share/themes/Maya/openbox-3/"; printf '[Settings]\ngtk-theme-name = Adwaita\ngtk-icon-theme-name = Adwaita\ngtk-application-prefer-dark-theme = 1\n' > "$T/etc/gtk-3.0/settings.ini"
+# 1.7.3: other programs show and open files in Maya's own files; a click on a message does what it says
+mkdir -p "$T"/etc/xdg/dunst "$T/usr/share/applications"; cp "$SRC/system/mimeapps.list" "$T/etc/xdg/"; cp "$SRC/system/maya-files.desktop" "$T/usr/share/applications/"; cp "$SRC/system/dunstrc" "$T/etc/xdg/dunst/"
+# end 1.7.3
 install -m 755 "$SRC/system/maya-guard" "$T/usr/lib/maya-guard"
 # spelling, English and French; and Pulse, from its own package
 mkdir -p "$W/debs"; ls "$W"/debs/hunspell-* >/dev/null 2>&1 || (cd "$W/debs" && apt-get download -qq hunspell-en-gb hunspell-fr-classical)
@@ -42,7 +45,7 @@ for s in systemd-suspend systemd-suspend-then-hibernate; do d $s.service '[Unit]
 d apt-daily.timer '[Timer]\nOnCalendar=\nPersistent=false\nRandomizedDelaySec=2min\nOnBootSec=8min\nOnUnitActiveSec=12h\n'
 d apt-daily-upgrade.timer '[Timer]\nOnCalendar=\nPersistent=false\nRandomizedDelaySec=2min\nOnBootSec=15min\nOnUnitActiveSec=12h\n'
 for s in apt-daily apt-daily-upgrade; do d $s.service '[Service]\nNice=15\nIOSchedulingClass=idle\n'; done
-mkdir -p "$W/parts"; ls "$W"/parts/bluez_* "$W"/parts/nftables_* "$W"/parts/gir1.2-vte* "$W"/parts/heif* >/dev/null 2>&1 || (cd "$W/parts" && apt-get download -qq $(cat "$SRC/system/parts"))
+mkdir -p "$W/parts"; ls "$W"/parts/bluez_* "$W"/parts/nftables_* "$W"/parts/gir1.2-vte* "$W"/parts/heif* "$W"/parts/python3-xlrd* >/dev/null 2>&1 || (cd "$W/parts" && apt-get download -qq $(cat "$SRC/system/parts"))
 cp -r "$W/parts" "$P/parts"; cp "$SRC/system/apply.py" "$P/"
 # checks the stick's own part at each start; from the unpacked system of the image, so that it fits every stick
 mkdir -p "$P/boot"; python3 "$SRC/system/repair/pack.py" "$W/root" "$P/boot/maya-repair.cpio"

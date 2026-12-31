@@ -13,13 +13,34 @@ var settings = Object.assign({}, DEFAULTS, json('quill.json'));
 function key() { return json('settings.json').key || ''; }   // Maya's own Gemini key; used only for "smoother sentences"
 function open() { return Object.assign({}, settings, { hasKey: !!key(), aiAuto: settings.styleOn }); }
 function run(cmd, arg) { if (hears.command) hears.command(cmd, arg); }
-function load(doc) { stamp++; hears['load-doc'](doc); }
+function load(doc, from) { stamp++; google = from || null; hears['load-doc'](doc); }
 function blank() { load({ path: null, name: 'Untitled', ext: 'txt', bytes: new Uint8Array(), dirty: false }); }
 // Asks about unsaved writing first, then goes on.
 function after(act) { if (!state.dirty) return act(); next = act; run('close-request'); }
-function openPath(path) {
-  after(function () { load({ path: path, name: path.split('/').pop(), ext: (/\.([^.]+)$/.exec(path) || ['', 'txt'])[1].toLowerCase(), dirty: false }); });
+function openPath(path) { after(function () { var d = found(path); load(d, d.from); }); }
+// What a file is for the page. A Word copy of a Google document that nobody has saved yet has no place of its own: the first Save asks
+// for one, so that its owner knows where it is.
+function found(path) {
+  var g = OS.ask('origin', [path]), d = { path: path, name: path.split('/').pop(), ext: (/\.([^.]+)$/.exec(path) || ['', 'txt'])[1].toLowerCase(), dirty: false, from: null };
+  if (g) { d.from = { name: g.name, link: g.link, old: g.fresh ? path : '' }; if (g.fresh) { var b = OS.ask('bytes', [path]); if (b != null) { d.path = null; d.bytes = toBytes(b); d.name = g.name || d.name; } } }
+  return d;
 }
+
+// ---- where a text came from: one line above it, as long as it is a copy of a Google document
+var google = null, line = el('div'), lineWords = el('span', '', 'Word copy of your Google Doc. The original doesn\u2019t change.'), lineOpen = el('button', '', 'Open the original'), lineSend = el('button', '', 'Send to Google Drive');
+line.id = 'os-google'; line.hidden = true; [lineWords, lineOpen, lineSend].forEach(function (x) { line.appendChild(x); }); $('toolbar').insertAdjacentElement('afterend', line);
+function drawLine() { line.hidden = !google; lineOpen.hidden = !google || !google.link; }
+lineOpen.onclick = function () { if (google && google.link) OS.post('web', [google.link]); };
+lineSend.onclick = function () {   // always a new document there, never the old one
+  Promise.resolve(state.dirty || !state.path ? window.quillTest.command('save') : 0).then(function () {
+    if (state.dirty || !state.path) return; var path = state.path; lineSend.disabled = true; lineSend.textContent = 'Sending\u2026';
+    OS.hand('driveSend', { paths: [path], doc: true }, function (r) { lineSend.disabled = false; lineSend.textContent = 'Send to Google Drive'; if (r && r.link) say('It is in your Drive now, as a new Google Doc in \u201cFrom Maya\u201d.', 'Open it', function () { OS.post('web', [r.link]); }); else say(r && (r.words || r) || 'That did not work.'); });
+  });
+};
+
+// ---- the texts that were open last: paths only, the newest first (hands.py keeps them right when a file moves)
+function recent() { var l = json('quill-recent.json'); return (Array.isArray(l) ? l : []).filter(function (p) { return !/^Bin\//.test(p) && OS.ask('exists', [p]); }).slice(0, 10); }
+function remember(path) { if (!path || remember.last === path) return; remember.last = path; OS.ask('write', ['quill-recent.json', JSON.stringify([path].concat(recent().filter(function (p) { return p !== path; })).slice(0, 10))]); }
 
 // ---- choosing a file, in Quill's own small window
 function box(title, build) {
@@ -35,8 +56,21 @@ function box(title, build) {
 }
 function places(m, start, wanted, chosen) {   // folders one can walk through; files only when they are wanted
   var where = el('div', 'where'), pick = el('div', 'pick'); m.appendChild(where); m.appendChild(pick);
+  var turn = 0;
+  if (wanted) {   // a search by name through every folder, only for what can be opened here
+    var seek = el('input'); seek.type = 'text'; seek.placeholder = 'Find a text by its name'; seek.spellcheck = false; m.insertBefore(seek, where);
+    seek.oninput = function () { clearTimeout(seek.wait); seek.wait = setTimeout(look, 160); };
+    seek.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); var b = pick.querySelector('.doc'); if (b && seek.value.trim()) b.click(); } else if (e.key === 'ArrowDown') { e.preventDefault(); var f = pick.querySelector('button'); if (f) f.focus(); } };
+  }
+  function look() {
+    var w = seek.value.trim(), mine = ++turn; if (!w) return go(start);
+    OS.hand('seek', { words: w }, function (r) {
+      if (mine !== turn) return; var l = (r && r.list || []).filter(function (f) { return f.kind !== 'folder' && wanted.test(f.name) && !/^(Maya|Bin)\//.test(f.path); }).slice(0, 60); where.textContent = 'In all your folders'; pick.textContent = '';
+      l.forEach(function (f) { line(f.name, function () { wanted.act(f.path); }, 'doc').appendChild(el('span', '', inside(f.path))); }); if (!l.length) pick.appendChild(el('p', 'small', 'No text has a name like that.'));
+    });
+  }
   function go(path) {
-    var r = OS.ask('list', [path]); where.textContent = r.path ? 'My files / ' + r.path.split('/').join(' / ') : 'My files'; pick.textContent = ''; chosen(r.path);
+    turn++; var r = OS.ask('list', [path]); where.textContent = r.path ? 'My files / ' + r.path.split('/').join(' / ') : 'My files'; pick.textContent = ''; chosen(r.path);
     if (r.path) line('\u2190  Back', function () { go(r.path.split('/').slice(0, -1).join('/')); });
     r.files.forEach(function (f) {
       if (f.kind === 'folder') line('\u25B8  ' + f.name, function () { go(f.path); });
@@ -44,23 +78,24 @@ function places(m, start, wanted, chosen) {   // folders one can walk through; f
     });
     if (!pick.childNodes.length) pick.appendChild(el('p', 'small', 'Nothing here.'));
   }
-  function line(text, act, cls) { var b = el('button', cls || '', text); b.onclick = act; pick.appendChild(b); }
+  function line(text, act, cls) { var b = el('button', cls || '', text); b.onclick = act; pick.appendChild(b); return b; }
   go(start);
 }
+function inside(path) { return path.split('/').slice(0, -1).join(' / ') || 'My files'; }   // the folder, in words
 var KINDS = [['docx', 'Word document'], ['odt', 'OpenDocument'], ['rtf', 'Rich text'], ['txt', 'Plain text, without looks'], ['md', 'Markdown']];
 
 window.quill = {
   shell: 'maya-os',
   ready: function () {
     var doc = null, r = json('.quill-kept.json');
-    if (held) { doc = held; held = null; }
-    else if (r.name) { doc = { path: r.path || null, name: r.name, ext: 'docx', bytes: toBytes(OS.ask('read', ['.quill-kept'])), dirty: true }; setTimeout(function () { say('This is the writing you had not saved.'); }, 600); }
+    if (held) { doc = found(held); google = doc.from; held = null; }
+    else if (r.name) { google = r.from || null; doc = { path: r.path || null, name: r.name, ext: 'docx', bytes: toBytes(OS.ask('read', ['.quill-kept'])), dirty: true }; setTimeout(function () { say('This is the writing you had not saved.'); }, 600); }
     return Promise.resolve({ settings: open(), name: 'Untitled', pageFormat: settings.pageFormat, zoom: settings.zoom, doc: doc, geminiUrl: null });
   },
   fonts: function () { return Promise.resolve(OS.ask('fonts')); },
   setSetting: function (k, v) { settings[k] = v; OS.ask('write', ['quill.json', JSON.stringify(settings)]); if (hears.settings) hears.settings(open()); return Promise.resolve(); },
   viewState: function () { return Promise.resolve(); },
-  docState: function (s) { state = s; $('os-name').textContent = (s.name || 'Untitled') + (s.dirty ? ' \u2022 not saved yet' : ''); if (!s.dirty) forget(); return Promise.resolve(); },
+  docState: function (s) { state = s; $('os-name').textContent = (s.name || 'Untitled') + (s.dirty ? ' \u2022 not saved yet' : ''); drawLine(); if (s.path) remember(s.path); else remember.last = ''; if (!s.dirty) forget(); return Promise.resolve(); },
   chooseSavePath: function (o) {
     if (given) { var to = given; given = ''; return Promise.resolve(to); }
     var folder = 'Documents', name = String(o.name || 'Untitled').replace(/\.(docx|odt|rtf|txt|md|doc|html?)$/i, ''), dir = o.dir || 'Documents';
@@ -78,7 +113,11 @@ window.quill = {
       b.onclick = go; i.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } }; row.appendChild(b);
     });
   },
-  writeFile: function (path, data) { return Promise.resolve(OS.ask('saveBytes', [path, toText(new Uint8Array(data))])); },
+  writeFile: function (path, data) {
+    var r = OS.ask('saveBytes', [path, toText(new Uint8Array(data))]); if (!r || !r.ok) return Promise.resolve(r);
+    if (google && google.old) { OS.ask('keptAs', [google.old, path]); google.old = ''; }
+    say('Saved in ' + inside(path) + '.', 'Show', function () { OS.reveal(path); }); return Promise.resolve(r);
+  },
   readFile: function (path) { var b = OS.ask('bytes', [path]); return b == null ? Promise.reject(new Error('The file could not be read.')) : Promise.resolve(toBytes(b)); },
   takeBytes: function () { return Promise.resolve(new Uint8Array()); },
   openDialog: function () {
@@ -89,7 +128,7 @@ window.quill = {
   googleDoc: function (link) {
     var m = /\/document\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{20,})/.exec(link) || /^([A-Za-z0-9_-]{20,})$/.exec(String(link).trim());
     if (!m) return Promise.resolve({ error: 'link' });
-    return answer('googleDoc', [m[1]]).then(function (r) { if (r.error) return r; after(function () { load({ path: null, name: 'Google Doc', ext: 'docx', bytes: toBytes(r.data), dirty: true }); }); return {}; });
+    return answer('googleDoc', [m[1]]).then(function (r) { if (r.error) return r; after(function () { load({ path: null, name: 'Google Doc', ext: 'docx', bytes: toBytes(r.data), dirty: true }, { name: '', old: '', link: 'https://docs.google.com/document/d/' + m[1] + '/edit' }); }); return {}; });
   },
   requestClose: function () { after(function () { blank(); window.parent.OS.panes.shut(); }); return Promise.resolve(); },
   closeNow: function () { var act = next; next = null; state.dirty = false; if (act) act(); return Promise.resolve(); },
@@ -105,7 +144,10 @@ window.quill = {
 };
 var waiting = {}, count = 0, given = '', paper = null;
 function answer(name, args) { return new Promise(function (done) { waiting[++count] = done; OS.post(name, [count].concat(args)); }); }
-function say(text) { var t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(say.t); say.t = setTimeout(function () { t.hidden = true; }, 4200); }
+function say(text, label, act) {
+  var t = $('toast'); t.textContent = text; t.hidden = false; if (label) { var b = el('button', '', label); b.onmousedown = function (e) { e.preventDefault(); }; b.onclick = function () { t.hidden = true; act(); }; t.appendChild(b); }
+  clearTimeout(say.t); say.t = setTimeout(function () { t.hidden = true; }, label ? 9000 : 4200);
+}
 
 // ---- unsaved writing is kept aside every few seconds, and comes back after a power cut
 function forget() { if (kept) { kept = 0; OS.ask('write', ['.quill-kept.json', '{}']); } }
@@ -114,7 +156,7 @@ function keepAside() {
   var at = stamp, blocks = t.currentBlocks();
   return Promise.resolve(window.quillTestWrite('docx', blocks)).then(function (b) {
     if (at !== stamp || !state.dirty) return;
-    OS.ask('write', ['.quill-kept', toText(new Uint8Array(b))]); OS.ask('write', ['.quill-kept.json', JSON.stringify({ name: state.name, path: state.path })]); kept = 1;
+    OS.ask('write', ['.quill-kept', toText(new Uint8Array(b))]); OS.ask('write', ['.quill-kept.json', JSON.stringify({ name: state.name, path: state.path, from: google })]); kept = 1;
   });
 }
 var changed = false; setInterval(function () { if (changed) { changed = false; keepAside(); } }, 12000);
@@ -128,7 +170,7 @@ function html(text) {   // the little Markdown that Maya writes
   }).join('').replace(/<\/ul><ul>/g, '').replace(/<\/p>(?=<[ph])|<\/ul>(?=<[ph])/g, '$&<p><br></p>');
 }
 window.QuillOS = {
-  open: function (path) { if (hears['load-doc'] && window.quillReady) openPath(path); else held = { path: path, name: path.split('/').pop(), ext: (/\.([^.]+)$/.exec(path) || ['', 'txt'])[1].toLowerCase(), dirty: false }; },
+  open: function (path) { if (hears['load-doc'] && window.quillReady) openPath(path); else held = path; },
   keep: keepAside, got: function (id, r) { var f = waiting[id]; delete waiting[id]; if (f) f(r); },
   path: function () { return state.path || ''; }, name: function () { return state.name || 'Untitled'; },
   fresh: function (name, text) {
@@ -157,7 +199,7 @@ window.QuillOS = {
 };
 
 // ---- the menus: on Windows the system draws them
-var MENUS = { File: [['New', 'new', 'N'], ['Open\u2026', 'open', 'O'], ['Open Google Doc\u2026', 'google-doc'], 0, ['Save', 'save', 'S'], ['Save as\u2026', 'save-as', '\u21E7S'], ['Save as PDF', 'pdf', 'P'], 0, ['Close this text', 'close', 'W']],
+var MENUS = { File: [['New', 'new', 'N'], ['Open\u2026', 'open', 'O'], ['Open recent', 'recent'], ['Open Google Doc\u2026', 'google-doc'], 0, ['Save', 'save', 'S'], ['Save as\u2026', 'save-as', '\u21E7S'], ['Save as PDF', 'pdf', 'P'], 0, ['Close this text', 'close', 'W']],
   Edit: [['Undo', 'undo', 'Z'], ['Redo', 'redo', '\u21E7Z'], 0, ['Cut', 'cut', 'X'], ['Copy', 'copy', 'C'], ['Paste', 'paste-rich', 'V'], ['Paste without looks', 'paste-plain', '\u21E7V'], ['Select all', 'select-all', 'A'], 0, ['Find\u2026', 'find', 'F'], ['Replace\u2026', 'replace', 'H'], 0, ['Check spelling', 'spell', '', 'spell'], ['Suggest smoother sentences (asks Google)', 'ai-style', '', 'styleOn']],
   Format: [['Normal', 'style-normal'], ['Title', 'style-title'], ['Heading', 'style-heading'], 0, ['Strike through', 'strike'], ['Bigger', 'bigger', ']'], ['Smaller', 'smaller', '['], ['Clear looks', 'clear-format']],
   View: [['A4', 'page:A4'], ['A5', 'page:A5'], ['US Letter', 'page:US Letter'], ['No pages', 'page:none'], 0, ['Zoom in', 'zoom-in', '+'], ['Zoom out', 'zoom-out', '\u2212'], ['Actual size', 'zoom-reset', '0'], 0, ['Always show the toolbar', 'bar', '', 'toolbarAlways']] };
@@ -172,13 +214,18 @@ function choose(cmd) {
 }
 function showMenu(name, button) {
   var was = openMenu && openMenu.button === button; closeMenu(); if (was) return;
-  var m = el('div', 'os-menu'), r = button.getBoundingClientRect(); m.style.left = r.left + 'px'; m.style.top = r.bottom + 4 + 'px';
+  var m = sheet(button);
   MENUS[name].forEach(function (x) {
     if (!x) { m.appendChild(el('hr')); return; }
     var on = x[3] ? settings[x[3]] : x[1] === 'page:' + settings.pageFormat, b = el('button', on ? 'checked' : '', x[0]);
-    if (x[2]) b.appendChild(el('span', '', (x[2][0] === '\u21E7' ? 'Shift ' + x[2].slice(1) : x[2]))); b.onmousedown = function (e) { e.preventDefault(); }; b.onclick = function () { closeMenu(); choose(x[1]); }; m.appendChild(b);
+    if (x[2]) b.appendChild(el('span', '', (x[2][0] === '\u21E7' ? 'Shift ' + x[2].slice(1) : x[2]))); b.onmousedown = function (e) { e.preventDefault(); }; b.onclick = function () { closeMenu(); if (x[1] === 'recent') showRecent(button); else choose(x[1]); }; if (x[1] === 'recent') b.appendChild(el('span', '', '\u25B8')); m.appendChild(b);
   });
-  document.body.appendChild(m); button.classList.add('on'); openMenu = { node: m, button: button };
+}
+function sheet(button) { var m = el('div', 'os-menu'), r = button.getBoundingClientRect(); m.style.left = r.left + 'px'; m.style.top = r.bottom + 4 + 'px'; document.body.appendChild(m); button.classList.add('on'); openMenu = { node: m, button: button }; return m; }
+function showRecent(button) {
+  var m = sheet(button), l = recent(); m.classList.add('recent'); function entry(text, act) { var b = el('button', '', text); b.onmousedown = function (e) { e.preventDefault(); }; b.onclick = function () { closeMenu(); act(); }; m.appendChild(b); return b; }
+  l.forEach(function (p) { entry(p.split('/').pop(), function () { openPath(p); }).appendChild(el('span', '', inside(p))); });
+  if (!l.length) return m.appendChild(el('p', '', 'No texts yet.')); m.appendChild(el('hr')); entry('Clear this list', function () { OS.ask('write', ['quill-recent.json', '[]']); remember.last = ''; say('The list is empty. The texts themselves are still there.'); });
 }
 var bar = $('os-bar');
 Object.keys(MENUS).forEach(function (n) { var b = el('button', '', n); b.onmousedown = function (e) { e.preventDefault(); showMenu(n, b); }; b.onmouseenter = function () { if (openMenu && openMenu.button !== b) showMenu(n, b); }; b.onclick = function (e) { if (!e.detail) showMenu(n, b); }; bar.insertBefore(b, $('os-name')); });

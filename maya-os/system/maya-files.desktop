@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Maya
+Comment=Opens and shows your files in Maya
+Exec=/usr/lib/maya/show %U
+NoDisplay=true
+Terminal=false
+MimeType=inode/directory;

@@ -226,18 +226,21 @@ function drawUpdate() {
   if (news.newer) { box.appendChild(button('Update Maya OS', 'button main', function () { state = 'working'; drawUpdate(); OS.post('update'); })); say('Your files, your conversation and your password stay as they are.', 'small'); }
   else box.appendChild(button('Look again', 'button', function () { news = null; drawUpdate(); OS.post('news'); }));
 }
-var asking = []; OS.on('news', function (n) { news = n; if (state !== 'working') drawUpdate(); asking.splice(0).forEach(function (f) { f(n); }); });
+// A new version is told once, on the screen, and again never: the number is kept. A click opens the page; nothing installs by itself.
+var asking = [];
+function tellNews(n) {
+  if (n && n.problem && !/seal/.test(n.problem)) { clearTimeout(tellNews.t); tellNews.t = setTimeout(function () { if (state === 'idle') OS.post('news'); }, 1800000); }   // no internet just now
+  if (!n || !n.newer || state !== 'idle') return; var knows = asking.length || P.shown() === 'update';
+  if (read('update-told.json', '') === n.version) return; OS.ask('write', ['update-told.json', JSON.stringify(n.version)]); if (knows) return;
+  var l = n.words || [], w = l.slice(0, 2).map(function (x) { x = String(x).split(/\.\s/)[0]; return '\u2022 ' + (x.length > 112 ? x.slice(0, 110).replace(/\s+\S*$/, '') + '\u2026' : x) + '\n'; }).join('') + (l.length > 2 ? 'and ' + (l.length - 2) + ' more.\n' : '');
+  OS.post('notify', ['Maya OS ' + n.version + ' is ready', w + 'Click here to see it. Nothing changes until you press Update there.', false, { app: 'update' }]);
+}
+OS.on('news', function (n) { news = n; tellNews(n); if (state !== 'working') drawUpdate(); asking.splice(0).forEach(function (f) { f(n); }); });
 OS.updating = { look: function (done) { if (state === 'working') return done({ problem: 'An update is being put in place right now.' }); if (state === 'done') return done({ problem: 'The update is in place; the button in the Update pane opens the new version.' }); asking.push(done); OS.post('news'); }, install: function () { state = 'working'; drawUpdate(); OS.post('update'); } };
 OS.on('updated', function (problem) { state = problem ? 'idle' : 'done'; if (problem) news.problem = problem; drawUpdate(); });
 OS.on('renew', function (problem) { if ($('update-problem')) $('update-problem').textContent = problem; });
 OS.app({ id: 'update', name: 'Update', icon: 'update', open: function () { P.open('update', 'Update Maya OS', function (p) { var b = el('div'); b.id = 'update-box'; p.body.appendChild(b); }); drawUpdate(); if (!news || news.problem) OS.post('news'); } });
-setTimeout(function () { OS.post('news'); }, 90000); setInterval(function () { if (state === 'idle') OS.post('news'); }, 86400000);
+setTimeout(function () { OS.post('news'); }, 90000); setInterval(function () { if (state === 'idle') OS.post('news'); }, 21600000);
 
-// ---------------------------------------------------------------- which app opens what
-OS.openFile = function (f) {
-  var e = (/\.([^.]+)$/.exec(f.name) || ['', ''])[1].toLowerCase();
-  if (/^(mp3|m4a|ogg|oga|wav|flac|opus|aac|wma|aiff?|mp4|webm|mkv|mov|m4v|ogv|avi|wmv|flv|mpe?g|3gp)$/.test(e)) { playFile(f.path); return true; }
-  if (/^(docx|doc|odt|rtf|txt|md)$/.test(e) && f.path.indexOf('Maya/') !== 0) { openQuill(f.path); return true; }
-  return false;
-};
+OS.openQuill = openQuill; OS.playFile = playFile;   // which app opens what is in opens.js
 })();
