@@ -9,7 +9,7 @@ from gi.repository import Gdk, GdkX11, GLib, Gtk, WebKit2
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bluetooth, ear, edge, hands, keyboards, media, pictures, power, screen, size, studio, updates
+import bluetooth, drive, ear, edge, hands, keyboards, media, pictures, power, screen, size, studio, updates
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path(os.environ.get('MAYA_FILES') or pathlib.Path.home()).resolve()
@@ -170,7 +170,7 @@ def join(name, word):
 
 class Maya:
     def __init__(self):
-        hands.m = bluetooth.m = ear.m = pictures.m = media.m = sys.modules[__name__]; bluetooth.tell = ear.tell = media.tell = self.later
+        hands.m = bluetooth.m = ear.m = pictures.m = media.m = drive.m = sys.modules[__name__]; bluetooth.tell = ear.tell = media.tell = drive.tell = self.later
         self.http = threading.BoundedSemaphore(8)
         self.voice = self.warm = None; self.speaking = ''; self.loaded = False; self.active = True; self.net = self.cell = None; self.crashes = 0
         HERS.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -191,7 +191,7 @@ class Maya:
         self.web = v = WebKit2.WebView(user_content_manager=c, settings=s)
         v.set_background_color(Gdk.RGBA(20/255, 25/255, 27/255, 1))
         v.connect('script-dialog', self.dialog); v.connect('decide-policy', self.policy); v.connect('context-menu', self.menu)
-        v.connect('web-process-terminated', self.stopped); v.connect('notify::is-web-process-responsive', self.stuck); self.running = ''; self.dropped = set()
+        v.connect('web-process-terminated', self.stopped); self.running = ''; self.unheard = 0; self.beating = False; self.dropped = set()
         w.add(v); w.connect('notify::is-active', self.focus); w.connect('delete-event', lambda *a: True)
         w.show_all(); w.fullscreen(); Maya.me = self; self.fit(); w.get_screen().connect('size-changed', lambda *a: self.fit()); self.open_page()
         self.edge = edge.Edge(self); self.arrivals = media.Watch()
@@ -204,17 +204,22 @@ class Maya:
         n = size.keep(want); GLib.idle_add(lambda: self.fit(n) and False); return n
     def open_page(self): self.web.load_uri((HERE / 'web/index.html').as_uri())
     def stopped(self, *a):
-        self.crashes += 1; self.loaded = False; self.do_log('window: the page stopped and was opened again')
+        self.crashes += 1; self.loaded = False; self.running = ''; self.do_log('window: the page stopped and was opened again')
         GLib.timeout_add_seconds(min(30, self.crashes), lambda: self.open_page() and False)
-    def stuck(self, *a):
-        """A design or an app of the user whose program never ends holds up the whole page. Then the page is opened anew, without it."""
-        if self.web.get_is_web_process_responsive() or not self.running: return
-        name = self.running
-        def look():
-            if not self.web.get_is_web_process_responsive() and self.running == name:
-                self.running = ''; self.do_log(f'window: "{name}" held everything up and was stopped'); self.do_notify('Maya', f'“{name}” did not stop working, so it was closed.'); self.web.terminate_web_process()
-            return False
-        GLib.timeout_add_seconds(20, look)
+    def beat(self):
+        """A design or an app of the user whose program never ends holds up the whole page. While one runs, the page is asked every
+        five seconds whether it is there; after four questions without an answer it is opened anew, without that app."""
+        if not self.running: self.unheard = 0; self.beating = False; return False
+        if self.unheard >= 4:
+            name = self.running; self.running = ''; self.unheard = 0; self.beating = False
+            self.do_log(f'window: "{name}" held everything up and was stopped'); self.do_notify('Maya', f'“{name}” did not stop working, so it was closed.')
+            self.web.terminate_web_process(); return False
+        def heard(v, r):
+            try: v.evaluate_javascript_finish(r)
+            except GLib.Error: pass
+            self.unheard = 0
+        self.unheard += 1; self.web.evaluate_javascript('1', -1, None, None, None, heard)
+        return True
     def mine(self, m):
         if hmac.compare_digest(str(m.get('word') or ''), self.word): return True
         self.odd += 1
@@ -389,7 +394,9 @@ class Maya:
             self.later('OS.done', ident, *out)
         self.background(go)
     def do_drop(self, draw): self.dropped.add(draw)   # the user pressed Stop
-    def do_running(self, name): self.running = str(name)[:60]
+    def do_running(self, name):
+        self.running = str(name)[:60]
+        if self.running and not self.beating: self.beating = True; self.unheard = 0; GLib.timeout_add_seconds(5, self.beat)
     def do_shape(self, rects, hold): self.edge.shape(rects, hold)
     def do_edgeOff(self): self.edge.hide()
     def do_notify(self, title, text, soft=False): subprocess.Popen(['notify-send', '-a', 'Maya', *(['-u', 'low'] if soft else []), '--', title, html.escape(text)], **QUIET)
@@ -414,7 +421,8 @@ class Maya:
             self.later('OS.got', 'quill', [ident, r])
         self.background(go)
     HANDS = {'files': hands.find, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'battery': power.battery_words, 'stick': power.stick, 'stickWords': power.stick_words, 'windows': hands.windows, 'elsewhere': hands.elsewhere, 'stations': hands.stations,
-             'screen': screen.change, 'screenNow': screen.now, 'sizeNow': size.now, 'size': lambda size=None: Maya.me.resize(size), 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.leave, 'btForget': bluetooth.forget, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose, 'letters': studio.letters}
+             'screen': screen.change, 'screenNow': screen.now, 'sizeNow': size.now, 'size': lambda size=None: Maya.me.resize(size), 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.leave, 'btForget': bluetooth.forget, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose, 'letters': studio.letters,
+             'driveState': drive.state, 'driveKey': drive.key, 'driveDropKey': drive.forget_key, 'driveConnect': drive.connect, 'driveStop': drive.stop, 'driveForget': drive.forget, 'driveLook': drive.look, 'driveFetch': drive.fetch, 'driveSend': drive.send}
     def do_hand(self, ident, name, args):   # slow things for hands.js; the answer comes back as OS.got('hand', …)
         def go():
             try: r = self.HANDS[name](**args)

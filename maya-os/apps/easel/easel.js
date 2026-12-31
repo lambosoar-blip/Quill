@@ -240,9 +240,9 @@ async function build(brief, kind, pic, tell) {
   } catch (e) { failed = e; if (e && e.text) text = e.text }
   if (D !== my) { building = null; document.body.classList.remove('busy'); $('building').hidden = true; return }
   paint(true); building = null; document.body.classList.remove('busy'); $('building').hidden = true;
-  if (!screens().length) { home(); const w = failed && failed.code === 'cancelled' ? 'Stopped.' : failed ? say(failed) : 'Nothing that could be drawn came back. Ask Maya once more.'; $('homeNote').textContent = w; if (tell) tell(w, true); return }
+  if (!screens().length) { home(); const w = failed && failed.code === 'cancelled' ? 'Stopped.' : failed ? say(failed) : 'Nothing that could be drawn came back. Ask Maya once more.'; $('homeNote').textContent = w; if (tell && !(failed && failed.code === 'cancelled')) tell(w, true); return }
   hist = [{ l: 'First version', s: snap() }]; hi = 0; my.log = ['Built from: ' + brief.slice(0, 400)]; draw({ top: true }); chrome(); panel(); save();
-  if (tell) tell(failed && failed.code !== 'cancelled' ? say(failed) + ' What was drawn is kept.' : cut ? 'It stopped before the end; what was drawn is kept.' : '', cut);
+  if (tell && !(failed && failed.code === 'cancelled')) tell(failed ? say(failed) + ' What was drawn is kept.' : cut ? 'It stopped before the end; what was drawn is kept.' : '', cut);
   toast(failed && failed.code !== 'cancelled' ? say(failed) + ' What was drawn is kept.' : cut ? 'It stopped before the end.' : 'Click a piece, or tell Maya what to change.', cut || failed ? 'Finish it' : null, () => change('The design was cut off before it was complete. Finish what is missing: complete the last screen, add the script if needed.', null, 'Finish the design'));
 }
 

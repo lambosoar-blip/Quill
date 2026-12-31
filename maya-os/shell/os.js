@@ -246,6 +246,8 @@ function trail(path) {
   path.split('/').filter(Boolean).forEach(function (part) { sofar += (sofar ? '/' : '') + part; var to = sofar; p.appendChild(document.createTextNode(' / ')); p.appendChild(button(part, '', function () { browse(to); })); });
 }
 function size(n) { return n < 1000 ? n + ' B' : n < 1e6 ? Math.round(n / 1000) + ' KB' : (n / 1e6).toFixed(1) + ' MB'; }
+OS.drivePane = function () { watched = ''; at = ''; return shelfPane(); };
+OS.browse = function (p) { browse(p); }; OS.show = function (p) { show(p); };
 function browse(path) {
   var r = OS.ask('list', [path]), d = shelfPane(), shelf = el('div'); shelf.id = 'shelf'; at = r.path; watched = ''; trail(at);
   r.files.forEach(function (f) {
@@ -253,6 +255,7 @@ function browse(path) {
     b.appendChild(icon({ folder: 'docs', picture: 'picture', sound: 'music', film: 'picture' }[f.kind] || 'file')); b.appendChild(el('b', '', f.name)); b.title = f.name;
     b.appendChild(el('span', '', f.kind === 'folder' ? '' : new Date(f.at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' \u00b7 ' + size(f.size))); shelf.appendChild(b);
   });
+  if (!at && OS.drive) { var g = button('', 'file', OS.drive.open); g.appendChild(icon('drive')); g.appendChild(el('b', '', 'Google Drive')); g.appendChild(el('span', '', 'On the internet')); shelf.appendChild(g); }
   if (!r.files.length) shelf.appendChild(el('p', 'empty', 'Nothing here yet. What you download in the browser arrives in Downloads.'));
   if (at === 'Bin' && r.files.length) { var e = button('Empty the bin', 'button tiny', function () { if (!e.sure) { e.sure = true; e.textContent = 'Really delete all of it for good?'; return; } OS.hand('change', { do: 'empty_bin' }, function () { browse('Bin'); }); }); shelf.insertBefore(e, shelf.firstChild); shelf.insertBefore(el('p', 'small pad-x', 'Ask Maya to put something back where it was.'), shelf.firstChild); }
   d.appendChild(shelf);

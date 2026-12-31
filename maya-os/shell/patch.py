@@ -26,7 +26,7 @@ fit(mac / 'web/ui.js', 'ui.js', [
 fit(mac / 'web/index.html', 'index.html', [
     ("window.webkit.messageHandlers.maya.postMessage({ name: 'oops', args: what + ', line ' + line });", "window.webkit.messageHandlers.maya.postMessage(JSON.stringify({ name: 'log', args: ['page: ' + what + ', line ' + line], word: window.MAYA_WORD }));"),
     ('<link rel="stylesheet" href="ui.css">', '<link rel="stylesheet" href="ui.css">\n<link rel="stylesheet" href="os.css">\n<link rel="stylesheet" href="looks.css">'),
-    ('<script src="ui.js"></script>', ''.join(f'<script src="{n}.js"></script>\n' for n in ('host', 'haiku', 'sync', 'brain', 'ui', 'os', 'apps', 'easel', 'radio', 'hands', 'looks', 'talk'))),
+    ('<script src="ui.js"></script>', ''.join(f'<script src="{n}.js"></script>\n' for n in ('host', 'haiku', 'sync', 'brain', 'ui', 'os', 'apps', 'easel', 'radio', 'drive', 'hands', 'looks', 'talk'))),
     # Claude Haiku beside Gemini (haiku.js)
     (' title="Google usage today"></button>\n', '></button>\n    <div id="h-mini" class="hidden"></div>\n'),
     ('role="tab">Google usage</button>', 'role="tab">Usage</button>'), ('<h1>Google usage</h1>\n', '<h1>Usage</h1>\n      <h3>Claude Haiku</h3>\n      <p id="h-spent" class="lead"></p>\n      <h3>Google</h3>\n'),
@@ -91,7 +91,7 @@ fit(mac / 'app/brain.js', 'brain.js', [
      "  if (name === 'open_browser') {\n    if (a.url && !webAddress(a.url)) return done('That is not a web address.');\n    host.open(a.url || ''); return done('The browser is opening.');\n  }\n  if (name === 'open_app') return done(host.app(a.app === 'calculator' ? 'calc' : String(a.app)));\n"
      "  if (name === 'read_draft') return done(host.draft());\n  if (name === 'offer_page') {")])
 shutil.copy(repo / 'maya/src/sync.js', out)
-for name in ('host.js', 'haiku.js', 'os.js', 'apps.js', 'easel.js', 'radio.js', 'hands.js', 'looks.js', 'talk.js', 'os.css', 'looks.css'): shutil.copy(repo / 'maya-os/shell' / name, out)
+for name in ('host.js', 'haiku.js', 'os.js', 'apps.js', 'easel.js', 'radio.js', 'drive.js', 'hands.js', 'looks.js', 'talk.js', 'os.css', 'looks.css'): shutil.copy(repo / 'maya-os/shell' / name, out)
 
 # Easel, and the page that apps made in it run in
 shutil.copytree(repo / 'maya-os/apps/easel', out / 'easel')

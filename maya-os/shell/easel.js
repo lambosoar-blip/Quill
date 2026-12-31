@@ -72,7 +72,8 @@ OS.designPress = function (a, done) {
 function named(list, w) { w = w.toLowerCase(); return list.filter(function (x) { return x.name.toLowerCase() === w; })[0] || list.filter(function (x) { return w && x.name.toLowerCase().indexOf(w) >= 0; })[0]; }
 function remove(w, done, offer) {
   var app = named(apps, w), d = named(OS.ask('drawer', ['easel']) || [], w); if (!app && !d) return done('There is no design or app called \u201c' + w + '\u201d.');
-  var t = ''; if (app) t = offer('Remove the app \u201c' + app.name + '\u201d and what it saved', { do: 'app', id: app.id }, 'Keep it'); if (d) t = offer('Delete the design \u201c' + d.name + '\u201d', { do: 'design', id: d.id }, 'Keep it'); done(t);
+  var t = ''; if (app) t = offer('Remove the app \u201c' + app.name + '\u201d and what it saved', { do: 'app', id: app.id }, 'Keep it'); else t = offer('Delete the design \u201c' + d.name + '\u201d', { do: 'design', id: d.id }, 'Keep it');
+  done(t + (app && d ? ' The design it was made from stays in Easel; say so.' : ''));
 }
 // What she must know to understand \u201cmake this bigger\u201d. It goes with the date and the diary, at the end of what she is told.
 OS.easelNow = function () {

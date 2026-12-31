@@ -76,3 +76,8 @@ body.over #corner,body.cinema.peek #corner{display:flex;top:0;left:50%;right:aut
 /* 1.6: battery, and the room on the stick */
 #corner .hidden{display:none}#c-battery{font-size:13px;font-variant-numeric:tabular-nums}#corner #c-battery .fill{fill:currentColor;stroke:none}#corner #c-battery .bolt{stroke:#f1f5f4;stroke-width:1.500}#corner button.low{color:#e2b36b}
 .bar{height:8px;border-radius:4px;background:#26343a;overflow:hidden}.bar i{display:block;height:100%;border-radius:4px;background:#8fb9b8}.bar.low i{background:#e2b36b}.bar+p{margin:8px 0 0}
+
+.actions{row-gap:7px}
+
+.with-x .round{flex:none;width:30px;height:30px;color:#8d9a9d}.with-x .round:hover{color:#a9d6d2}
+#shelf .finder{padding:2px 10px 10px}.drive-foot{margin-top:18px}#shelf>.link{margin:0 10px}.drive-setup{padding:4px 10px;max-width:460px}.drive-setup .button{margin:4px 0 8px}.drive-setup .adder .button{margin:0}

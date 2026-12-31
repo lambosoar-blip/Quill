@@ -25,6 +25,7 @@ var TOOLS = [
   tool('change_files', 'Move, rename, make a folder, put in the bin, put back from the bin, or empty the bin. Only what the user asked for.', { do: one(['move', 'rename', 'new_folder', 'put_in_bin', 'put_back', 'empty_bin']), paths: { type: 'ARRAY', items: S, description: 'Exact paths from find_files.' }, to: say('For move and new_folder: the path of the folder. It is made when it does not exist.'), name: say('For rename: the new name.') }, ['do']),
   tool('write_in_quill', 'Write for the user in Quill: start a new text, add at the end, change a passage, save, or make a PDF. Read it first with read_draft when you change a passage.', { do: one(['new', 'add', 'change', 'save', 'pdf']), title: say('For new and save: the name of the text.'), text: say('The words, in Markdown: # headings, **bold**, *italic*, - lists, an empty line between paragraphs.'), find: say('For change: the passage as it is now, copied exactly.'), folder: say('For save: the folder, Documents if not named.'), kind: one(['docx', 'odt', 'rtf', 'txt', 'md'], 'For save. docx unless the user says otherwise.') }, ['do']),
   tool('sticky_notes', 'The sticky notes on the screen: list, add, change or remove. They are the user\u2019s; your own notebook is something else.', { do: one(['list', 'add', 'change', 'remove']), note: say('For change and remove: words from the note.'), text: say('For add and change: the whole new text.') }, ['do']),
+  tool('drive', 'The user\u2019s Google Drive, on the internet: files that are not on this computer. find: search it by words from the name or the text; without words, the latest ones. folder: what is in a folder. open: fetch a file and open it beside you. browser: open it on Google\u2019s own page, for editing a Google document itself. send: add copies of files of this computer to the Drive. connect: when the user wants to connect it. Nothing in the Drive can be changed, moved or deleted. When a file is not among the files of the user, and they did not say Drive, offer to look there.', { do: one(['find', 'folder', 'open', 'browser', 'send', 'state', 'connect']), what: say('Words to look for, or the name of a file or folder.'), id: say('The id that find gave.'), paths: { type: 'ARRAY', items: S, description: 'For send: exact paths from find_files.' } }, ['do']),
   tool('design', 'Easel, the design studio beside you: draws apps, websites and programs from words, live on the screen, and changes them. Use it whenever the user asks to design, draw, build, make or mock up an app, a page, a site or a screen, and for every change to the design that is open there. The drawing is done apart from this conversation; you only pass on what the user wants. ' +
     'keep_as_app makes the design a small app of its own on this computer.', { do: one(['new', 'change', 'three_versions', 'show_version', 'keep_version', 'undo', 'redo', 'name', 'open', 'list', 'screen', 'try', 'stop_trying', 'stop', 'use_photo', 'save_page', 'keep_as_app', 'remove']), kind: one(['phone_app', 'website', 'web_app', 'desktop_app'], 'For new. phone_app when they speak of a phone, desktop_app for a program on this computer.'),
     what: say('For new: everything the user said it should be, complete, with what they told you before that matters for it. For change and three_versions: what the user wants, in their own words, complete. For name, open, screen and remove: the name. For show_version and keep_version: 1, 2, 3 or original.'), picture: say('The exact path of a picture from find_files: a sketch or example to follow, or for use_photo the photo to put in.') }, ['do']),
@@ -65,6 +66,7 @@ var PRESS = {
   task: function (a, done) { Brain.command('saveTask', JSON.stringify(a)); var bad = JSON.parse(Brain.state()).taskProblem; done(bad ? 'Not saved: ' + bad : 'Saved. It is on the list of tasks.'); },
   save: function (a, done) { quill(function (q) { q.save(a.path, true).then(done); }); },
   design: function (a, done) { OS.designPress(a, done); },
+  drive: function (a, done) { OS.drivePress(a, done); },
   sticky: function (a, done) { done(OS.stickies.remove(a.text) ? 'The note is gone.' : 'That note was not there any more.'); }
 };
 OS.press = function (a, done) { if (a.act && PRESS[a.act]) PRESS[a.act](a.with || {}, done); };
@@ -195,6 +197,7 @@ var DO = {
     s.change(hit[0], t); OS.openApp('notes'); done('The note is changed.');
   },
   design: function (a, x, done) { OS.designs(a, done, function (label, w, no) { return offer(x, label, 'design', w, no); }); },
+  drive: function (a, x, done) { if (a.do === 'folder') x.outside = true; OS.driveUse(a, done, function (label, w) { return offer(x, label, 'drive', w); }, unsure(x)); },
   chat_look: function (a, x, done) { done(OS.looks.use(a.look)); },
   voice_chat: function (a, x, done) { done(a.do === 'end' ? OS.talk.stop() : unsure(x) ? offer(x, 'Talk with Maya (opens the microphone)', 'talk', {}) : OS.talk.start()); },
   who_answers: function (a, x, done) {
@@ -210,7 +213,7 @@ function tidy(n) { return String(n || '').replace(/[\/\\\0]+/g, ' ').replace(/^\
 function stay() { [0, 200].forEach(function (ms) { setTimeout(function () { if (!document.querySelector('.ask-card') && !document.querySelector('.pop')) $('say').focus(); }, ms); }); }
 var wary = 0;   // for how many more answers words from outside may still be at work
 function unsure(x) { return !!(x.outside || x.before); }
-var OUTSIDE = { search_web: 1, read_draft: 1, read_file: 1, sticky_notes: 1, radio: 'find', music: 'what_is_on', windows: 'list', wifi: 'look', bluetooth: 'look' };   // names of stations, pages and devices are written by strangers too
+var OUTSIDE = { search_web: 1, read_draft: 1, read_file: 1, sticky_notes: 1, drive: 'find', radio: 'find', music: 'what_is_on', windows: 'list', wifi: 'look', bluetooth: 'look' };   // names of stations, pages and devices are written by strangers too
 function meet(extra) { if (!extra.seen) { extra.seen = true; if (wary) { wary--; extra.before = true; } } }
 OS.outside = function (extra) { meet(extra); extra.outside = true; wary = 2; };   // Haiku has read the web while it answered
 OS.use = function (name, a, extra, done) {   // false when it is not one of these

@@ -31,6 +31,9 @@ http.createServer((q, r) => {
     const stream = claude ? j.stream : /streamGenerateContent/.test(q.url), msgs = claude ? j.messages : j.contents || [], end = msgs[msgs.length - 1] || {}, bits = claude ? (Array.isArray(end.content) ? end.content : [{ type: 'text', text: end.content }]) : end.parts || [];
     const words = bits.map(p => p.text || '').join('\n'), result = bits.find(p => p.type === 'tool_result' || p.functionResponse);
     log({ at: Date.now(), url: q.url, claude, stream: !!stream, words: words.slice(-300), result: result && (result.content || result.functionResponse.response.result), pictures: bits.filter(p => p.inlineData || p.type === 'image').length, tools: ((claude ? j.tools : j.tools && j.tools[0].functionDeclarations) || []).length, easel: /EASEL IS OPEN BESIDE YOU\\n(.*?)\\n/.exec(b + '\\n')?.[1] || (/EASEL IS OPEN BESIDE YOU[^"]{0,500}/.exec(b) || [''])[0], max: j.max_tokens, model: j.model });
+    let fail = ''; try { fail = fs.readFileSync(LOG + '.fail', 'utf8').trim(); } catch {}   // what a drawing should run into: 429, 503, or "cut" for a line that breaks in the middle
+    if (stream && +fail) return send(claude ? { type: 'error', error: { type: fail === '429' ? 'rate_limit_error' : 'overloaded_error', message: 'Not now' } } : { error: { code: +fail, status: fail === '429' ? 'RESOURCE_EXHAUSTED' : 'UNAVAILABLE', message: 'Not now' } }, +fail);
+    if (stream && fail === 'cut') setTimeout(() => r.destroy(), 900);
     if (stream) {
       const text = draw(words); await wait(400);
       if (claude) { const e = o => r.write('event: ' + o.type + '\ndata: ' + JSON.stringify(o) + '\n\n'); r.writeHead(200, { 'Content-Type': 'text/event-stream' }); e({ type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', content: [], usage: { input_tokens: 4200, output_tokens: 1 } } }); e({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
