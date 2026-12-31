@@ -4,15 +4,15 @@
     {
       "id": "nuage",
       "name": "Nuage",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "kind": "desktop",
       "about": "The weather now, hour by hour and for the week, for the places you choose. It needs Maya OS 1.7.4 to fetch the forecast.",
       "needs": [
         "weather"
       ],
       "page": "nuage/index.html",
-      "size": 135795,
-      "sha256": "cf2448156ca31c7c1181a4b12b1f14287a94faf8215102c467123fdbbee31cd4"
+      "size": 135924,
+      "sha256": "ede37b5ffe018f6fa4992a0657755ef19b5423cd571ef0f9d1d77a5e82f1b05e"
     },
     {
       "id": "pli",
