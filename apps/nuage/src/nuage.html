@@ -1,0 +1,34 @@
+<div class="all" id="all">
+<p class="sample" id="sample" hidden><b>Sample.</b> This weather is invented. Nuage shows real forecasts once Maya OS has installed it.</p>
+<div class="win">
+<aside class="side" id="side">
+<header class="sh"><h1>Places</h1><button class="btn" id="done">Done</button></header>
+<form class="find" id="find"><svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"></circle><path d="m13 13 4 4"></path></svg><input id="q" type="text" maxlength="60" placeholder="Find a town" aria-label="Find a town" autocomplete="off" spellcheck="false"><button class="btn" id="go">Find</button></form>
+<p class="say" id="say" role="status" hidden></p>
+<div class="found" id="found"></div>
+<h2 id="yours">Your places</h2>
+<ul class="kept" id="kept"></ul>
+<p class="fine" id="fine">Maya OS sends the place you search or open to Open-Meteo, and nothing else. Place names come from GeoNames.</p>
+</aside>
+<main class="main" id="main">
+<section class="first" id="first" hidden><h1>Which place?</h1><p>Find a town, and its weather stays here for the next time.</p><button class="gold" id="start">Find a town</button></section>
+<div class="page" id="page" hidden>
+<header class="top"><div class="who"><h1 id="name"></h1><p id="where"></p></div>
+<button class="btn" id="places">Places</button>
+<div class="pick" role="group" aria-label="Units"><button id="c" title="Celsius, km/h, millimetres">°C</button><button id="f" title="Fahrenheit, mph, inches">°F</button></div></header>
+<p class="old" id="old" role="status" hidden></p>
+<section class="sky" id="sky"><div class="pic" id="pic" aria-hidden="true"></div><p class="when" id="when"></p><p class="deg" id="deg"></p><p class="what" id="what"></p><p class="feels" id="feels"></p></section>
+<p class="next" id="next"></p>
+<dl class="facts" id="facts"></dl>
+<div id="ahead">
+<section class="hours"><header><h2 id="ht"></h2><button class="btn" id="back" hidden>Next 24 hours</button></header>
+<div class="chart" id="chart" tabindex="0" role="slider" aria-label="Hour" aria-valuemin="0"></div>
+<p class="one" id="one"></p></section>
+<section class="week"><h2>The days ahead</h2><div id="days"></div></section>
+</div>
+</div>
+<footer class="foot" id="foot" hidden><span id="fetched"></span><button class="btn" id="again">Fetch again</button><button class="credit" id="credit">Weather data by Open-Meteo.com</button><span class="lic" id="lic">CC BY 4.0, rounded here</span></footer>
+</main>
+</div>
+<div class="toast" id="toast" role="status" hidden><span id="tt"></span><button id="tu">Undo</button></div>
+</div>
