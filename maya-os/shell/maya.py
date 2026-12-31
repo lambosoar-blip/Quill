@@ -40,14 +40,14 @@ def kind_of(p):
 def shown(p): return not p.name.startswith('.') and p.name != 'lost+found' and not (p.parent == HERS and p.suffix in ('.json', '.damaged'))
 
 def listing(folder):
-    out = []
-    try: entries = [p for p in folder.iterdir() if shown(p)]
+    try: entries = [e for e in (entry(p) for p in folder.iterdir() if shown(p)) if e]
     except OSError: entries = []
-    for p in entries:
-        try: s = p.stat()
-        except OSError: continue
-        out.append({'name': p.name, 'path': str(p.relative_to(HOME)), 'kind': kind_of(p), 'size': s.st_size, 'at': s.st_mtime})
-    return sorted(out, key=lambda f: (f['kind'] != 'folder', f['name'].lower()))
+    return sorted(entries, key=lambda f: (f['kind'] != 'folder', f['name'].lower()))
+def entry(p):
+    """A file for the page. stays: it belongs to Maya OS; closed: a folder in which nothing can be put."""
+    try: s = p.stat()
+    except OSError: return None
+    k = kind_of(p); return {'name': p.name, 'path': str(p.relative_to(HOME)), 'kind': k, 'size': s.st_size, 'at': s.st_mtime, 'stays': bool(hands.fixed(p)), 'closed': k == 'folder' and p == HERS}
 
 def recordings():
     """Every sound and film of the user, folder by folder."""
@@ -60,10 +60,10 @@ def recordings():
         if len(out) > 3000: break
     return out
 
-def free_name(p):
-    """The same name, or "name 2" when there is one already."""
-    n, q = 2, p
-    while q.exists(): q = p.with_name(f'{p.stem} {n}{p.suffix}'); n += 1
+def free_name(p, folder=False):
+    """The same name, or "name 2" when there is one already. The name of a folder has no ending, also when it has a dot."""
+    n, q = 2, p; stem, end = (p.name, '') if folder else (p.stem, p.suffix)
+    while q.exists() or q.is_symlink(): q = p.with_name(f'{stem} {n}{end}'); n += 1
     return q
 
 def words_of(p):
@@ -261,7 +261,7 @@ class Maya:
         if self.loaded: self.js('Brain.tick();0')
         return True
     def focus(self, *a):
-        self.active = self.window.is_active() and not (getattr(self, 'edge', None) and self.edge.on)   # with only the corner in view she is not being read
+        self.active = self.window.is_active() and not (getattr(self, 'edge', None) and self.edge.on and self.edge.over)   # with only the corner in view she is not being read
         if self.loaded: self.call('OS.seen', self.active)
     def watch(self, now=False):
         def look():
@@ -300,7 +300,7 @@ class Maya:
     def ask_list(self, path):
         p = inside(path)
         if not p.is_dir(): p = HOME
-        return {'path': '' if p == HOME else str(p.relative_to(HOME)), 'files': listing(p)}
+        return {'path': '' if p == HOME else str(p.relative_to(HOME)), 'files': listing(p), 'closed': bool(hands.shut(p))}
     def ask_view(self, path):
         p = inside(path); k = kind_of(p)
         try:
@@ -399,6 +399,8 @@ class Maya:
         if self.running and not self.beating: self.beating = True; self.unheard = 0; GLib.timeout_add_seconds(5, self.beat)
     def do_shape(self, rects, hold): self.edge.shape(rects, hold)
     def do_edgeOff(self): self.edge.hide()
+    def do_home(self): self.edge.home()
+    def do_goTo(self, window): self.edge.go_to(str(window))
     def do_notify(self, title, text, soft=False): subprocess.Popen(['notify-send', '-a', 'Maya', *(['-u', 'low'] if soft else []), '--', title, html.escape(text)], **QUIET)
     def do_web(self, url):
         if url and re.match(r'https?://', url): subprocess.Popen(['/usr/lib/maya/web-browser', url], start_new_session=True, **QUIET)
@@ -420,7 +422,7 @@ class Maya:
             except Exception: r = {'error': 'offline'}
             self.later('OS.got', 'quill', [ident, r])
         self.background(go)
-    HANDS = {'files': hands.find, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'battery': power.battery_words, 'stick': power.stick, 'stickWords': power.stick_words, 'windows': hands.windows, 'elsewhere': hands.elsewhere, 'stations': hands.stations,
+    HANDS = {'files': hands.find, 'seek': hands.seek, 'stopCopy': hands.stop_copy, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'battery': power.battery_words, 'stick': power.stick, 'stickWords': power.stick_words, 'windows': hands.windows, 'closeWindows': lambda ids: [hands.close_windows(ids), GLib.idle_add(Maya.me.edge.closed)][0], 'elsewhere': hands.elsewhere, 'stations': hands.stations,
              'screen': screen.change, 'screenNow': screen.now, 'sizeNow': size.now, 'size': lambda size=None: Maya.me.resize(size), 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.leave, 'btForget': bluetooth.forget, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose, 'letters': studio.letters,
              'driveState': drive.state, 'driveKey': drive.key, 'driveDropKey': drive.forget_key, 'driveConnect': drive.connect, 'driveStop': drive.stop, 'driveForget': drive.forget, 'driveLook': drive.look, 'driveFetch': drive.fetch, 'driveSend': drive.send}
     def do_hand(self, ident, name, args):   # slow things for hands.js; the answer comes back as OS.got('hand', …)

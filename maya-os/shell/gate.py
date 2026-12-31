@@ -35,6 +35,10 @@ class Gate(Gtk.Window):
         over = Gtk.Overlay(); self.add(over)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER); over.add(box); box.set_size_request(px(400), -1)
         face = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size('/usr/lib/maya/face.png', px(200), px(200))); box.add(face)
+        try:   # the logo, at the middle of the top; the password matters more, so whatever is wrong with the picture is passed over
+            if self.new and size.screen()[2] < px(860): raise GLib.Error('no room for it')   # the first start has more to say
+            logo = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size('/usr/lib/maya/logo.png', px(76), px(76))); logo.set_halign(Gtk.Align.CENTER); logo.set_valign(Gtk.Align.START); logo.set_margin_top(px(30)); over.add_overlay(logo)
+        except GLib.Error as e: print('gate: logo:', e.message, file=sys.stderr)
         def label(text, cls): l = Gtk.Label(label=text, justify=Gtk.Justification.CENTER, wrap=True, max_width_chars=46); l.get_style_context().add_class(cls); box.add(l); return l
         if not self.new: self.clock = label('', 'clock'); self.tick(); GLib.timeout_add_seconds(5, self.tick)
         else:
@@ -57,7 +61,8 @@ class Gate(Gtk.Window):
         off = Gtk.Button(label='Switch off', halign=Gtk.Align.END, valign=Gtk.Align.END, margin_end=px(24), margin_bottom=px(24)); off.get_style_context().add_class('flat')
         off.connect('clicked', lambda *a: subprocess.Popen(['systemctl', 'poweroff'])); over.add_overlay(off)
         
-        if self.lock: self.set_keep_above(True); self.stick(); self.connect('delete-event', lambda *a: True)
+        self.connect('delete-event', lambda *a: True)   # Command-Q must not leave an empty screen
+        if self.lock: self.set_keep_above(True); self.stick()
         self.show_all(); self.fullscreen(); self.word.grab_focus()
         if self.lock: GLib.timeout_add(100, self.front, True); GLib.timeout_add(700, self.front)
     def front(self, first=False):
