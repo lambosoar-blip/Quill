@@ -29,20 +29,20 @@ class Edge:
                 pressed = mask & (Gdk.ModifierType.BUTTON1_MASK | Gdk.ModifierType.BUTTON2_MASK | Gdk.ModifierType.BUTTON3_MASK)
                 if y > s.y + 1 or pressed or not s.x + s.width * .25 <= x <= s.x + s.width * .75: self.since = 0
                 elif not self.since or abs(x - self.x) > 40: self.since, self.x = now, x   # passing by does not count
-                elif now - self.since >= REST and self.maya.loaded and self.covered(p, x, y, s): self.show()
+                elif now - self.since >= REST and self.maya.loaded and self.covered(x, y, s): self.show()
         except Exception as e: self.since = 0; print('edge:', repr(e))
         return True
-    def covered(self, p, x, y, s):
-        """Is another program where the corner would be? At home it is there already."""
-        if p.get_window_at_position()[0] is not None: return False
-        d = self.w.get_display(); d.error_trap_push(); hit = None
+    def top(self, x, y):
+        """The place of the program that lies on top at this dot: True for Maya herself, None for nothing."""
+        d = self.w.get_display(); d.error_trap_push(); mine = self.w.get_window().get_xid()
         try:
             for w in reversed(self.w.get_screen().get_window_stack() or []):
-                if w.get_xid() == self.w.get_window().get_xid(): continue
                 r = w.get_frame_extents()
-                if r.x <= x < r.x + r.width and r.y <= y < r.y + r.height: hit = r; break
+                if r.x <= x < r.x + r.width and r.y <= y < r.y + r.height: return True if w.get_xid() == mine else r
         finally: d.error_trap_pop_ignored()
-        return hit is not None and hit.x + hit.width >= s.x + s.width - 40 and hit.y <= s.y + 40
+    def covered(self, x, y, s):
+        """Is another program where the corner would be? At home it is there already."""
+        r = self.top(x, y); return r not in (True, None) and r.x + r.width >= s.x + s.width - 40 and r.y <= s.y + 40
     # ---- coming and going
     def show(self):
         self.on = True; self.up = False; self.rects = []; self.hold = False; self.last = time.monotonic(); self.since = 0
@@ -72,8 +72,7 @@ class Edge:
         self.w.set_keep_below(False); self.w.set_keep_above(True); self.w.get_window().raise_(); GLib.timeout_add(160, self.reach)
     def reach(self):
         """A film that fills the screen in the browser lies above everything while it has the keyboard; then Maya takes that too."""
-        p, x, y, mask = self.mouse()
-        if self.on and any(a <= x < a + w and b <= y < b + h for a, b, w, h, r in self.rects) and p.get_window_at_position()[0] is None: self.w.present_with_time(Gdk.CURRENT_TIME)
+        if self.on and self.rects and self.top(self.rects[0][0] + 20, self.rects[0][1] + 8) is not True: self.w.present_with_time(Gdk.CURRENT_TIME)
         return False
     def stay(self, x, y, now):
         if self.hold or not self.up or any(a - NEAR <= x < a + w + NEAR and b - NEAR <= y < b + h + NEAR for a, b, w, h, r in self.rects): self.last = now
