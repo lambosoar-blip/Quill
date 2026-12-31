@@ -58,6 +58,7 @@ class Watch:
         if not self.timer: self.timer = GLib.timeout_add(1500, self.look)
     def look(self):
         self.timer = 0
+        if not m.Maya.me.loaded: self.soon(); return False   # nobody to tell yet
         try: again, came = self.pass_on()
         except OSError as e: print('media:', e); again, came = False, []
         if came: tell('OS.got', 'arrived', came)
