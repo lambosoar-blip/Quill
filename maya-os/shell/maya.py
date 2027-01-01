@@ -5,11 +5,11 @@ import base64, faulthandler, hashlib, hmac, html, http.client, json, os, pathlib
 import gi
 gi.require_version('Gtk', '3.0'); gi.require_version('WebKit2', '4.1')
 gi.require_version('Gdk', '3.0'); gi.require_version('GdkX11', '3.0')
-from gi.repository import Gdk, GdkX11, GLib, Gtk, WebKit2
+from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk, WebKit2
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bluetooth, desk, drive, ear, edge, github, hands, mail, keyboards, media, papers, pictures, power, screen, size, studio, updates
+import bluetooth, desk, drive, ear, edge, github, hands, mail, keyboards, media, papers, pictures, power, screen, size, step, studio, updates
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path(os.environ.get('MAYA_FILES') or pathlib.Path.home()).resolve()
@@ -209,7 +209,7 @@ class Pulse:
 
 class Maya:
     def __init__(self):
-        hands.m = bluetooth.m = ear.m = pictures.m = media.m = drive.m = mail.m = papers.m = desk.m = sys.modules[__name__]; bluetooth.tell = ear.tell = media.tell = drive.tell = self.later
+        hands.m = bluetooth.m = ear.m = pictures.m = media.m = drive.m = mail.m = papers.m = desk.m = step.m = sys.modules[__name__]; bluetooth.tell = ear.tell = media.tell = drive.tell = self.later
         self.http = threading.BoundedSemaphore(8)
         self.voice = self.warm = None; self.speaking = ''; self.loaded = False; self.active = True; self.net = self.cell = None; self.crashes = 0
         HERS.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -395,6 +395,7 @@ class Maya:
         try: media.own(p); keep(p, base64.b64decode(data), True)
         except OSError as e: return {'ok': False, 'error': 'The stick is full.' if e.errno == 28 else e.strerror}
         return {'ok': True, 'name': p.name, 'path': str(p.relative_to(HOME)), 'dir': str(p.parent.relative_to(HOME)) if p.parent != HOME else ''}
+    def ask_written(self, path): step.saved(path)      # by Quill
     def ask_origin(self, path): return drive.origin(path)
     def ask_keptAs(self, old, new): drive.kept_as(old, new)
     def ask_fonts(self): return sorted({f.get_name() for f in self.window.get_pango_context().list_families() if not f.get_name().startswith('.')})
@@ -482,11 +483,21 @@ class Maya:
         """click: what Maya shows when the message is clicked, such as {'file': …} or {'app': …}."""
         c = ['notify-send', '-a', 'Maya', *(['-u', 'low'] if soft else []), *(['-A', 'default=Open'] if click else []), *(['-t', '20000'] if click and soft else []), '--', title, html.escape(text)]
         if not click: return subprocess.Popen(c, **QUIET)
+        c.insert(1, '-p')      # its number comes first, so that it can be taken away again
         def wait():
-            try: r = subprocess.run(c, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=86400)
-            except (OSError, subprocess.TimeoutExpired): return
-            if 'default' in r.stdout.split(): GLib.idle_add(lambda: self.come(click) and False)
+            try:
+                with subprocess.Popen(c, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as r:
+                    self.told[click.get('app')] = r.stdout.readline().strip(); said = r.stdout.read()
+            except OSError: return
+            if 'default' in said.split(): GLib.idle_add(lambda: self.come(click) and False)
         self.background(wait)
+    told = {}
+    def do_unnotify(self, app):
+        """The message about this app is not needed any more: the user has it open, and the message would lie over it."""
+        n = self.told.pop(app, '')
+        if not n.isdigit(): return
+        try: Gio.bus_get_sync(Gio.BusType.SESSION).call('org.freedesktop.Notifications', '/org/freedesktop/Notifications', 'org.freedesktop.Notifications', 'CloseNotification', GLib.Variant('(u)', (int(n),)), None, Gio.DBusCallFlags.NONE, 3000, None, None)
+        except GLib.Error: pass
     def come(self, what):
         """Maya in front, showing this: another program asked for it, or the user clicked a message."""
         self.do_front(); self.call('OS.got', 'show', what)
@@ -517,7 +528,8 @@ class Maya:
             except Exception: r = {'error': 'offline'}
             self.later('OS.got', 'quill', [ident, r])
         self.background(go)
-    HANDS = {'arriving': arriving, 'files': hands.find, 'seek': hands.seek, 'stopCopy': hands.stop_copy, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'battery': power.battery_words, 'stick': power.stick, 'stickWords': power.stick_words, 'windows': hands.windows, 'closeWindows': lambda ids: [hands.close_windows(ids), GLib.idle_add(Maya.me.edge.closed)][0], 'elsewhere': hands.elsewhere, 'stations': hands.stations,
+    HANDS = {'stepGet': lambda name: step.get(name), 'stepPut': lambda name, value: step.put(name, value), 'stepClear': step.clear, 'stepSend': step.send, 'texts': step.texts, 'textRead': step.read, 'textWrite': step.write, 'textRemove': step.remove, 'textChoices': step.choices, 'textMember': step.member,
+             'arriving': arriving, 'files': hands.find, 'seek': hands.seek, 'latest': hands.latest, 'stopCopy': hands.stop_copy, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'battery': power.battery_words, 'stick': power.stick, 'stickWords': power.stick_words, 'windows': hands.windows, 'closeWindows': lambda ids: [hands.close_windows(ids), GLib.idle_add(Maya.me.edge.closed)][0], 'elsewhere': hands.elsewhere, 'stations': hands.stations,
              'screen': screen.change, 'screenNow': screen.now, 'sizeNow': size.now, 'size': lambda size=None: Maya.me.resize(size), 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.leave, 'btForget': bluetooth.forget, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose, 'letters': studio.letters,
              'driveState': drive.state, 'driveKey': drive.key, 'driveDropKey': drive.forget_key, 'driveConnect': drive.connect, 'driveStop': drive.stop, 'driveForget': drive.forget, 'driveLook': drive.look, 'driveFetch': drive.fetch, 'driveSend': drive.send,
              'sheet': papers.sheet, 'zipLook': papers.look_in, 'unpack': papers.unpack, 'script': papers.write_script, 'slides': drive.slides, 'slidesKnown': drive.slides_known,

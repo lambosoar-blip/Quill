@@ -6,7 +6,9 @@ m = None   # maya.py itself, for its files and small helpers
 def shifted(p, q):
     """A file or folder has another place: what points to it follows (the texts under Open recent, the copies from the Drive)."""
     try:
-        drive.moved(p, q); f = m.HERS / 'quill-recent.json'; l = json.loads(f.read_text()); a, b = rel(p), rel(q)
+        drive.moved(p, q)
+        if hasattr(m, 'step'): m.step.shifted(rel(p), rel(q))
+        f = m.HERS / 'quill-recent.json'; l = json.loads(f.read_text()); a, b = rel(p), rel(q)
         new = [b + x[len(a):] if x == a or x.startswith(a + '/') else x for x in l]
         if new != l: m.keep(f, json.dumps(new))
     except (OSError, ValueError, TypeError): pass
@@ -67,6 +69,14 @@ def seek(words, most=200):
     if len(hits) > 1500: hits = sorted(hits, key=lambda h: h[:2])[:1500]
     found = sorted(((late, e) for late, _, p in hits for e in [m.entry(p)] if e), key=lambda h: (h[0], -h[1]['at']))
     return {'list': [e for _, e in found[:most]], 'more': len(found) > most}
+def latest(most=14):
+    """For the + beside the message box: what Maya can look at, the newest first."""
+    hits = []
+    for p in walk(m.HOME):
+        try:
+            if m.kind_of(p) in ('picture', 'pdf', 'words', 'text', 'code', 'web', 'sheet'): hits.append((-p.stat().st_mtime, str(p), p))
+        except OSError: pass
+    return [e for e in (m.entry(p) for _, _, p in sorted(hits)[:most]) if e]
 def size(n): return f'{n} B' if n < 1000 else f'{n / 1000:.0f} KB' if n < 1e6 else f'{n / 1e6:.1f} MB' if n < 1e9 else f'{n / 1e9:.1f} GB'
 def look_at(p, first=1, last=1, total=0):
     """Pictures for the page to ask about; words alone when there is nothing to look at."""

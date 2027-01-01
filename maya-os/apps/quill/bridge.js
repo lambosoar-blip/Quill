@@ -30,6 +30,7 @@ function found(path) {
 // ---- where a text came from: one line above it, as long as it is a copy of a Google document
 var google = null, line = el('div'), lineWords = el('span', '', 'Word copy of your Google Doc. The original doesn\u2019t change.'), lineOpen = el('button', '', 'Open the original'), lineSend = el('button', '', 'Send to Google Drive');
 line.id = 'os-google'; line.hidden = true; [lineWords, lineOpen, lineSend].forEach(function (x) { line.appendChild(x); }); $('toolbar').insertAdjacentElement('afterend', line);
+var wait = el('div'); wait.id = 'os-wait'; wait.hidden = true; line.insertAdjacentElement('afterend', wait);
 function drawLine() { line.hidden = !google; lineOpen.hidden = !google || !google.link; }
 lineOpen.onclick = function () { if (google && google.link) OS.post('web', [google.link]); };
 lineSend.onclick = function () {   // always a new document there, never the old one
@@ -115,7 +116,7 @@ window.quill = {
     });
   },
   writeFile: function (path, data) {
-    var r = OS.ask('saveBytes', [path, toText(new Uint8Array(data))]); if (!r || !r.ok) return Promise.resolve(r);
+    var r = OS.ask('saveBytes', [path, toText(new Uint8Array(data))]); if (!r || !r.ok) return Promise.resolve(r); OS.ask('written', [path]); if (OS.step) OS.step.wrote();
     if (google && google.old) { OS.ask('keptAs', [google.old, path]); google.old = ''; }
     say('Saved in ' + inside(path) + '.', 'Show', function () { OS.reveal(path); }); return Promise.resolve(r);
   },
@@ -160,8 +161,8 @@ function keepAside() {
     OS.ask('write', ['.quill-kept', toText(new Uint8Array(b))]); OS.ask('write', ['.quill-kept.json', JSON.stringify({ name: state.name, path: state.path, from: google })]); kept = 1;
   });
 }
-var changed = false; setInterval(function () { if (changed) { changed = false; keepAside(); } }, 12000);
-document.addEventListener('input', function (e) { if (e.target.id === 'editor') changed = true; }, true);
+var changed = false, typed = 0; setInterval(function () { if (changed) { changed = false; keepAside(); } }, 12000);
+document.addEventListener('input', function (e) { if (e.target.id === 'editor') { changed = true; typed = Date.now(); } }, true);
 
 // ---- what Maya's page may ask
 function inline(t) { return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*(\S.*?)\*/g, '<i>$1</i>'); }
@@ -173,6 +174,10 @@ function html(text) {   // the little Markdown that Maya writes
 window.QuillOS = {
   open: function (path) { if (hears['load-doc'] && window.quillReady) openPath(path); else held = path; },
   keep: keepAside, got: function (id, r) { var f = waiting[id]; delete waiting[id]; if (f) f(r); },
+  // for shell/step.js: a version from the iPhone waits as long as the text is in use here
+  dirty: function () { return !!state.dirty; }, idle: function () { return Date.now() - typed; }, again: function (path) { state.dirty = false; var d = found(path); load(d, d.from); }, empty: function () { state.dirty = false; blank(); },
+  saved: function () { return state.dirty ? Promise.resolve(window.quillTest.command('save')).then(function () { return !state.dirty; }, function () { return false; }) : Promise.resolve(true); },
+  waits: function (words, label, act) { if (wait.words === words) return; wait.words = words; wait.hidden = !words; wait.textContent = ''; if (!words) return; wait.appendChild(el('span', '', words)); var b = el('button', '', label); b.onclick = function () { b.disabled = true; wait.words = ''; act(); }; wait.appendChild(b); },
   path: function () { return state.path || ''; }, name: function () { return state.name || 'Untitled'; },
   fresh: function (name, text) {
     if (state.dirty) return 'Nothing was changed: the text open in Quill, \u201c' + state.name + '\u201d, has words that are not saved. Ask the user whether to save it first.';
