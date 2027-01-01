@@ -1,5 +1,6 @@
 // The iPhone's side of sync.js: its locks (the same as in mac/Maya/app/main.m), its storage and its way to the service.
 import './sync.js';
+import './step.js';
 
 const text = new TextEncoder(), words = new TextDecoder('utf-8', { fatal: true });
 const fromHex = hex => Uint8Array.from(hex.match(/../g) || [], pair => parseInt(pair, 16));
@@ -22,17 +23,23 @@ async function unlock(enc, mac, id, blob) {
   return words.decode(await crypto.subtle.decrypt({ name: 'AES-CBC', iv: body.subarray(1, 17) }, await lockKey(enc), body.subarray(17)));
 }
 
+const post = patience => (url, body, auth, done) => {
+  fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth}` }, signal: AbortSignal.timeout(patience) })
+    .then(async response => [response.status, await response.text()]).catch(() => [0, '']).then(([status, said]) => done(status, said));
+};
+const locks = {
+  hmac: (key, code, said, done) => signKey(key ? fromHex(key) : text.encode(code)).then(k => crypto.subtle.sign('HMAC', k, text.encode(said))).then(h => done(toHex(h))),
+  lock: (enc, mac, id, said, done) => { lock(enc, mac, id, said).then(done); },
+  unlock: (enc, mac, id, blob, done) => { unlock(enc, mac, id, blob).catch(() => null).then(done); }
+};
+// The notes and Quill's texts (step.js), with more patience: a novel may take its time on a slow line.
+export const createStep = app => globalThis.MayaStep.create({ ...locks, send: post(150000), now: Date.now, log: line => console.warn(line), dice, ...app });
+export const { words: bareWords } = globalThis.MayaStep;
 // app: collect, apply(changes), owns, waits, changed, and keep(value), which stores what has been shared.
 export function createTogether(saved, { keep, ...app }) {
   const sync = globalThis.MayaSync.create({
     ...app, now: Date.now, log: line => console.warn(line), load: () => saved, save: value => keep(value && structuredClone(value)),
-    hmac: (key, code, said, done) => signKey(key ? fromHex(key) : text.encode(code)).then(k => crypto.subtle.sign('HMAC', k, text.encode(said))).then(h => done(toHex(h))),
-    lock: (enc, mac, id, said, done) => { lock(enc, mac, id, said).then(done); },
-    unlock: (enc, mac, id, blob, done) => { unlock(enc, mac, id, blob).catch(() => null).then(done); },
-    send: (url, body, auth, done) => {
-      fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth}` }, signal: AbortSignal.timeout(30000) })
-        .then(async response => [response.status, await response.text()]).catch(() => [0, '']).then(([status, said]) => done(status, said));
-    }
+    ...locks, send: post(30000)
   });
   return { ...sync, begin: () => sync.begin(dice(24), dice(8)), join: code => sync.join(code, dice(8)) };
 }

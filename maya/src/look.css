@@ -31,6 +31,8 @@
 .sync-code{font:17px ui-monospace,Menlo,monospace;letter-spacing:.04em;line-height:1.7;color:var(--accent-hi);-webkit-user-select:all;user-select:all;margin:8px 0}
 .sync-check{display:flex;gap:11px;align-items:flex-start;font-size:13px;line-height:1.55;margin:12px 0 18px}.sync-check input{accent-color:var(--accent);margin-top:3px}
 .sync-problem{color:var(--danger);font-size:13px;line-height:1.6}#sync-panel .quiet{display:block;padding-left:0}
+.step-more{margin:0 0 16px;font-size:13px}.step-more summary{cursor:pointer;color:var(--accent-hi);padding:6px 0}.aside-row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:6px 0}
+.quill-held{position:absolute;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:1;background:#26241f;color:#f4efe4;border-radius:12px;padding:11px 15px;font-size:14px;text-align:center}.quill-held .text-button{color:#bfe0e2;text-decoration:underline;padding:4px}
 .days-list h3{font:20px var(--serif);margin:26px 0 8px}.days-list p{line-height:1.65;margin:0 0 8px}.day-entry{border-left:2px solid #35575c;padding-left:15px;margin:0 0 22px;font-size:14px}.day-entry a,.message-link a{color:var(--accent-hi)}
 .message-link{display:block;margin-top:7px;font-size:12px}
 .message-label{display:block;font-size:11px;letter-spacing:.4px;color:var(--accent-hi);margin-bottom:3px}.message-task{display:block;border-left:2px solid var(--accent-hi);padding-left:9px;line-height:1.5}.message-link .secondary{margin-top:4px}.tasks-list{margin-top:20px}
