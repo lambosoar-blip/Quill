@@ -26,8 +26,12 @@ open "$APPS/Duet.app"; sleep 6
 is "Duet gets a window again" "$(windows "$D")/$(pid Duet)" "1/$D"
 osascript -e 'tell application "System Events" to keystroke "m" using command down'; sleep 3
 is "Duet minimised" "$(windows "$D")" 0
-open "$APPS/Duet.app"; sleep 4; shot 4-after-minimise
-echo "ok   windows on screen after minimising and opening: $(windows "$D")"
+open "$APPS/Duet.app"; sleep 6
+is "Duet gets a window when minimised" "$(windows "$D")" 1
+osascript -e 'tell application "System Events" to keystroke "h" using command down'; sleep 2
+is "Duet hidden" "$(windows "$D")" 0
+open "$APPS/Duet.app"; sleep 5
+is "Duet comes back from hidden, no extra window" "$(windows "$D")" 1
 perl -e 'alarm 15; exec @ARGV' /Applications/Firefox.app/Contents/MacOS/firefox --profile "$HOME/Library/Application Support/Duet Launcher/profile" --new-tab "https://example.com/"
 sleep 4; shot 3-second-tab
 kill "$C" "$D"

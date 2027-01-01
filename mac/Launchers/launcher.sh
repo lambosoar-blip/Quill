@@ -64,23 +64,25 @@ PID=$(ps -axo pid=,command= | grep -F "$BROWSER/Contents/MacOS/" | grep -F -- "$
 
 if [ -n "$PID" ]; then
   # On a Mac the browser keeps running after its window is closed, so look
-  # whether there is still a window to bring forward.
+  # whether a window came forward. If none did (closed or minimised), open one.
   WINDOWS=$(osascript -l JavaScript - "$PID" 2>/dev/null <<'JXA'
 ObjC.import('AppKit');
 ObjC.import('CoreGraphics');
 function run(argv) {
   var pid = Number(argv[0]);
-  function count(option) {
-    return ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(option, 0))).filter(function (w) {
+  function onScreen() {
+    return ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0))).some(function (w) {
       return w.kCGWindowOwnerPID === pid && w.kCGWindowLayer === 0 &&
         w.kCGWindowBounds.Width > 300 && w.kCGWindowBounds.Height > 200;
-    }).length;
+    });
   }
-  // The browser always keeps one invisible window, so a minimised or hidden
-  // one shows as a second in the full list (0); list 1 is what is on screen.
-  var any = count(1) > 0 || count(0) > 1;
   $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid).activateWithOptions(3);
-  return any ? "yes" : "no";
+  // Coming back from hidden or from another desktop takes a moment.
+  for (var i = 0; i < 8; i++) {
+    if (onScreen()) return "yes";
+    delay(0.25);
+  }
+  return "no";
 }
 JXA
 )
