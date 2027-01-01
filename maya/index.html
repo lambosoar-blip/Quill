@@ -35,7 +35,7 @@
       <p class="eyebrow" id="setup-eyebrow">A CONVERSATION</p>
       <h1>Maya.</h1>
       <p class="muted">An AI companion with the personality you give her.</p>
-      <p id="setup-notice" class="setup-notice hidden">The models that ran on this iPhone are gone from Maya. Your conversation, your notes and her personality are still here. Choose who answers from now on; what you said to a model on this iPhone is not sent to either of them.</p>
+      <p id="setup-notice" class="setup-notice hidden">The models that ran on this iPhone are gone from Maya. Your conversation, what she remembers about you and her personality are still here. Choose who answers from now on; what you said to a model on this iPhone is not sent to either of them.</p>
       <div class="model-card">
         <div class="model-title">Choose who answers</div>
         <label class="model-option"><input type="radio" name="setup-model" value="gemini" checked><span><b>Gemini · Google</b><small>Free within a daily limit, with your own key.</small></span></label>
@@ -65,7 +65,7 @@
     <header class="topbar">
       <button class="icon-button" id="menu-button" aria-label="Open settings">☰</button>
       <div class="identity"><div class="avatar">M</div><div><div class="name">Maya</div><div class="status"><i id="status-dot"></i><span id="runtime-status">getting ready</span></div></div></div>
-      <button class="icon-button" id="new-chat" aria-label="New conversation">＋</button>
+      <div class="top-tools"><button class="icon-button drawn" id="open-notes" aria-label="Notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 4.5h13a1 1 0 0 1 1 1V14l-5.500 5.500h-8.500a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1z"/><path d="M19.500 14H15a1 1 0 0 0-1 1v4.500M8.500 9h7M8.500 12.500h4"/></svg></button><button class="icon-button drawn" id="open-quill" aria-label="Quill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 20C7 12 12 6 20 4c-.5 7-5 12-12.500 12.500"/><path d="M4.500 20c2.500-5 5.500-8 9-10"/></svg></button><button class="icon-button drawn" id="new-chat" aria-label="New conversation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19h11a1.5 1.5 0 0 0 1.5-1.5V12"/><path d="M18 4l2 2-8 8-2.7.7.7-2.7z"/></svg></button></div>
     </header>
     <section class="conversation" id="conversation" aria-live="polite">
       <div class="intro" id="intro">
@@ -76,13 +76,52 @@
       </div>
       <div id="messages" class="messages"></div>
       <div id="typing" class="typing hidden"><span></span><span></span><span></span></div>
+      <button id="stop" class="quiet hidden" type="button">Stop</button>
     </section>
+    <div id="tray" class="tray hidden"></div>
     <form id="composer" class="composer">
+      <button id="attach" class="attach-button" type="button" aria-label="Attach a photo, a PDF or a text">＋</button>
       <textarea id="message-input" rows="1" maxlength="5000" placeholder="Tell me…" aria-label="Your message"></textarea>
       <button id="send" class="send-button" type="submit" aria-label="Send message">↑</button>
     </form>
     <div class="footnote" id="footnote"></div>
   </div>
+
+  <div id="attach-sheet" class="attach-sheet" role="dialog" aria-label="Show her something">
+    <p id="attach-where" class="attach-where"></p>
+    <div id="attach-choices">
+      <button type="button" class="attach-row" data-pick="camera">Take a photo</button>
+      <button type="button" class="attach-row" data-pick="library">Choose photos</button>
+      <button type="button" class="attach-row" data-pick="pdf">Choose a PDF</button>
+      <button type="button" class="attach-row" data-pick="text">A text from Quill</button>
+    </div>
+    <div id="attach-texts" class="attach-texts hidden"></div>
+    <button type="button" class="attach-row quiet-row" id="attach-cancel">Cancel</button>
+    <input id="pick-camera" type="file" accept="image/*" capture="environment" hidden>
+    <input id="pick-library" type="file" accept="image/*" multiple hidden>
+    <input id="pick-pdf" type="file" accept="application/pdf,.pdf" hidden>
+  </div>
+
+  <div id="look" class="look hidden" role="dialog" aria-label="What you attached">
+    <div id="look-body" class="look-body"></div>
+    <p id="look-words" class="small"></p>
+    <div class="look-row"><button id="look-again" class="secondary" type="button">Ask about it again</button><button id="look-remove" class="quiet" type="button">Remove it from this iPhone</button><button id="look-close" class="quiet" type="button">Close</button></div>
+  </div>
+
+  <section id="quill-page" class="quill-page" aria-label="Quill">
+    <div class="quill-hint hidden" role="status"></div>
+    <div class="quill-first hidden">
+      <div class="quill-card">
+        <h2>Quill, inside Maya</h2>
+        <p>Write here as in Quill, with its proofreader, and without the internet. Maya sees a text only when you tap <b>Ask Maya</b>.</p>
+        <p>The texts from Quill’s own icon are not here, because the iPhone keeps the storage of each icon apart. To bring them in, open each one in Quill, tap Share, then <b>Word document</b>, and save it to Files. Then choose them here, several at once if you like.</p>
+        <button type="button" class="primary quill-choose">Choose the files</button>
+        <button type="button" class="quiet quill-start">Start without them</button>
+        <button type="button" class="quiet quill-away">Back to Maya</button>
+      </div>
+    </div>
+    <input class="quill-files" type="file" multiple hidden accept=".docx,.txt,.md,.html,.htm,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/html">
+  </section>
 
   <div id="backdrop" class="backdrop hidden"></div>
   <aside id="drawer" class="drawer">
@@ -90,16 +129,18 @@
     <div class="setting-block"><label for="model-select">Who answers</label><select id="model-select"><option value="gemini">Gemini · Google</option><option value="haiku">Haiku · Anthropic’s Claude</option></select><p class="setting-hint">Only the one you choose is asked. The other never steps in.</p><button id="switch-model" class="secondary">Switch</button><p id="haiku-cost" class="setting-hint hidden"></p></div>
     <button class="drawer-link" id="show-traits"><span>Her personality</span><span id="traits-state">Not set</span></button>
     <button class="drawer-link" id="show-memories"><span>Things I remember</span><span>›</span></button>
+    <button class="drawer-link" id="show-notes"><span>Notes</span><span id="notes-state">None</span></button>
+    <button class="drawer-link" id="show-quill"><span>Quill</span><span>›</span></button>
     <button class="drawer-link" id="show-tasks"><span>Tasks and reminders</span><span id="tasks-state">None</span></button>
     <button class="drawer-link hidden" id="show-days"><span>Her days</span><span>›</span></button>
-    <button class="drawer-link hidden" id="show-sync"><span>Sync with your Mac</span><span id="sync-state">Off</span></button>
+    <button class="drawer-link hidden" id="show-sync"><span>Sync with your computer</span><span id="sync-state">Off</span></button>
     <button class="drawer-link" id="toggle-face" aria-pressed="true"><span>Show her picture</span><span id="face-state">On</span></button>
     <button class="drawer-link" id="forget-gemini"><span>Gemini key</span><span id="gemini-key-state">None</span></button>
     <button class="drawer-link" id="forget-haiku"><span>Claude Haiku key</span><span id="haiku-key-state">None</span></button>
     <div class="privacy-note"><strong>Online, not private</strong><p id="privacy-text"></p></div>
-    <div class="privacy-note"><strong>Kept on this iPhone</strong><p>The conversation, your notes and your keys are stored in this browser. Safari can clear website storage, so export a backup now and then.</p></div>
-    <div class="privacy-note hidden" id="privacy-shared"><strong>Shared with your Mac</strong><p>Sync is on. Your notes, her personality and your chats are locked on this iPhone and then shared with your Mac. There, Maya uses them when she talks with Google’s Gemini, also when Haiku answers here.</p></div>
-    <button class="drawer-link" id="export-data"><span>Export conversations and memories</span><span>↓</span></button>
+    <div class="privacy-note"><strong>Kept on this iPhone</strong><p>The conversation, what you attach, your notes, your texts in Quill, what she remembers about you and your keys are stored in this browser. Safari can clear website storage, so export a backup now and then.</p></div>
+    <div class="privacy-note hidden" id="privacy-shared"><strong>Shared with your computer</strong><p>Sync is on. What she remembers about you, her personality and your chats are locked on this iPhone and then shared with your Mac or Maya OS. There, Maya uses them when she talks with Google’s Gemini, or with whoever answers there, also when Haiku answers here. Photos, PDFs, your notes and your texts in Quill stay on this iPhone. What she says about them is part of the chat.</p></div>
+    <button class="drawer-link" id="export-data"><span id="export-words">Export a backup of everything</span><span>↓</span></button>
     <label class="drawer-link import-label"><span>Restore a backup</span><span>↑</span><input id="import-data" type="file" accept="application/json,.json" hidden></label>
     <button class="drawer-link" id="install-help"><span>Install on iPhone</span><span>›</span></button>
     <button class="drawer-link danger" id="clear-chat"><span>Clear conversation</span><span>›</span></button>
@@ -118,15 +159,15 @@
   </section>
 
   <section id="sync-panel" class="memory-panel">
-    <div class="drawer-head"><div><p class="eyebrow">ONE MAYA, TWO PLACES</p><h2>Sync with your Mac</h2></div><button id="close-sync" class="icon-button" aria-label="Close">×</button></div>
+    <div class="drawer-head"><div><p class="eyebrow">ONE MAYA, TWO PLACES</p><h2>Sync with your Mac or Maya OS</h2></div><button id="close-sync" class="icon-button" aria-label="Close">×</button></div>
     <div id="sync-off">
-      <p class="muted small">The conversation, your notes and her personality can be the same here and in Maya for the Mac. No account is needed. In the Mac app, open Settings and choose “Make a code here”, then type that code below.</p>
-      <form id="sync-form" class="memory-form"><input id="sync-input" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="The code from your Mac" aria-label="The code from your Mac" required><button class="primary" type="submit">Join</button></form>
+      <p class="muted small">The conversation, the things she remembers about you and her personality can be the same here, in Maya for the Mac and in Maya OS. No account is needed. In Maya on your computer, open Settings and choose “Make a code here”, then type that code below.</p>
+      <form id="sync-form" class="memory-form"><input id="sync-input" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="The code from your computer" aria-label="The code from your computer" required><button class="primary" type="submit">Join</button></form>
       <button id="sync-begin" class="quiet" type="button">Make the code on this iPhone instead</button>
     </div>
     <div id="sync-on" class="hidden">
       <p id="sync-last" class="muted small"></p>
-      <p class="muted small">Your code, for the Mac or another device:</p>
+      <p class="muted small">Your code, for your Mac, Maya OS or another device:</p>
       <p id="sync-code" class="sync-code"></p>
       <button id="sync-copy" class="quiet" type="button">Copy the code</button>
       <label class="sync-check"><input id="sync-all" type="checkbox"><span>Also share the old chats, from when a model ran on this iPhone</span></label>
@@ -135,12 +176,12 @@
       <button id="sync-erase" class="quiet" type="button">Erase the shared copy</button>
     </div>
     <p id="sync-problem" class="sync-problem" role="status"></p>
-    <p class="fine-print">Everything is locked on this iPhone before it leaves, so the service in between keeps only text it can’t read. Your keys are never shared. Keep the code to yourself: whoever has it can read what you share. If you lose the code and all devices, nobody can open the shared copy again. A new conversation, or something you remove, counts for both. If both already have a personality, the one on the device that made the code stays. On the Mac, Maya talks through Google’s Gemini, so your shared notes go there too.</p>
+    <p class="fine-print">Everything is locked on this iPhone before it leaves, so the service in between keeps only text it can’t read. Your keys are never shared. Keep the code to yourself: whoever has it can read what you share. If you lose the code and all devices, nobody can open the shared copy again. A new conversation, or something you remove, counts for both. If both already have a personality, the one on the device that made the code stays. On the computer, Maya may talk through Google’s Gemini, so what you share goes there too. Your notes, your texts in Quill and what you attach are not shared.</p>
   </section>
 
   <section id="tasks-panel" class="memory-panel">
     <div class="drawer-head"><div><p class="eyebrow">WHAT SHE DOES FOR YOU</p><h2>Tasks and reminders</h2></div><button id="close-tasks" class="icon-button" aria-label="Close">×</button></div>
-    <p class="muted small">Ask her in the conversation. She reminds you here. With a Mac in sync, she can also look things up at set times, while the Mac is awake.</p>
+    <p class="muted small">Ask her in the conversation. She reminds you here. With a computer in sync (a Mac, or Maya OS), she can also look things up at set times, while that computer is awake.</p>
     <p id="tasks-reminding" class="small"></p>
     <button id="tasks-allow" class="secondary" type="button">Remind me also when Maya is closed</button>
     <button id="tasks-stop" class="quiet" type="button">Stop that on this iPhone</button>
@@ -149,16 +190,23 @@
   </section>
 
   <section id="days-panel" class="memory-panel">
-    <div class="drawer-head"><div><p class="eyebrow">WRITTEN ON YOUR MAC</p><h2>Her days</h2></div><button id="close-days" class="icon-button" aria-label="Close">×</button></div>
+    <div class="drawer-head"><div><p class="eyebrow">WRITTEN ON YOUR COMPUTER</p><h2>Her days</h2></div><button id="close-days" class="icon-button" aria-label="Close">×</button></div>
     <p class="muted small">Her days are imagined. What she looks up and reads is real.</p>
     <div id="days-list" class="days-list"></div>
   </section>
 
   <section id="memory-panel" class="memory-panel">
     <div class="drawer-head"><div><p class="eyebrow">ABOUT YOU</p><h2>Things I remember</h2></div><button id="close-memories" class="icon-button">×</button></div>
-    <p class="muted small">Only what you write here. Add, correct or remove anything. Maya reads these notes before every reply.</p>
+    <p class="muted small">Only what you write here. Add, correct or remove anything. Maya reads this before every reply. Your coloured notes are something else: she reads those only when you ask.</p>
     <form id="memory-form" class="memory-form"><input id="memory-input" maxlength="320" placeholder="A detail worth remembering…" required><button class="primary" type="submit">Add</button></form>
     <div id="memory-list" class="memory-list"></div>
+  </section>
+
+  <section id="notes-panel" class="memory-panel">
+    <div class="drawer-head"><div><p class="eyebrow">YOURS</p><h2>Notes</h2></div><button id="close-notes" class="icon-button" aria-label="Close">×</button></div>
+    <div class="notes-row"><button id="note-new" class="primary" type="button">New note</button><p id="note-gone" class="note-gone" role="status"></p></div>
+    <div id="notes-wall" class="notes-wall"></div>
+    <p class="fine-print">They stay on this iPhone. Maya reads them only when you ask her about them. What she should always know about you goes into “Things I remember”.</p>
   </section>
   <div id="toast" class="toast" role="status"></div>
   <script type="module" src="./src/main.js"></script>
