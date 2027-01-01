@@ -3,8 +3,9 @@
 /* global Brain, Maya */
 var OS = (function () {
 'use strict';
-function ask(name, args) { return JSON.parse(prompt(JSON.stringify({ name: name, args: args || [] }))); }
-function post(name, args) { window.webkit.messageHandlers.maya.postMessage(JSON.stringify({ name: name, args: args || [] })); }
+var word = window.MAYA_WORD || '';   // shows maya.py that it is this page that asks, and not a design in a frame
+function ask(name, args) { return JSON.parse(prompt(JSON.stringify({ name: name, args: args || [], word: word }))); }
+function post(name, args) { window.webkit.messageHandlers.maya.postMessage(JSON.stringify({ name: name, args: args || [], word: word })); }
 var also = [], pending = false, loaded = false, seen = true, first = null, hears = {};
 function draw() {
   if (pending) return;

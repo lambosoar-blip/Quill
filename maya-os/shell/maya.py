@@ -1,22 +1,23 @@
 #!/usr/bin/python3
 """Maya OS: her window fills the screen, and this file does what the page can't: files, network, voice, Wi-Fi, sound.
 The page asks in two ways: prompt() for an answer at once (see ask_*), messages for everything else (see do_*)."""
-import base64, hashlib, hmac, html, http.client, json, os, pathlib, re, signal, socket, ssl, subprocess, sys, tempfile, threading, urllib.error, urllib.parse, urllib.request, zipfile
+import base64, hashlib, hmac, html, http.client, json, os, pathlib, re, secrets, signal, socket, ssl, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request, zipfile
 import gi
 gi.require_version('Gtk', '3.0'); gi.require_version('WebKit2', '4.1')
-from gi.repository import Gdk, GLib, Gtk, WebKit2
+gi.require_version('Gdk', '3.0'); gi.require_version('GdkX11', '3.0')
+from gi.repository import Gdk, GdkX11, GLib, Gtk, WebKit2
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bluetooth, ear, hands, keyboards, pictures, power, screen, size, updates
+import bluetooth, drive, ear, edge, hands, keyboards, media, pictures, power, screen, size, studio, updates
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path(os.environ.get('MAYA_FILES') or pathlib.Path.home()).resolve()
 HERS = HOME / 'Maya'
 FIRST = HERS / '.first.json'          # what was pasted in Terminal, until it has been used
 PICTURES = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp', '.avif', '.heic', '.heif', '.tif', '.tiff'}
-SOUNDS = {'.mp3', '.m4a', '.ogg', '.oga', '.wav', '.flac', '.opus', '.aac'}
-FILMS = {'.mp4', '.webm', '.mkv', '.mov', '.m4v', '.ogv'}
+SOUNDS = {'.mp3', '.m4a', '.ogg', '.oga', '.wav', '.flac', '.opus', '.aac', '.wma', '.aif', '.aiff'}
+FILMS = {'.mp4', '.webm', '.mkv', '.mov', '.m4v', '.ogv', '.avi', '.wmv', '.flv', '.mpg', '.mpeg', '.3gp'}
 TEXTS = {'.txt', '.md', '.csv', '.log', '.json', '.srt', '.ini', '.py', '.js', '.css', '.xml', '.html', '.htm', '.rtf'}
 QUIET = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -48,7 +49,7 @@ def listing(folder):
         out.append({'name': p.name, 'path': str(p.relative_to(HOME)), 'kind': kind_of(p), 'size': s.st_size, 'at': s.st_mtime})
     return sorted(out, key=lambda f: (f['kind'] != 'folder', f['name'].lower()))
 
-def media():
+def recordings():
     """Every sound and film of the user, folder by folder."""
     out = []
     for base, dirs, files in os.walk(HOME):
@@ -99,21 +100,28 @@ def unlock(enc, mac, ident, blob):
 
 class Stay(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a): return None
-def fetch(method, url, headers, body, follow, head=''):
+def fetch(method, url, headers, body, follow, head='', heard=None):
     """(status, text, location, problem). The number at the end of a problem is the Mac's, because brain.js knows those."""
     if not re.match(r'https?://', url): return 0, '', '', 'bad address'
     def read(r):
+        if heard and r.status == 200:   # word by word, see studio.py
+            a = studio.Answer(url)
+            for line in r:
+                new = a.take(line.decode('utf-8', 'replace').strip())
+                if new and not heard(new): break
+            return (*a.whole(), '', '')
         d = r.read(30_000_000)
         try: t = d.decode('utf-8')
         except UnicodeDecodeError: t = d.decode('latin-1')
         return r.status, t, r.headers.get('Location') or '', ''
+    if heard: url, body = studio.spoken(url, body)
     try:
         # says who it is: Cloudflare, where the sync service lives, turns Python's own name away
         q = urllib.request.Request(url, body.encode() if body else None, {'User-Agent': 'MayaOS/' + updates.mine(), **headers}, method=method)
         opener = urllib.request.build_opener() if follow else urllib.request.build_opener(Stay)
         # Haiku may search the web several times before it says anything
         # Gemini sends its answer in one go: a model that is silent for this long is stuck, and brain.js asks another
-        with opener.open(q, timeout=(150 if '@@picture' in head else 40) if ':generateContent' in url else 180 if url.endswith('/v1/messages') else 90 if follow else 12) as r: return read(r)
+        with opener.open(q, timeout=150 if heard else (150 if '@@picture' in head else 40) if ':generateContent' in url else 180 if url.endswith('/v1/messages') else 90 if follow else 12) as r: return read(r)
     except urllib.error.HTTPError as e:
         try: return read(e)
         except Exception as x: return 0, '', '', f'{x} (-1005)'
@@ -162,25 +170,31 @@ def join(name, word):
 
 class Maya:
     def __init__(self):
-        hands.m = bluetooth.m = ear.m = pictures.m = sys.modules[__name__]; bluetooth.tell = ear.tell = self.later
+        hands.m = bluetooth.m = ear.m = pictures.m = media.m = drive.m = sys.modules[__name__]; bluetooth.tell = ear.tell = media.tell = drive.tell = self.later
         self.http = threading.BoundedSemaphore(8)
         self.voice = self.warm = None; self.speaking = ''; self.loaded = False; self.active = True; self.net = self.cell = None; self.crashes = 0
         HERS.mkdir(parents=True, exist_ok=True, mode=0o700)
-        for n in ('Documents', 'Downloads', 'Pictures', 'Music'): (HOME / n).mkdir(exist_ok=True)
+        for n in ('Documents', 'Downloads', 'Pictures'): (HOME / n).mkdir(exist_ok=True)
+        media.begin()
         self.background(ear.unmute)   # in case the computer was switched off while she listened
         self.window = w = Gtk.Window(title='Maya')
         w.set_wmclass('maya', 'Maya'); w.set_decorated(False); w.set_default_size(1280, 800)
         w.override_background_color(Gtk.StateFlags.NORMAL, Gdk.RGBA(20/255, 25/255, 27/255, 1))
         c = WebKit2.UserContentManager(); c.register_script_message_handler('maya'); c.connect('script-message-received::maya', self.message)
+        # A word that only Maya's own page knows. The designs of Easel run in frames of the same window, and WebKit lets every
+        # frame call us; without this word nobody is heard (see mine).
+        self.word = secrets.token_hex(16); self.odd = 0
+        c.add_script(WebKit2.UserScript.new(f'window.MAYA_WORD = "{self.word}";', WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.START, None, None))
         s = WebKit2.Settings(allow_file_access_from_file_urls=True, media_playback_requires_user_gesture=False, enable_developer_extras=False,
                              enable_back_forward_navigation_gestures=False, enable_write_console_messages_to_stdout=bool(os.environ.get('MAYA_TEST')))
         x = WebKit2.WebContext.get_default(); x.set_spell_checking_languages(['en_GB', 'fr_FR']); x.set_spell_checking_enabled(True); self.printing = None
         self.web = v = WebKit2.WebView(user_content_manager=c, settings=s)
         v.set_background_color(Gdk.RGBA(20/255, 25/255, 27/255, 1))
         v.connect('script-dialog', self.dialog); v.connect('decide-policy', self.policy); v.connect('context-menu', self.menu)
-        v.connect('web-process-terminated', self.stopped)
+        v.connect('web-process-terminated', self.stopped); self.running = ''; self.unheard = 0; self.beating = False; self.dropped = set()
         w.add(v); w.connect('notify::is-active', self.focus); w.connect('delete-event', lambda *a: True)
         w.show_all(); w.fullscreen(); Maya.me = self; self.fit(); w.get_screen().connect('size-changed', lambda *a: self.fit()); self.open_page()
+        self.edge = edge.Edge(self); self.arrivals = media.Watch()
         GLib.timeout_add_seconds(30, self.tick); GLib.timeout_add_seconds(5, self.watch)
 
     def fit(self, n=None):
@@ -190,12 +204,31 @@ class Maya:
         n = size.keep(want); GLib.idle_add(lambda: self.fit(n) and False); return n
     def open_page(self): self.web.load_uri((HERE / 'web/index.html').as_uri())
     def stopped(self, *a):
-        self.crashes += 1; self.loaded = False; self.do_log('window: the page stopped and was opened again')
+        self.crashes += 1; self.loaded = False; self.running = ''; self.do_log('window: the page stopped and was opened again')
         GLib.timeout_add_seconds(min(30, self.crashes), lambda: self.open_page() and False)
+    def beat(self):
+        """A design or an app of the user whose program never ends holds up the whole page. While one runs, the page is asked every
+        five seconds whether it is there; after four questions without an answer it is opened anew, without that app."""
+        if not self.running: self.unheard = 0; self.beating = False; return False
+        if self.unheard >= 4:
+            name = self.running; self.running = ''; self.unheard = 0; self.beating = False
+            self.do_log(f'window: "{name}" held everything up and was stopped'); self.do_notify('Maya', f'“{name}” did not stop working, so it was closed.')
+            self.web.terminate_web_process(); return False
+        def heard(v, r):
+            try: v.evaluate_javascript_finish(r)
+            except GLib.Error: pass
+            self.unheard = 0
+        self.unheard += 1; self.web.evaluate_javascript('1', -1, None, None, None, heard)
+        return True
+    def mine(self, m):
+        if hmac.compare_digest(str(m.get('word') or ''), self.word): return True
+        self.odd += 1
+        if self.odd <= 20: print('refused: a question that is not from her page', file=sys.stderr)
+        return False
     def policy(self, v, d, kind):
         if kind == WebKit2.PolicyDecisionType.RESPONSE: return False
         u = d.get_navigation_action().get_request().get_uri()
-        if kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION and (u.startswith(('file:///', 'blob:', 'webkit-pdfjs-viewer:')) or u == 'about:blank'): return False
+        if kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION and (u.startswith(('file:///', 'blob:', 'webkit-pdfjs-viewer:')) or u in ('about:blank', 'about:srcdoc')): return False
         if re.match('https?://', u): self.do_web(u)
         d.ignore(); return True
     def menu(self, v, m, *a):   # copy and paste, but not "reload" and "back"
@@ -228,7 +261,7 @@ class Maya:
         if self.loaded: self.js('Brain.tick();0')
         return True
     def focus(self, *a):
-        self.active = self.window.is_active()
+        self.active = self.window.is_active() and not (getattr(self, 'edge', None) and self.edge.on)   # with only the corner in view she is not being read
         if self.loaded: self.call('OS.seen', self.active)
     def watch(self, now=False):
         def look():
@@ -245,7 +278,7 @@ class Maya:
     def dialog(self, v, d):
         if d.get_dialog_type() != WebKit2.ScriptDialogType.PROMPT: return True
         try:
-            m = json.loads(d.get_message()); out = getattr(self, 'ask_' + m['name'])(*m['args'])
+            m = json.loads(d.get_message()); out = getattr(self, 'ask_' + m['name'])(*m['args']) if self.mine(m) else None
         except Exception as e: self.do_log(f'question: {e!r}'); out = None
         d.prompt_set_text(json.dumps(out)); return True
     def path(self, name): return HERS / pathlib.PurePath(name).name
@@ -278,7 +311,7 @@ class Maya:
         except Exception: return {'kind': 'text', 'text': 'This picture could not be opened.'}
     def ask_find(self, folder, words):
         if inside(words).is_file() and shown(inside(words)): return str(inside(words).relative_to(HOME))
-        root = HOME / folder.capitalize() if folder and (HOME / folder.capitalize()).is_dir() else HOME
+        folder = media.moved(folder); root = HOME / folder.capitalize() if folder and (HOME / folder.capitalize()).is_dir() else HOME
         want = [w for w in re.split(r'\W+', words.lower()) if w]
         best = None
         for base, dirs, files in os.walk(root):
@@ -291,7 +324,7 @@ class Maya:
         if words:
             hit = self.ask_find(folder, words)
             return f'It is open at the right: {pathlib.PurePath(hit).name}' if hit else 'No file has a name like that. The list of files is open at the right.'
-        names = [f['name'] for f in listing(inside(folder.capitalize() if folder else ''))]
+        names = [f['name'] for f in listing(inside(media.moved(folder).capitalize() if folder else ''))]
         return 'They are at the right of the screen now. ' + (f'{len(names)} there, such as: ' + '; '.join(names[:20]) if names else 'The folder is empty.')
     def ask_volume(self):
         m = re.search(r'([\d.]+)', run('wpctl', 'get-volume', '@DEFAULT_AUDIO_SINK@', wait=3).stdout)
@@ -311,15 +344,34 @@ class Maya:
     def ask_fonts(self): return sorted({f.get_name() for f in self.window.get_pango_context().list_families() if not f.get_name().startswith('.')})
     def ask_clipboard(self): return Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).wait_for_text()
     def do_pdf(self, path, size, text): p = inside(path); self.paper(free_name(p.with_name(re.sub(r'\.(docx|odt|rtf|txt|md|doc)$', '', p.name) + '.pdf')), size, text)
-    def ask_media(self): return media()
+    # Easel keeps a file for each design (easel-…), each app made of one (app-…) and what that app remembers (kept-…)
+    def ask_drawer(self, kind):
+        out = []
+        for p in HERS.glob(f'{kind}-*.json') if kind in ('easel', 'app') else []:
+            try: d = json.loads(read_text_all(p)); d['id'] = p.stem[len(kind) + 1:]; out.append(d)
+            except (OSError, ValueError, TypeError) as e: self.do_log(f'{p.name}: {e}')
+        return sorted(out, key=lambda d: -(d.get('at') or 0))
+    def ask_discard(self, name):
+        if re.fullmatch(r'(easel|app|kept)-[\w-]+\.json', name): self.path(name).unlink(missing_ok=True)
+    def ask_media(self): return recordings()
 
     # ---- messages
     def message(self, c, r):
         try:
-            m = json.loads(r.get_js_value().to_string()); getattr(self, 'do_' + m['name'])(*m['args'])
+            m = json.loads(r.get_js_value().to_string())
+            if self.mine(m): getattr(self, 'do_' + m['name'])(*m['args'])
         except Exception as e: self.do_log(f'message: {e!r}')
     def do_loaded(self):
-        self.loaded = True; self.background(bluetooth.start); updates.works(); self.focus(); self.watch(True); GLib.timeout_add_seconds(5, lambda: self.tick() and False)
+        self.loaded = True; self.repaired(); self.background(bluetooth.start); updates.works(); self.focus(); self.watch(True); GLib.timeout_add_seconds(5, lambda: self.tick() and False)
+    def repaired(self):
+        """What the check before the start found (system/repair/fsck). Said once."""
+        p, told = pathlib.Path("/run/maya-repair"), pathlib.Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "maya-repair-told")
+        try:
+            n = int(p.read_text())
+            if not n or told.exists(): return
+            told.touch(); self.do_log(f'repair: {n}')
+            self.do_notify('Maya OS', 'Part of the stick was damaged. It was repaired at the start; your files were not touched.' if n in (1, 2, 3) else 'Part of the stick is damaged and could not be repaired at the start. Copy what matters to you to another place, and ask Maya what to do.')
+        except (OSError, ValueError): pass
     def do_firstDone(self, left):
         if any(json.loads(left).values()): keep(FIRST, left)
         else: FIRST.unlink(missing_ok=True)
@@ -329,12 +381,25 @@ class Maya:
         keep(p, old + GLib.DateTime.new_now_local().format('%F %T') + '  ' + str(line) + '\n')
     def do_http(self, ident, method, url, headers, body, follow):
         def go():
+            head = json.loads(headers); draw = head.pop('X-Maya-Draw', ''); heard = None
+            if draw:   # Easel sees the answer while it is written; what comes is handed on a few times a second
+                part = []; last = [0.0]; start = [True]
+                def heard(new):
+                    part.append(new); now = time.monotonic()
+                    if now - last[0] > .15: last[0] = now; self.later('OS.got', 'drawn', [draw, ''.join(part), start[0]]); part.clear(); start[0] = False
+                    return draw not in self.dropped
             seen = '@@picture' if '"data":"@@picture-' in body else ''   # a page full of words takes longer to write down
             whole = pictures.put_in(body) if seen else ear.put_in(body) if ':generateContent' in url else body
-            with self.http: out = fetch(method, url, json.loads(headers), whole, follow, seen)
+            with self.http: out = fetch(method, url, head, whole, follow, seen, heard)
             self.later('OS.done', ident, *out)
         self.background(go)
-    def do_notify(self, title, text): subprocess.Popen(['notify-send', '-a', 'Maya', '--', title, html.escape(text)], **QUIET)
+    def do_drop(self, draw): self.dropped.add(draw)   # the user pressed Stop
+    def do_running(self, name):
+        self.running = str(name)[:60]
+        if self.running and not self.beating: self.beating = True; self.unheard = 0; GLib.timeout_add_seconds(5, self.beat)
+    def do_shape(self, rects, hold): self.edge.shape(rects, hold)
+    def do_edgeOff(self): self.edge.hide()
+    def do_notify(self, title, text, soft=False): subprocess.Popen(['notify-send', '-a', 'Maya', *(['-u', 'low'] if soft else []), '--', title, html.escape(text)], **QUIET)
     def do_web(self, url):
         if url and re.match(r'https?://', url): subprocess.Popen(['/usr/lib/maya/web-browser', url], start_new_session=True, **QUIET)
         else: subprocess.Popen(['/usr/lib/maya/web-browser'], start_new_session=True, **QUIET)
@@ -356,7 +421,8 @@ class Maya:
             self.later('OS.got', 'quill', [ident, r])
         self.background(go)
     HANDS = {'files': hands.find, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'battery': power.battery_words, 'stick': power.stick, 'stickWords': power.stick_words, 'windows': hands.windows, 'elsewhere': hands.elsewhere, 'stations': hands.stations,
-             'screen': screen.change, 'screenNow': screen.now, 'sizeNow': size.now, 'size': lambda size=None: Maya.me.resize(size), 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.leave, 'btForget': bluetooth.forget, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose}
+             'screen': screen.change, 'screenNow': screen.now, 'sizeNow': size.now, 'size': lambda size=None: Maya.me.resize(size), 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.leave, 'btForget': bluetooth.forget, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose, 'letters': studio.letters,
+             'driveState': drive.state, 'driveKey': drive.key, 'driveDropKey': drive.forget_key, 'driveConnect': drive.connect, 'driveStop': drive.stop, 'driveForget': drive.forget, 'driveLook': drive.look, 'driveFetch': drive.fetch, 'driveSend': drive.send}
     def do_hand(self, ident, name, args):   # slow things for hands.js; the answer comes back as OS.got('hand', …)
         def go():
             try: r = self.HANDS[name](**args)
@@ -366,7 +432,7 @@ class Maya:
     def do_btAnswer(self, yes): bluetooth.answer(yes)
     def do_listen(self): self.background(ear.start)
     def do_deaf(self): ear.stop()
-    def do_front(self): self.background(hands.windows, 'show_maya')
+    def do_front(self): self.edge.hide(); self.background(hands.windows, 'show_maya')
     def do_news(self): self.background(lambda: self.later('OS.got', 'news', updates.news()))
     def do_update(self):
         def go():

@@ -1,0 +1,254 @@
+"""Google Drive, beside the user's own files. The key is the user's own (type "Desktop app", made at Google), and the leave is
+narrow on purpose: drive.readonly sees and fetches everything, drive.file touches only what Maya put there herself. So nothing
+that is in the Drive already can be changed or deleted from here, whoever asks. What is opened is fetched to Downloads."""
+import base64, hashlib, http.server, json, mimetypes, os, pathlib, re, secrets, shutil, threading, time, urllib.error, urllib.parse, urllib.request
+import hands, media
+m = None        # maya.py itself
+tell = None     # tells the page how far something is
+TEST = os.environ.get('MAYA_GOOGLE', '')   # a pretend Google, for the tests
+SIGN = TEST + '/auth' if TEST else 'https://accounts.google.com/o/oauth2/v2/auth'
+TOKEN = TEST + '/token' if TEST else 'https://oauth2.googleapis.com/token'
+REVOKE = TEST + '/revoke' if TEST else 'https://oauth2.googleapis.com/revoke'
+API = TEST + '/drive/v3' if TEST else 'https://www.googleapis.com/drive/v3'
+UPLOAD = TEST + '/upload/drive/v3' if TEST else 'https://www.googleapis.com/upload/drive/v3'
+SCOPES = ('https://www.googleapis.com/auth/drive.readonly', 'https://www.googleapis.com/auth/drive.file')
+FOLDER, GOOGLE = 'application/vnd.google-apps.folder', 'application/vnd.google-apps.'
+# what Google's own kinds of files become when they are fetched
+AS = {'document': ('.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'), 'spreadsheet': ('.pdf', 'application/pdf'), 'presentation': ('.pdf', 'application/pdf'), 'drawing': ('.pdf', 'application/pdf')}
+FIELDS = 'id,name,mimeType,size,modifiedTime,webViewLink,shortcutDetails(targetId,targetMimeType)'
+HERE = 'From Maya'     # her folder in the Drive
+class No(Exception): pass
+
+# ------------------------------------------------------------ the key and the leave
+def book(): return pathlib.Path(os.environ.get('XDG_CONFIG_HOME') or m.HOME / '.config') / 'maya' / 'drive.json'
+def kept():
+    try: return json.loads(book().read_text())
+    except (OSError, ValueError): return {}
+def keep(**more):
+    p = book(); p.parent.mkdir(parents=True, exist_ok=True, mode=0o700); d = {**kept(), **more}; t = p.with_suffix('.new')
+    with open(os.open(t, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as f: json.dump({k: v for k, v in d.items() if v}, f)
+    os.replace(t, p)
+def keyfile(text):
+    """(id, secret) from the file that Google gives, or from both pasted one after the other."""
+    if '"web"' in text and '"installed"' not in text: raise No('This key is for a website. Google has to make one of the type “Desktop app”.')
+    i = re.search(r'\d+-[\w-]+\.apps\.googleusercontent\.com', text); s = re.search(r'"client_secret"\s*:\s*"([^"]+)"', text) or re.search(r'\b(GOCSPX-[\w-]+)', text)
+    if not i: raise No('There is no key in this. It is in the file that Google gave you, whose name begins with client_secret.')
+    if not s: raise No('The first half is there, but not the secret, which begins with GOCSPX-.')
+    return i[0], s[1]
+def files():
+    """Files that look like the key, in the places where one would be."""
+    out = []
+    for d in (m.HOME / 'Downloads', m.HOME / 'Documents', m.HOME):
+        try: here = sorted(d.glob('*.json'), key=lambda p: -p.stat().st_mtime)
+        except OSError: continue
+        for p in here[:40]:
+            try:
+                if p.stat().st_size < 5000 and '.apps.googleusercontent.com' in p.read_text(errors='replace'): out.append(hands.rel(p))
+            except OSError: pass
+    return out[:3]
+def state():
+    k = kept(); return {'key': bool(k.get('id')), 'on': bool(k.get('refresh')), 'who': k.get('who', ''), 'files': [] if k.get('id') else files(), 'waiting': bool(wait), 'problem': k.get('ended', '')}
+def key(path='', text=''):
+    try:
+        if path:
+            p = m.inside(path)
+            if not p.is_file() or p.stat().st_size > 20000: raise No('That file could not be read.')
+            text = p.read_text(errors='replace')
+        i, s = keyfile(str(text)); k = kept()
+        if i != k.get('id'): keep(id=i, secret=s, refresh='', who='', ended='')
+        else: keep(secret=s, ended='')
+        return ''
+    except No as e: return str(e)
+    except OSError as e: return f'That file could not be read: {e.strerror}.'
+def forget():
+    """Tells Google that the leave is over, and forgets it here. The key stays, to connect again."""
+    k = kept(); lease.clear()
+    try:
+        if k.get('refresh'): urllib.request.urlopen(REVOKE, urllib.parse.urlencode({'token': k['refresh']}).encode(), timeout=12).close()
+    except OSError: pass
+    keep(refresh='', who='', ended=''); return ''
+def forget_key(): forget(); book().unlink(missing_ok=True); return ''
+
+wait = None   # the small server that listens for Google's answer, while the user is on Google's page
+PAGE = '<!doctype html><meta charset="utf-8"><title>Maya</title><body style="font:18px/1.6 sans-serif;background:#101719;color:#dfe7e7;display:grid;place-items:center;height:90vh;text-align:center"><div><h1 style="font-weight:400">%s</h1><p>%s</p></div>'
+def connect():
+    """Opens Google's page in the browser, and waits here for its answer. '' when it is done, or what went wrong."""
+    global wait
+    k = kept()
+    if not k.get('id'): return 'The key from Google comes first.'
+    stop(); state_, proof, got = secrets.token_urlsafe(24), secrets.token_urlsafe(64), {}
+    class Ear(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            q = {a: b[0] for a, b in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
+            fits = secrets.compare_digest(q.get('state', '').encode(), state_.encode()) and ('code' in q or 'error' in q)
+            if fits and not got: got.update(q)
+            t = PAGE % (('Google has answered', 'You can close this page. Maya goes on from here.') if fits else ('Nothing to see here', '')); self.send_response(200 if fits else 404)
+            self.send_header('Content-Type', 'text/html; charset=utf-8'); self.send_header('Connection', 'close'); self.end_headers(); self.wfile.write(t.encode())
+    s = http.server.HTTPServer(('127.0.0.1', 0), Ear); s.timeout = 1; wait = s; back = f'http://127.0.0.1:{s.server_address[1]}'
+    page = SIGN + '?' + urllib.parse.urlencode({'client_id': k['id'], 'redirect_uri': back, 'response_type': 'code', 'scope': ' '.join(SCOPES), 'state': state_, 'access_type': 'offline', 'prompt': 'consent',
+        'code_challenge': base64.urlsafe_b64encode(hashlib.sha256(proof.encode()).digest()).rstrip(b'=').decode(), 'code_challenge_method': 'S256'})
+    m.GLib.idle_add(lambda: m.Maya.me.do_web(page) and False); end = time.monotonic() + 600
+    try:
+        while not got and wait is s and time.monotonic() < end: s.handle_request()
+    finally:
+        s.server_close(); mine = wait is s
+        if mine: wait = None
+    if not got: return 'No answer came from Google’s page. Press Connect to try again.' if mine else 'stopped'
+    if 'error' in got: return 'You said no on Google’s page, so nothing is connected.' if got['error'] == 'access_denied' else f'Google refused: {got["error"][:80]}.'
+    try:
+        r = token({'grant_type': 'authorization_code', 'code': got['code'], 'redirect_uri': back, 'code_verifier': proof})
+        if not all(x in r.get('scope', '').split() for x in SCOPES): return 'Google’s page has two boxes, one to see your files and one to add new ones. Both are needed. Press Connect and tick both.'
+        if not r.get('refresh_token'): return 'Google gave no lasting leave. Press Connect to try again.'
+        keep(refresh=r['refresh_token'], ended=''); who = api('/about?fields=user(emailAddress)')['user'].get('emailAddress', ''); keep(who=who); return ''
+    except No as e: return str(e)
+def stop():
+    global wait
+    wait = None; return ''
+
+# ------------------------------------------------------------ asking Google
+lease, gate = {}, threading.Lock()   # the hour's pass, only in memory
+def token(ask):
+    k = kept()
+    try:
+        with urllib.request.urlopen(TOKEN, urllib.parse.urlencode({'client_id': k.get('id', ''), 'client_secret': k.get('secret', ''), **ask}).encode(), timeout=25) as a: r = json.loads(a.read(200_000))
+    except urllib.error.HTTPError as e:
+        try: why = json.loads(e.read(20_000)).get('error', '')
+        except ValueError: why = ''
+        if why == 'invalid_grant' and ask['grant_type'] == 'refresh_token':
+            w = 'Google has ended the connection. That happens when it was taken back at Google, or after seven days while the app there is still “in testing”.'; keep(refresh='', ended=w); raise No(w + ' It can be connected again in Google Drive, under Documents.')
+        raise No('Google does not accept the key. Look whether both halves belong together.' if why in ('invalid_client', 'unauthorized_client') else f'Google said no ({why or e.code}).')
+    except OSError: raise No('Google could not be reached. Is this computer connected to the internet?')
+    lease.update(word=r['access_token'], until=time.monotonic() + int(r.get('expires_in', 3600)) - 90); return r
+def word(fresh=False):
+    with gate:
+        k = kept()
+        if not k.get('refresh'): raise No('Google Drive is not connected yet. It is under Documents, Google Drive.')
+        if fresh or lease.get('until', 0) < time.monotonic(): token({'grant_type': 'refresh_token', 'refresh_token': k['refresh']})
+        return lease['word']
+def ask(url, data=None, head=None, method=None, wait=40):
+    """An open answer. Tries again when the pass has run out, or when Google is busy."""
+    for n in range(4):
+        q = urllib.request.Request(url, data, {'Authorization': 'Bearer ' + word(n and fresh), **(head or {})}, method=method)
+        try: return urllib.request.urlopen(q, timeout=wait)
+        except urllib.error.HTTPError as e:
+            if e.code == 308: return e   # an upload that goes on
+            try: d = json.loads(e.read(50_000))['error']; why = (d.get('errors') or [{}])[0].get('reason', '')
+            except (ValueError, KeyError, TypeError, AttributeError): why = ''
+            fresh = e.code == 401
+            if n < 3 and (fresh and not n or e.code >= 500 or e.code == 429 or 'ateLimit' in why): time.sleep(0 if fresh else 1.5 * 2 ** n); continue
+            raise No({'accessNotConfigured': 'The Google Drive API is not switched on yet for your key. Switch it on at Google (APIs, Google Drive API, Enable) and wait a minute.', 'exportSizeLimitExceeded': 'This one is too large for Google to hand over. It opens in the browser.', 'cannotDownloadFile': 'Its owner does not let anyone download it. It opens in the browser.', 'cannotExportFile': 'Its owner does not let anyone download it. It opens in the browser.', 'storageQuotaExceeded': 'Your Google Drive is full.', 'notFound': 'It is not in the Drive any more.'}.get(why) or ('It is not in the Drive any more.' if e.code == 404 else f'Google Drive said no ({why or e.code}).'))
+        except OSError as e: raise No('Google could not be reached. Is this computer connected to the internet?')
+def api(path, data=None, **more):
+    with ask(API + path, json.dumps(data).encode() if data is not None else None, {'Content-Type': 'application/json'} if data is not None else None, **more) as a: return json.loads(a.read(20_000_000))
+
+# ------------------------------------------------------------ looking
+def plain(f):
+    s = f.get('shortcutDetails') or {}; kind = s.get('targetMimeType') or f['mimeType']; name = f['name']; k = 'folder' if kind == FOLDER else ''
+    if not k and kind.startswith(GOOGLE): k = kind[len(GOOGLE):]; k = {'document': 'Google Docs', 'spreadsheet': 'Google Sheets', 'presentation': 'Google Slides', 'form': 'Google Forms'}.get(k, 'Google ' + k)
+    return {'id': s.get('targetId') or f['id'], 'name': name, 'kind': k or m.kind_of(pathlib.Path('/proc/none') / re.sub(r'[/\0]', '-', name)), 'mime': kind, 'size': int(f.get('size') or 0), 'at': f.get('modifiedTime', '')[:16], 'link': f.get('webViewLink', '')}
+def quote(t): return "'" + str(t).replace('\\', '\\\\').replace("'", "\\'") + "'"
+def rows(q, order, most=300):
+    out, page = [], ''
+    while len(out) < most:
+        r = api('/files?' + urllib.parse.urlencode({'q': q, 'orderBy': order, 'pageSize': min(100, most), 'fields': f'nextPageToken,files({FIELDS})', 'supportsAllDrives': 'true', 'includeItemsFromAllDrives': 'true', **({'pageToken': page} if page else {})}))
+        out += [plain(f) for f in r.get('files', [])]; page = r.get('nextPageToken')
+        if not page: break
+    return out[:most], bool(page)
+def look(where='', words=''):
+    """{'list', 'more'} or {'problem'}. where: '' the top, 'shared', 'recent', or the number of a folder."""
+    try:
+        w = str(words).strip()
+        if w:
+            each = [x for x in re.split(r'\s+', w) if x][:8]; names, more = rows(' and '.join(f'name contains {quote(x)}' for x in each) + ' and trashed = false', 'modifiedTime desc', 100)
+            if len(names) < 30:   # then those that have the words inside; Google sorts these by how well they fit
+                seen = {f['id'] for f in names}; r = api('/files?' + urllib.parse.urlencode({'q': f'fullText contains {quote(w)} and trashed = false', 'pageSize': 40, 'fields': f'files({FIELDS})', 'supportsAllDrives': 'true', 'includeItemsFromAllDrives': 'true'})); names += [f for f in map(plain, r.get('files', [])) if f['id'] not in seen]
+            return {'list': names, 'more': more}
+        if where == 'recent': a, more = rows(f'trashed = false and mimeType != {quote(FOLDER)}', 'viewedByMeTime desc,modifiedTime desc', 40); return {'list': a, 'more': False}
+        a, more = rows('sharedWithMe = true and trashed = false', 'sharedWithMeTime desc', 200) if where == 'shared' else rows(f'{quote(where or "root")} in parents and trashed = false', 'folder,name_natural')
+        return {'list': a, 'more': more}
+    except No as e: return {'problem': str(e)}
+
+# ------------------------------------------------------------ fetching
+def copies():
+    try: return json.loads((book().parent / 'drive-copies.json').read_text())
+    except (OSError, ValueError): return {}
+def safe(name): return hands.tidy(re.sub(r'\s+', ' ', name)) or 'From Drive'
+def fetch(id):
+    """{'path', 'words'} or {'problem', 'link'}. A copy that was fetched before is used again, unless the one in the Drive is newer."""
+    link = ''
+    try:
+        f = plain(api(f'/files/{urllib.parse.quote(str(id), safe="")}?fields={FIELDS}&supportsAllDrives=true')); link = f['link']
+        if f['kind'] == 'folder': return {'problem': f'“{f["name"]}” is a folder.'}
+        all_ = copies(); old = all_.get(f['id']) or {}
+        if old.get('at') == f['at']:
+            for p in (m.HOME / old['path'], m.HOME / 'Media' / pathlib.PurePath(old['path']).name):
+                if p.is_file(): return {'path': hands.rel(p), 'name': p.name, 'had': True}
+        name = safe(f['name']); own = f['mime'].startswith(GOOGLE)
+        if own:
+            how = AS.get(f['mime'][len(GOOGLE):])
+            if not how: raise No('This kind of file only opens in the browser.')
+            url = f'{API}/files/{f["id"]}/export?' + urllib.parse.urlencode({'mimeType': how[1]}); name = (name[:-len(how[0])] if name.lower().endswith(how[0]) else name) + how[0]
+        else:
+            url = f'{API}/files/{f["id"]}?alt=media&supportsAllDrives=true'
+            if f['size'] + 300e6 > shutil.disk_usage(m.HOME).free: raise No(f'There is not enough room on the stick for it ({hands.size(f["size"])}).')
+        d = m.HOME / 'Downloads'; d.mkdir(exist_ok=True); t = d / f'.drive-{secrets.token_hex(6)}'; n = 0; told = time.monotonic()
+        try:
+            with ask(url, wait=120 if own else 40) as a, open(t, 'wb') as o:
+                while b := a.read(262144):
+                    o.write(b); n += len(b)
+                    if time.monotonic() - told > .4: told = time.monotonic(); tell('OS.got', 'driveAt', [f['id'], n, f['size']])
+            if not own and f['size'] and n != f['size']: raise No('The connection broke off before all of it was here.')
+            p = m.free_name(d / name)
+            if media.fits(name): (m.HOME / 'Media').mkdir(exist_ok=True); p = m.free_name(m.HOME / 'Media' / name)
+            os.rename(t, p)
+        except OSError as e: raise No(f'It could not be kept: {e.strerror}.' if getattr(e, 'errno', 0) in (28, 30, 122) else 'The connection broke off before all of it was here.')
+        finally: t.unlink(missing_ok=True)
+        all_ = copies(); all_[f['id']] = {'at': f['at'], 'path': hands.rel(p)}; all_ = dict(list(all_.items())[-500:]); c = book().parent / 'drive-copies.json'; c.with_suffix('.new').write_text(json.dumps(all_)); os.replace(c.with_suffix('.new'), c)
+        return {'path': hands.rel(p), 'name': p.name, 'had': False}
+    except No as e: return {'problem': str(e), 'link': link if re.match(r'https://(docs|drive)\.google\.com/', link) else ''}
+
+# ------------------------------------------------------------ adding
+def nest():
+    """Her folder. It carries a mark, because the leave to add files only holds in a folder that she made."""
+    r = api('/files?' + urllib.parse.urlencode({'q': "appProperties has {key='maya' and value='folder'} and trashed = false", 'fields': 'files(id)'})).get('files')
+    return r[0]['id'] if r else api('/files?fields=id', {'name': HERE, 'mimeType': FOLDER, 'appProperties': {'maya': 'folder'}})['id']
+def send(paths):
+    """Adds copies to the folder "From Maya" in the Drive. A name that is taken there gets a number; nothing is replaced."""
+    done, bad = [], []
+    try:
+        todo = []
+        for x in list(paths)[:50]:
+            p = hands.there(x)
+            if isinstance(p, str): bad.append(p)
+            elif p.is_dir(): bad.append(f'{p.name} is a folder; only files can be added, so name the files in it.')
+            else: todo.append(p)
+        if not todo: return ' '.join(bad) or 'Which file?'
+        home = nest(); have = {f['name'].lower() for f in rows(f'{quote(home)} in parents and trashed = false', 'name', 1000)[0]}
+        for i, p in enumerate(todo):
+            name, n = p.name, 2
+            while name.lower() in have: name = f'{p.stem} {n}{p.suffix}'; n += 1
+            try: put(p, name, home); have.add(name.lower()); done.append(name)
+            except No as e: bad.append(f'{p.name}: {e}')
+            except OSError as e: bad.append(f'{p.name}: {e.strerror or "the connection broke off"}.')
+    except No as e: bad.append(str(e))
+    return (f'In the Drive now, in the folder “{HERE}”: ' + '; '.join(done) + '. ' if done else '') + ('Not added: ' + ' '.join(bad) if bad else '')
+def put(p, name, home):
+    total = p.stat().st_size; kind = mimetypes.guess_type(p.name)[0] or 'application/octet-stream'
+    with ask(f'{UPLOAD}/files?uploadType=resumable&fields=id', json.dumps({'name': name, 'parents': [home]}).encode(), {'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': kind, 'X-Upload-Content-Length': str(total)}) as a: to = a.headers['Location']
+    at, bad, step, told = 0, 0, 4 * 1024 * 1024, 0
+    with open(p, 'rb') as f:
+        while True:
+            f.seek(at); b = f.read(step)
+            try:
+                with ask(to, b, {'Content-Range': f'bytes {at}-{at + len(b) - 1}/{total}' if total else 'bytes */0'}, 'PUT', 180) as a:
+                    if a.status in (200, 201): return
+                    r = re.search(r'-(\d+)$', a.headers.get('Range') or ''); at = int(r[1]) + 1 if r else 0
+            except No:
+                bad += 1
+                if bad > 3: raise
+                time.sleep(2 * bad)
+                with ask(to, b'', {'Content-Range': f'bytes */{total}'}, 'PUT') as a:   # how much has arrived?
+                    if a.status in (200, 201): return
+                    r = re.search(r'-(\d+)$', a.headers.get('Range') or ''); at = int(r[1]) + 1 if r else 0
+            tell('OS.got', 'driveAt', ['up', at, total])

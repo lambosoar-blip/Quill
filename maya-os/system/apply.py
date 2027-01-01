@@ -24,7 +24,7 @@ if now.exists():
     if ctypes.CDLL(None, use_errno=True).syscall(316, -100, os.fsencode(now), -100, os.fsencode(new), 2): sys.exit(os.strerror(ctypes.get_errno()))   # renameat2, exchange
 else: new.rename(now)
 os.sync()
-# The start-up menu, on sticks made before 1.4: no driver for NVIDIA, on which some laptops stop, and a line more.
+# The start-up menu. 1.4: no driver for NVIDIA, on which some laptops stop, and a line more. 1.7: the stick is checked before it is opened.
 menu = root / 'boot/grub/grub.cfg'
 def settle():
     """The first program on the stick reads the files without the notes that Linux keeps of recent changes. Holding the
@@ -38,19 +38,38 @@ def settle():
     try: fcntl.ioctl(d, 0xC0045877, 0); fcntl.ioctl(d, 0xC0045878, 0)   # FIFREEZE, FITHAW
     except OSError as e: print('settle:', e, file=sys.stderr)
     os.kill(child, 9); os.waitpid(child, 0); os.close(d)
-def better(text):
-    """None when it is not the menu we know, or up to date."""
-    e = re.findall(r"^menuentry '([^']*)' \{\n(.*?)^\}\n?", text, re.M | re.S)
-    if 'modprobe.blacklist=nouveau' in text or [n for n, _ in e] != ['Maya OS', 'Maya OS, simple picture']: return
-    a, b = e[0][1], e[1][1]
-    if a.count(' ro rootwait ') != 1 or b.count(' nomodeset efi=noruntime ') != 1: return
-    return text.replace(a, a.replace(' ro rootwait ', ' ro rootwait modprobe.blacklist=nouveau ')).rstrip('\n') + "\nmenuentry 'Maya OS, simple picture for a PC' {\n  set gfxpayload=1920x1080,1920x1200,2560x1440,1680x1050,1600x900,1366x768,1440x900,1280x800,keep\n" + b.replace(' efi=noruntime ', ' ') + '}\n'
+KNOWN = ['Maya OS', 'Maya OS, simple picture', 'Maya OS, simple picture for a PC']
+def better(text, check):
+    """The menu brought to what system/grub.cfg says, or None when it is that already or not one we know. Lines that start
+    the stick today stay in it as they are: the check is added to the first one only, and there is one without it."""
+    def entries(t): return re.findall(r"^menuentry '([^']*)' \{\n(.*?)^\}\n?", t, re.M | re.S)
+    was, e = text, entries(text)
+    if 'modprobe.blacklist=nouveau' not in text and [n for n, _ in e] == KNOWN[:2] and e[0][1].count(' ro rootwait ') == 1 and e[1][1].count(' nomodeset efi=noruntime ') == 1:   # before 1.4
+        a, b = e[0][1], e[1][1]
+        text = text.replace(a, a.replace(' ro rootwait ', ' ro rootwait modprobe.blacklist=nouveau ')).rstrip('\n') + "\nmenuentry 'Maya OS, simple picture for a PC' {\n  set gfxpayload=1920x1080,1920x1200,2560x1440,1680x1050,1600x900,1366x768,1440x900,1280x800,keep\n" + b.replace(' efi=noruntime ', ' ') + '}\n'; e = entries(text)
+    if check and 'maya-repair' not in text and [n for n, _ in e] == KNOWN and 'fallback' not in text:   # before 1.7
+        a = e[0][1]; line = re.findall(r'^  initrd /boot/initrd\.img-[\w.-]+\n', a, re.M)
+        if len(line) == 1 and a.count(' ro rootwait ') == 1:
+            b = a.replace(line[0], f"  if [ -f /boot/maya-repair.cpio ]; then\n  {line[0][:-1]} /boot/maya-repair.cpio\n  else\n  {line[0]}  fi\n")
+            text = text.replace("menuentry 'Maya OS' {\n" + a, "set fallback=4\nmenuentry 'Maya OS' {\n" + b).rstrip('\n') + "\nmenuentry 'Maya OS, check and repair the stick' {\n" + b.replace(' ro rootwait ', ' ro rootwait maya.check ') + "}\nmenuentry 'Maya OS, without the check' {\n" + a + '}\n'
+    return text if text != was else None
+def lay(p, data):   # whole or not at all
+    t = p.with_name('.' + p.name + '.new')
+    with open(t, 'wb') as f: f.write(data); f.flush(); os.fsync(f.fileno())
+    os.chmod(t, 0o644); os.replace(t, p)
 try:
-    text = better(menu.read_text()) if menu.exists() else None
-    if text:
-        t = menu.with_name('.grub.new'); t.write_text(text)
-        with open(t, 'rb') as f: os.fsync(f.fileno())
-        os.replace(t, menu); settle()
+    # First the archive that checks the stick, and only when it lies there, whole, the menu that names it.
+    extra = here / 'boot/maya-repair.cpio'; there = root / 'boot' / extra.name; moved = False
+    if extra.exists() and menu.parent.is_dir():
+        d = extra.read_bytes()
+        if not there.exists() or there.read_bytes() != d: lay(there, d); moved = True
+    if moved: settle()
+    text = better(menu.read_text(), there.exists()) if menu.exists() else None
+    if text: lay(menu, text.encode()); moved = True
+    if moved: settle()
+    if str(root) == '/':   # a whole check every forty starts, because damage is not always noticed when it happens
+        disk = subprocess.run(['findmnt', '-no', 'SOURCE', '/'], capture_output=True, text=True).stdout.strip()
+        if disk.startswith('/dev/'): subprocess.run(['tune2fs', '-c', '40', disk], stdout=sys.stderr)
 except OSError as e: print('menu:', e, file=sys.stderr)
 # Parts of Ubuntu that the first image lacks, as proper packages, so that they get their security updates too. From this
 # folder when they fit what is on the stick; else fresh from Ubuntu. Without them only Bluetooth, reading PDFs, the firewall, the Terminal and an iPhone's own kind of photo are missing.

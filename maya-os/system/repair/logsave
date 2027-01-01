@@ -1,0 +1,5 @@
+#!/bin/sh
+# Ubuntu's start-up runs its check through this; image 1.0 has neither. Without it the start would stop. Never fails, see fsck.
+while [ "${1#-}" != "$1" ]; do shift; done
+shift; "$@"
+exit 0

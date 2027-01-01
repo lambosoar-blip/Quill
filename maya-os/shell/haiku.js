@@ -12,9 +12,9 @@ var WEATHER = { name: 'weather', description: 'The weather forecast for a town, 
 var LOOK = '\n\nSEARCHING\nYour training data ends well before today\u2019s date. Records, office holders, prices, versions, rules and anything \u201clatest\u201d may have changed since then, so search for those before you answer, even when you feel sure. Facts that can\u2019t change need no search. Each search costs the user a cent, so do not search twice for the same thing. ' +
   'Do not write numbers of sources; the app adds them.';
 
-function post(body, done) {
-  var env = OS.env || {};
-  B.http('POST', env.claude || 'https://api.anthropic.com/v1/messages', { 'Content-Type': 'application/json', 'x-api-key': B.settings().claude, 'anthropic-version': '2026-10-21' }, JSON.stringify(body), true, done);
+function post(body, done) {   // body.draw: the answer is wanted while it is written (Easel); Anthropic does not see that word
+  var env = OS.env || {}, draw = body.draw; if (draw) { body = Object.assign({}, body); delete body.draw; }
+  B.http('POST', env.claude || 'https://api.anthropic.com/v1/messages', Object.assign({ 'Content-Type': 'application/json', 'x-api-key': B.settings().claude, 'anthropic-version': '2026-10-21' }, draw ? { 'X-Maya-Draw': draw } : {}), JSON.stringify(body), true, done);
 }
 function small(s) {   // Gemini writes types in capitals
   if (Array.isArray(s)) return s.map(small); if (!s || typeof s !== 'object') return s;
@@ -24,7 +24,7 @@ function strict(s) {   // for an answer that must have this shape and nothing el
   s = small(s); (function go(x) { if (!x || typeof x !== 'object') return; if (x.type === 'object') { x.additionalProperties = false; Object.keys(x.properties).forEach(function (k) { go(x.properties[k]); }); } if (x.items) go(x.items); })(s); return s;
 }
 function shape(body, light) {
-  var out = { model: MODEL, max_tokens: 16000, output_config: { effort: light ? 'low' : 'medium' } }, g = body.generationConfig || {};
+  var g = body.generationConfig || {}, out = { model: MODEL, max_tokens: Math.max(16000, g.maxOutputTokens || 0), output_config: { effort: light ? 'low' : 'medium' } }; if (body.draw) out.draw = body.draw;
   var system = body.systemInstruction ? body.systemInstruction.parts[0].text : '', list = body.tools && body.tools[0].functionDeclarations;
   if (list) {
     out.tools = [SEARCH, WEATHER].concat(list.filter(function (t) { return t.name !== 'search_web'; }).map(function (t) { return { name: t.name, description: t.description, input_schema: small(t.parameters) }; }));
@@ -33,7 +33,7 @@ function shape(body, light) {
     // What stays the same from one message to the next is kept ready for five minutes at a tenth of the price.
     var cut = system.indexOf('\n\nNOW\nIt is ');
     if (cut < 0) out.system = system + LOOK; else out.system = [{ type: 'text', text: system.slice(0, cut) + LOOK, cache_control: { type: 'ephemeral' } }, { type: 'text', text: system.slice(cut) }];
-  } else if (system) out.system = system;
+  } else if (system) out.system = body.draw ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system;
   if (g.responseSchema) out.output_config.format = { type: 'json_schema', schema: strict(g.responseSchema) };
   out.messages = body.contents.map(function (c) {
     if (c.claude) return { role: 'assistant', content: c.claude };
