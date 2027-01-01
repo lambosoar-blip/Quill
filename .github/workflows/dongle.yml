@@ -1,0 +1,75 @@
+name: Dongle on Big Sur
+
+on:
+  push:
+    paths:
+      - 'mac/Dongle/**'
+      - '.github/workflows/dongle.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  COMMIT: d7503dff0118deae7499279972c52292bdb7951e
+
+jobs:
+  check:
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: The internet check
+        run: |
+          mac/Dongle/test/verdict.sh
+          mac/Dongle/Check\ internet.command
+          cat ~/Desktop/Internet\ check.txt
+          mac/Dongle/Check\ internet.command "$(route -n get default | awk '/interface:/{print $2}')"
+          cat ~/Desktop/Internet\ check.txt
+
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the driver's source
+        run: |
+          git init -q "$RUNNER_TEMP/driver" && cd "$RUNNER_TEMP/driver"
+          git fetch -q --depth 1 https://github.com/chris1111/macOS-RTL-WIFI "$COMMIT"
+          git checkout -q FETCH_HEAD
+          python3 "$GITHUB_WORKSPACE/mac/Dongle/only-this-dongle.py" Driver/Info.plist
+          git apply -v "$GITHUB_WORKSPACE/mac/Dongle/driver.patch"
+          "$GITHUB_WORKSPACE/mac/Dongle/test/gain.sh" "$PWD"
+          "$GITHUB_WORKSPACE/mac/Dongle/test/rate.sh" "$PWD"
+      - name: Build
+        run: |
+          cd "$RUNNER_TEMP/driver" && ./Create_Build.tool
+          F="$RUNNER_TEMP/out/Dongle for Big Sur"; mkdir -p "$F/parts"
+          cd "$GITHUB_WORKSPACE/mac/Dongle"
+          cp Install.command Remove.command Report.command "Check internet.command" "Read me first.txt" "$F/"
+          cp common.sh "$F/parts/"
+          B="$RUNNER_TEMP/driver/Build/Release"
+          ditto "$B/macOS-RTL-WIFI.kext" "$F/parts/macOS-RTL-WIFI.kext"
+          ditto "$B/RTLWiFiBar.app" "$F/parts/RTLWiFiBar.app"
+          codesign --force --sign - "$F/parts/macOS-RTL-WIFI.kext"
+          cp "$B/THIRD-PARTY-NOTICES.md" "$B/LICENSE-GPL-2.0.txt" "$F/parts/"
+          printf 'Driver source: https://github.com/chris1111/macOS-RTL-WIFI commit %s\nChanges and installer: https://github.com/lambosoar-blip/Quill commit %s, folder mac/Dongle\n' "$COMMIT" "$GITHUB_SHA" > "$F/parts/SOURCE.txt"
+          cd "$RUNNER_TEMP/out" && ditto -c -k --norsrc --noextattr --keepParent "Dongle for Big Sur" Dongle.zip
+      - name: What the driver needs from macOS
+        run: |
+          P="$RUNNER_TEMP/out/Dongle for Big Sur/parts"
+          B="$P/macOS-RTL-WIFI.kext/Contents/MacOS/macOS-RTL-WIFI"
+          file "$B"; otool -l "$B" | grep -A3 ' cmd LC'
+          otool -l "$P/RTLWiFiBar.app/Contents/MacOS/RTLWiFiBar" | grep -A4 LC_BUILD_VERSION
+          nm -u "$B" | sed 's/^ */NEEDS /'
+          kmutil libraries -p "$P/macOS-RTL-WIFI.kext" 2>&1 | tail -30 || true
+      - name: Install and remove
+        run: |
+          mkdir "$RUNNER_TEMP/try" && ditto -x -k "$RUNNER_TEMP/out/Dongle.zip" "$RUNNER_TEMP/try"
+          mac/Dongle/test/run.sh "$RUNNER_TEMP/try/Dongle for Big Sur"
+      - name: The package, for fetching from the log
+        run: |
+          cd "$RUNNER_TEMP/out"; ls -l Dongle.zip; shasum -a 256 Dongle.zip
+          base64 -b 4000 -i Dongle.zip | sed 's/^/ZIP /'
+      - uses: actions/upload-artifact@v4
+        with: { name: Dongle, path: '${{ runner.temp }}/out/Dongle.zip', if-no-files-found: error }

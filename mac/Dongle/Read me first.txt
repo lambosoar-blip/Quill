@@ -1,0 +1,59 @@
+TP-LINK TL-WN723N (VERSION 3) ON BIG SUR
+
+Everything is in this folder. The MacBook needs no internet for any step.
+
+Earlier versions connected on the real MacBook but lost the Wi-Fi. This version
+repairs that, and hasn't been tried with a real dongle yet. If anything goes
+wrong: unplug the dongle and restart. The driver only wakes up when the dongle
+is plugged in.
+
+WHAT IT CHANGES
+Big Sur only accepts drivers that Apple has approved, and this one is not. So
+step 2 switches off that one check. The rest of the Mac's built-in protection
+stays on. While the check is off, a harmful program that gets your Mac password
+could also install a driver. "To undo everything", below, switches it back on.
+
+1. COPY
+   Copy "Dongle.zip" from your drive to the MacBook's Desktop. Double-click it
+   there. Then print or photograph this page, because step 2 hides it.
+
+2. LET THE MAC ACCEPT THE DRIVER (once)
+   - Shut down. Press the power button, then hold Command and R until the Apple
+     logo appears.
+   - In the menu at the top choose Utilities, then Terminal.
+   - Type this line and press Return:
+         csrutil enable --without kext
+     It warns that this is an unsupported configuration. That is expected.
+   - Apple menu, Restart.
+
+3. INSTALL
+   - Right-click "Install.command", choose Open, then Open again.
+   - Type your Mac password when asked.
+   - If macOS says something was blocked: Apple menu, System Preferences,
+     Security & Privacy, General. Click the lock, then Allow.
+   - Restart with the dongle plugged in.
+
+4. CONNECT
+   Click the new Wi-Fi sign at the top right, choose your network, type its
+   password. Apple's own Wi-Fi menu will not show this dongle.
+   It needs a 2.4 GHz network with WPA2 security. WPA3-only networks don't work.
+   Your Wi-Fi password is kept in a file only your account can open, but only
+   lightly scrambled, not in Apple's Keychain.
+
+IF YOU ALREADY HAVE AN EARLIER VERSION
+   Skip step 2. Open the new "Install.command" and restart. It replaces the old
+   version and keeps your saved Wi-Fi. Click Allow again if macOS asks.
+
+CONNECTED, BUT NO INTERNET
+   Open "Check internet.command" the same way. It says which step fails.
+
+IF IT DOESN'T CONNECT
+   Open "Report.command" the same way. It puts "Dongle report.txt" on your
+   Desktop. Bring that back on your drive.
+
+TO UNDO EVERYTHING
+   - Open "Remove.command", unplug the dongle and restart.
+   - Repeat step 2, but type:   csrutil enable
+
+Driver and menu: macOS-RTL-WIFI by chris1111 and others, GPL-2.0, without
+warranty. Source: see "parts/SOURCE.txt".
