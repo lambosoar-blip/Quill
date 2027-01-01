@@ -28,7 +28,7 @@ osascript -e 'tell application "System Events" to keystroke "m" using command do
 is "Duet minimised" "$(windows "$D")" 0
 open "$APPS/Duet.app"; sleep 6
 is "Duet gets a window when minimised" "$(windows "$D")" 1
-osascript -e 'tell application "System Events" to keystroke "h" using command down'; sleep 2
+osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSRunningApplication.runningApplicationWithProcessIdentifier($D).hide" >/dev/null; sleep 2
 is "Duet hidden" "$(windows "$D")" 0
 open "$APPS/Duet.app"; sleep 5
 is "Duet comes back from hidden, no extra window" "$(windows "$D")" 1
