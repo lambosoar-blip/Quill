@@ -2,7 +2,8 @@ TP-LINK TL-WN723N (VERSION 3) ON BIG SUR
 
 Everything is in this folder. The MacBook needs no internet for any step.
 
-This has not yet been tried on a real MacBook with this dongle. If anything goes
+Earlier versions connected on the real MacBook but lost the Wi-Fi. This version
+repairs that, and hasn't been tried with a real dongle yet. If anything goes
 wrong: unplug the dongle and restart. The driver only wakes up when the dongle
 is plugged in.
 

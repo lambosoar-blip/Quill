@@ -5,9 +5,14 @@ Packages the open-source driver [macOS-RTL-WIFI](https://github.com/chris1111/ma
 here: `.github/workflows/dongle.yml` fetches one fixed commit, limits it to RTL8188EU
 dongles (`only-this-dongle.py`), builds it, and adds the installer, remover and report.
 
-- `gain.patch` changes the driver: it kept the receive gain fixed at a value for strong
-  signals while connected. Now the gain follows the signal, as in Realtek's own driver.
-  `test/gain.sh` runs that part against a pretend chip.
+- `driver.patch` changes the driver where it differed from Realtek's own and from Linux:
+  - the receive gain follows the signal (it was fixed at a value for strong signals);
+  - the driver chooses the transmit rate (it left that to the firmware, which on this chip
+    doesn't do it), and no longer sends a command meant for older chips;
+  - the link is given up after 10 s without any frame, after asking the router and retuning
+    (it was 2 s without a beacon);
+  - the temperature is read from the right place, so the radio recalibrates as it warms up.
+  `test/gain.sh` and `test/rate.sh` run parts of this against a pretend chip.
 - The kext is not signed by Apple, so the owner has to run `csrutil enable --without kext`
   in Recovery. The installer only checks for this and stops without it.
 - `Install.command` sets aside TP-Link's old driver, which uses the same class name.

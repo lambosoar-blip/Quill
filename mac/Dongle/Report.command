@@ -10,7 +10,7 @@ R="$HOME/Desktop/Dongle report.txt"
   echo "== driver files"; ls -ld "$KEXT" "$APP" "$AGENT" "$LE"/Rt* 2>&1
   echo "== driver loaded"; kmutil showloaded --list-only 2>&1 | grep -iE 'rtlwifi|realtek|RtWlan' || echo "no"
   echo "== installer said"; cat "$STORE/install.txt" 2>&1
-  echo "== reception"; ioreg -r -c RtWlanU -w0 2>&1 | grep -E 'RTWDiag(Gain|Signal|CurrentChannel|RXAggregateErrors|TXFinalHardwareRate)'
+  echo "== reception"; ioreg -r -c RtWlanU -w0 2>&1 | grep -E 'RTWDiag(Gain|Signal|Rate|Silence|CalibThermal|CurrentChannel|RXAggregateErrors)|RtWlanDriverVersion'
   echo "== driver state"; ioreg -r -c RtWlanU -w0 2>&1 | grep -vi -E 'mac|address|pass' | head -150
   echo "== network"; networksetup -listallhardwareports | grep -v Address; ifconfig | grep -E '^en|inet |status'
   echo "== menu log"; tail -200 "$HOME/Library/Logs/RTLWiFiBar.log" 2>&1

@@ -1,0 +1,664 @@
+diff --git a/Core/RTL8192CDataPath.c b/Core/RTL8192CDataPath.c
+index 3edd67d..87a18e2 100755
+--- a/Core/RTL8192CDataPath.c
++++ b/Core/RTL8192CDataPath.c
+@@ -57,6 +57,14 @@ int rtw_92c_make_tx_descriptor(size_t n,const rtw_92e_tx_options *o,uint8_t d[32
+     write32(d+20,(uint32_t)o->rate|(o->data?0x0001ff00U:0x001a0000U));
+     checksum(d);return 1;
+ }
++/* The RTL8188E firmware does not choose rates: every data frame names its own
++ * (lwfinger rtl8188eu_xmit.c "rate control always by driver"). */
++int rtw_88e_tx_host_rate(unsigned rate,int short_gi,uint8_t d[32]) {
++    if(!d || rate>19U)return 0;
++    write32(d+16,read32(d+16)|0x100U);
++    write32(d+20,(read32(d+20)&~0x7fU)|rate|((short_gi && rate>=12U)?0x40U:0U));
++    checksum(d);return 1;
++}
+ int rtw_92c_tx_protection(unsigned mode,uint8_t d[32]) {
+     uint32_t dw4;
+     if(!d || mode>2U)return 0;
+@@ -102,6 +110,7 @@ rtw_packet_error rtw_92c_rx_next(rtw_rx_iterator *it,int is_88e,rtw_92c_rx_frame
+     }
+     if(it->frames>=RTW_MAX_RX_FRAMES)return RTW_PACKETS_TOO_MANY;
+     dw0=read32(b);dw3=read32(b+12);n=dw0&0x3fffU;
++    if(is_88e && ((dw3>>14)&3U)==2U)n&=0x1ffU; /* GET_TX_RPT2_DESC_PKT_LEN_88E */
+     if(!n) {
+         if(!zeroes(b,remain))return RTW_PACKETS_MALFORMED;
+         it->cursor=it->length;return RTW_PACKETS_DONE;
+diff --git a/Driver/RTWUSBController.cpp b/Driver/RTWUSBController.cpp
+index 2c4d9bf..1ba7389 100755
+--- a/Driver/RTWUSBController.cpp
++++ b/Driver/RTWUSBController.cpp
+@@ -308,7 +308,8 @@ int RTWUSBController::busInitialize(void*p) {
+     /* rtwn_init already rebuilt DMA and reloaded firmware. Successful RX
+      * submission certifies a fresh transport for untagged CCX feedback. */
+     if(s->family_==RTW_WIFI_RTL8188EU){
+-        write1(p,R88E_TX_RPT_CTRL,read1(p,R88E_TX_RPT_CTRL)|R88E_TX_RPT_CTRL_EN);
++        write1(p,R88E_TX_RPT_CTRL,read1(p,R88E_TX_RPT_CTRL)|R88E_TX_RPT_CTRL_EN|R88E_TX_RPT_CTRL_TIMER_EN);
++        write1(p,R88E_TX_RPT_CTRL+1,2);
+         if(ioError(p)){s->abortTransfers();return EIO;}
+     }
+     s->rateTransportFresh_=true;
+@@ -416,7 +417,7 @@ int RTWUSBController::stateTransition(ieee80211com *ic,ieee80211_state state,int
+      * the diagnostic check leaves the transition's return value unchanged. */
+     s->dfsStateChanged(state,requestedChannel,result?result:rtwn_io_error(core));
+     s->observeScanTransition(previous,state,requestedChannel,result?result:rtwn_io_error(core));
+-    if(!result&&state==IEEE80211_S_RUN){s->core_.sc_ic.ic_bad_valid=0;s->core_.sc_ic.ic_avoid5=0;s->core_.sc_ic.ic_join_alt24=0;s->lastBeaconMs_=nowMS();s->lastRunMs_=nowMS();s->resetRateControl();}
++    if(!result&&state==IEEE80211_S_RUN){s->core_.sc_ic.ic_bad_valid=0;s->core_.sc_ic.ic_avoid5=0;s->core_.sc_ic.ic_join_alt24=0;s->lastBeaconMs_=s->lastHeardMs_=nowMS();s->silence_.active=false;s->lastRunMs_=nowMS();s->resetRateControl();}
+     else if(state==IEEE80211_S_SCAN||state==IEEE80211_S_INIT)s->lastBeaconMs_=0;
+     /* 1.0.10: AUTH was actually reached and accepted by the state machine -
+      * the network exists and was visible. The boot-rescue auth-cycle
+@@ -903,6 +904,44 @@ void RTWUSBController::resetRateControl() {
+         r.active=family_!=RTW_WIFI_RTL8192CU&&family_!=RTW_WIFI_RTL8814AU&&!is8812Family()&&!is88Family()&&family_!=RTW_WIFI_RTL8192DU&&family_!=RTW_WIFI_RTL8192FU&&family_!=RTW_WIFI_RTL8710BU&&family_!=RTW_WIFI_RTL8723BU&&running_&&!stopping_&&rateTransportFresh_&&core_.sc_ic.ic_state==IEEE80211_S_RUN;
+     }
+ }
++/* The chip's periodic count of sent, retried and lost frames. The words before
++ * it are its receive descriptor; word 4 says which stations it covers. */
++void RTWUSBController::handle88ERateReport(const uint8_t*bytes,size_t length) {
++    if(family_!=RTW_WIFI_RTL8188EU||length<R88E_REPORT_BYTES||!(bytes[-8]&1U)||
++       !running_||stopping_||core_.sc_ic.ic_state!=IEEE80211_S_RUN)return;
++    if(r88e_rate_report(&core_.rate,bytes,core_.avg_pwdb))
++        writeRegister(R88E_TX_RPT_TIME,2,r88e_report_time[core_.rate.time]);
++}
++/* True when the link is over. Realtek's driver waits for five silent periods of
++ * 2 s and asks the access point first (linked_status_chk in rtw_mlme_ext.c); any
++ * frame from it counts, not only beacons. Halfway, tune the radio once more. */
++bool RTWUSBController::silence88E() {
++    const uint64_t now=nowMS();
++    if(!lastHeardMs_||now<lastHeardMs_)lastHeardMs_=now;
++    const uint64_t silent=now-lastHeardMs_;
++    if(silent<2000){
++        if(silence_.active){
++            silence_.active=false;
++            if(silence_.retuned)++silence_.recovered;
++            IOLog("RtWlanUCompat: access point heard again after %llu ms%s\n",
++                  (unsigned long long)silence_.lastMS,silence_.retuned?" and a retune":"");
++        }
++        return false;
++    }
++    auto&ic=core_.sc_ic;
++    if(!silence_.active){silence_.active=true;silence_.retuned=false;++silence_.count;}
++    silence_.lastMS=silent;if(silent>silence_.maxMS)silence_.maxMS=silent;
++    if(silent>=10000){silence_.active=false;++silence_.gaveUp;return true;}
++    if(silent>=5000&&!silence_.retuned){
++        silence_.retuned=true;++silence_.retunes;
++        rtwn_lc_calib(&core_);
++        rtwn_set_chan(&core_,ic.ic_bss->ni_chan,nullptr);
++    }
++    const int timer=ic.ic_mgt_timer;
++    (void)ieee80211_send_mgmt(&ic,ic.ic_bss,IEEE80211_FC0_SUBTYPE_PROBE_REQ,0,0);
++    ic.ic_mgt_timer=timer;
++    return false;
++}
+ void RTWUSBController::handleTxReport(const uint8_t*bytes,size_t length) {
+     ++txReportCalls_;txReportLastLen_=length;
+     /* R24: log every 88E TX report while a DHCP probe is outstanding.
+@@ -1021,6 +1060,18 @@ void RTWUSBController::publishRateControlDiagnostics() {
+     publishDiagnosticCounter("RTWDiagTXRateIgnored",r.ignored);publishDiagnosticCounter("RTWDiagTXRateRepeatedSequence",r.repeatedSequences);
+     publishDiagnosticCounter("RTWDiagTXRateChanges",r.changes);publishDiagnosticCounter("RTWDiagTXRateResets",r.resets);
+     publishDiagnosticCounter("RTWDiagTXFinalHardwareRate",(uint64_t)r.finalRate);
++    publishDiagnosticCounter("RTWDiagRateNow",core_.rate.now);
++    publishDiagnosticCounter("RTWDiagRateReports",core_.rate.reports);
++    publishDiagnosticCounter("RTWDiagRateChanges",core_.rate.changes);
++    publishDiagnosticCounter("RTWDiagRateLost",core_.rate.lost);
++    publishDiagnosticCounter("RTWDiagSilenceCount",silence_.count);
++    publishDiagnosticCounter("RTWDiagSilenceMaxMS",silence_.maxMS);
++    publishDiagnosticCounter("RTWDiagSilenceRetunes",silence_.retunes);
++    publishDiagnosticCounter("RTWDiagSilenceRecovered",silence_.recovered);
++    publishDiagnosticCounter("RTWDiagSilenceGaveUp",silence_.gaveUp);
++    publishDiagnosticCounter("RTWDiagGainNow",core_.gain_now);
++    publishDiagnosticCounter("RTWDiagGainNoise",core_.gain_noise);
++    publishDiagnosticCounter("RTWDiagSignalAverage",core_.avg_pwdb<0?0:(uint64_t)core_.avg_pwdb);
+     publishDiagnosticCounter("RTWDiagTXDhcpSeen",txDhcpSeen_);
+     publishDiagnosticCounter("RTWDiagTXDhcpSent",txDhcpSent_);
+     publishDiagnosticCounter("RTWDiagTXDhcpDrops",txDhcpDrops_);
+@@ -1322,6 +1373,8 @@ int RTWUSBController::sendFrame(mbuf_t packet,ieee80211_node*node) {
+             /* 1.0.27: on the 88E, DW1 bit6 is not AGG_BREAK (that is DW2 bit16). Every non-report data frame left it set, so the chip saw an invalid MACID 64. Pass-through call moves the bit. */
+             rtw_92c_tx_report_request(1,0,bytes);
+         }
++        if(family_==RTW_WIFI_RTL8188EU&&firmware)
++            rtw_88e_tx_host_rate(core_.rate.ready?core_.rate.now:0U,core_.rate.sgi,bytes);
+         descriptorOK=true;
+     }
+     if(!descriptorOK||mbuf_copydata(packet,0,length,bytes+descriptorLength)){mbuf_freem(packet);txDrop(17,descriptorOK?"copydata-failed":"descriptor-build");return EINVAL;}
+@@ -1399,7 +1452,7 @@ void RTWUSBController::receive(const uint8_t*bytes,size_t length) {
+     mbuf_list list=MBUF_LIST_INITIALIZER();
+     while(decodeUSBFrame(&iterator,&frame,&reportType)==RTW_PACKETS_OK){
+         const auto&p=frame.payload;
+-        if(reportType){++rxDiag_.c2h;if(reportType==7)handle8723C2H(p.mpdu,p.mpdu_length);else if(reportType==6)handle88C2H(p.mpdu,p.mpdu_length);else if(reportType==5){if(is8192FUFamily())handle8192FUC2H(p.mpdu,p.mpdu_length);else if(is8710BUFamily())handle8710BUC2H(p.mpdu,p.mpdu_length);else handle8812C2H(p.mpdu,p.mpdu_length);}else if(reportType==4)handle8814C2H(p.mpdu,p.mpdu_length);else if(reportType==1)handleTxReport(p.mpdu,p.mpdu_length);continue;}
++        if(reportType){++rxDiag_.c2h;if(reportType==7)handle8723C2H(p.mpdu,p.mpdu_length);else if(reportType==6)handle88C2H(p.mpdu,p.mpdu_length);else if(reportType==5){if(is8192FUFamily())handle8192FUC2H(p.mpdu,p.mpdu_length);else if(is8710BUFamily())handle8710BUC2H(p.mpdu,p.mpdu_length);else handle8812C2H(p.mpdu,p.mpdu_length);}else if(reportType==4)handle8814C2H(p.mpdu,p.mpdu_length);else if(reportType==1)handleTxReport(p.mpdu,p.mpdu_length);else if(reportType==2)handle88ERateReport(p.mpdu,p.mpdu_length);continue;}
+         uint64_t*drop=nullptr;
+         if((is8723Family()&&(p.rate_index>=20||(p.rate_index>=12&&(!uses8723FirmwareRate()||!(r23Rates_.mask&0xff000U)||p.bandwidth_code))))||(is8710BUFamily()&&!accepts8710BUReceiveRate(p))||(is8192FUFamily()&&!accepts8192FUReceiveRate(p))||(family_==RTW_WIFI_RTL8192DU&&p.rate_index>=12U+8U*core_.nrxchains)||(is8812Family()&&!accepts8812ReceiveRate(p))||(is88Family()&&p.rate_index>=12U+8U*core_.nrxchains)||(family_==RTW_WIFI_RTL8188EU&&p.rate_index>=12U+8U*core_.nrxchains)||(family_==RTW_WIFI_RTL8814AU&&p.rate_index>27)||
+            (family_!=RTW_WIFI_RTL8192EU&&family_!=RTW_WIFI_RTL8188EU&&family_!=RTW_WIFI_RTL8814AU&&!is88Family()&&!is8812Family()&&family_!=RTW_WIFI_RTL8192DU&&family_!=RTW_WIFI_RTL8192FU&&family_!=RTW_WIFI_RTL8710BU&&family_!=RTW_WIFI_RTL8723BU&&p.rate_index>=12))drop=&rxDiag_.invalidFrameDrops;
+@@ -1422,6 +1475,8 @@ void RTWUSBController::receive(const uint8_t*bytes,size_t length) {
+          * net80211 opens the controlled port for Ethernet traffic. */
+         if(present_&&joinRequested_&&core_.sc_ic.ic_state==IEEE80211_S_RUN&&
+            associatedBeacon(p.mpdu,p.mpdu_length))lastBeaconMs_=nowMS();
++        if(p.mpdu_length>=16&&core_.sc_ic.ic_state==IEEE80211_S_RUN&&core_.sc_ic.ic_bss&&
++           !memcmp(p.mpdu+10,core_.sc_ic.ic_bss->ni_bssid,6))lastHeardMs_=nowMS();
+         ieee80211_rxinfo info{};
+         int measuredRSSI=0;
+         unsigned scanPhysicalChannel=0;
+@@ -1651,7 +1706,8 @@ void RTWUSBController::watchdogAction(OSObject*o,IOTimerEventSource*) {
+     if(s->rxRecovery_.pending){s->watchdogTimer_->setTimeoutMS(100);return;}
+     s->advanceWpaRecovery();
+     auto&ic=s->core_.sc_ic;
+-    if(s->authorized()&&rtw_92e_beacon_expired(nowMS(),s->lastBeaconMs_,ic.ic_bss->ni_intval)){
++    if(s->authorized()&&(s->family_==RTW_WIFI_RTL8188EU?s->silence88E():
++       rtw_92e_beacon_expired(nowMS(),s->lastBeaconMs_,ic.ic_bss->ni_intval))){
+         ic.ic_bss->ni_port_valid=0;
+         if(auto*queue=s->getOutputQueue()){queue->stop();queue->flush();}
+         ieee80211_set_link_state(&ic,LINK_STATE_DOWN);
+diff --git a/Driver/RTWUSBController.hpp b/Driver/RTWUSBController.hpp
+index 28c868b..17b92e9 100755
+--- a/Driver/RTWUSBController.hpp
++++ b/Driver/RTWUSBController.hpp
+@@ -241,6 +241,11 @@ private:
+         uint8_t rxLastCode = 255, rxLastRate500Kbps = 0;
+     } perfDiag_{};
+     uint64_t lastBeaconMs_ = 0;
++    uint64_t lastHeardMs_ = 0; /* any frame from the access point */
++    struct {
++        bool active=false,retuned=false;
++        uint64_t lastMS=0,maxMS=0,count=0,retunes=0,recovered=0,gaveUp=0;
++    } silence_{};
+     bool linkActivePosted_ = false;
+     /* 1.0.15: the beacon-freshness guard proved blind to a dead IPv4 data
+      * path: after an RF-off window the station re-associates on its own,
+@@ -468,6 +473,8 @@ private:
+     int sendFrame(mbuf_t, ieee80211_node *);
+     void resetRateControl();
+     void handleTxReport(const uint8_t *, size_t);
++    void handle88ERateReport(const uint8_t *, size_t);
++    bool silence88E();
+     void chooseRateControl();
+     bool hasFreeTX() const;
+     bool authorized() const;
+diff --git a/Driver/RtWlanUCompat.h b/Driver/RtWlanUCompat.h
+index 1afb51d..c5c5fba 100755
+--- a/Driver/RtWlanUCompat.h
++++ b/Driver/RtWlanUCompat.h
+@@ -207,6 +207,6 @@ typedef struct RTWlanUOidFrame {
+ 
+ /* Fixed driver version string surfaced in the utility About panel; also
+  * published as the registry property "RtWlanDriverVersion". */
+-#define RTWLANU_DRIVER_VERSION "1.1.3"
++#define RTWLANU_DRIVER_VERSION "1.1.3-g2"
+ 
+ #endif /* RTWLANU_COMPAT_H */
+diff --git a/Headers/rtw/RTL8192CDataPath.h b/Headers/rtw/RTL8192CDataPath.h
+index 1ca2f5b..be39d48 100755
+--- a/Headers/rtw/RTL8192CDataPath.h
++++ b/Headers/rtw/RTL8192CDataPath.h
+@@ -15,6 +15,7 @@ extern "C" {
+  * Always call tx_report_request after encoding to select CU/88E AGGBK bits. */
+ int rtw_92c_make_tx_descriptor(size_t, const rtw_92e_tx_options *, uint8_t[32]);
+ int rtw_92c_tx_protection(unsigned mode, uint8_t[32]);
++int rtw_88e_tx_host_rate(unsigned rate,int short_gi,uint8_t d[32]);
+ /* Only 8188EU has this CCX feedback path. Normalizes the family-specific
+  * aggregation-break bit even when requested=0. CU requests must be zero. */
+ int rtw_92c_tx_report_request(int is_88e, int requested, uint8_t[32]);
+diff --git a/Stack/rtwn/r88e_gain.h b/Stack/rtwn/r88e_gain.h
+new file mode 100644
+index 0000000..bb12830
+--- /dev/null
++++ b/Stack/rtwn/r88e_gain.h
+@@ -0,0 +1,47 @@
++/* SPDX-License-Identifier: GPL-2.0-only
++ *
++ * Receive gain for the RTL8188EU while linked.
++ *
++ * rtwn leaves the initial gain at 0x32 for as long as the link lasts. That value
++ * suits a strong access point; at -74 dBm the vendor driver would never go above
++ * 0x2e and normally settles near 0x1e. This follows odm_DIG(),
++ * odm_FalseAlarmCounterStatistics() and odm_CCKPacketDetectionThresh() in
++ * https://github.com/lwfinger/rtl8188eu (hal/odm.c, GPL-2.0), without the
++ * two-hour memory of noisy gains.
++ */
++#ifndef R88E_GAIN_H
++#define R88E_GAIN_H
++
++#define R88E_GAIN_MIN		0x1e
++#define R88E_GAIN_MAX		0x4e
++#define R88E_GAIN_MAX_OF_MIN	0x32
++
++/* pwdb: average signal, dBm + 100. noise: false alarms in the last period. */
++static inline int
++r88e_next_gain(int gain, int pwdb, unsigned noise)
++{
++	int low = pwdb, high = pwdb + 20;
++
++	if (low < R88E_GAIN_MIN) low = R88E_GAIN_MIN;
++	if (low > R88E_GAIN_MAX_OF_MIN) low = R88E_GAIN_MAX_OF_MIN;
++	if (high < R88E_GAIN_MIN) high = R88E_GAIN_MIN;
++	if (high > R88E_GAIN_MAX) high = R88E_GAIN_MAX;
++
++	if (noise > 0x400) gain += 4;
++	else if (noise > 0x300) gain += 2;
++	else if (noise < 0x200) gain -= 2;
++
++	if (gain > high) gain = high;
++	if (gain < low) gain = low;
++	return gain;
++}
++
++static inline unsigned
++r88e_cck_threshold(int pwdb, unsigned cck_noise)
++{
++	if (pwdb > 25) return 0xcd;
++	if (pwdb > 10 || cck_noise > 1000) return 0x83;
++	return 0x40;
++}
++
++#endif
+diff --git a/Stack/rtwn/r88e_rate.h b/Stack/rtwn/r88e_rate.h
+new file mode 100644
+index 0000000..85e8995
+--- /dev/null
++++ b/Stack/rtwn/r88e_rate.h
+@@ -0,0 +1,203 @@
++/* SPDX-License-Identifier: GPL-2.0-only
++ *
++ * Transmit rate for the RTL8188EU, chosen by the driver.
++ *
++ * This chip's firmware does not adapt the rate (fw_ractrl is always false in
++ * https://github.com/lwfinger/rtl8188eu; Linux rtl8xxxu does it in software
++ * too). Every 0.2 to 1.2 s the chip reports how many frames needed 0..4 retries
++ * and how many were lost; this turns the report into the next rate. Ported from
++ * Linux drivers/net/wireless/realtek/rtl8xxxu/8188e.c (GPL-2.0), without power
++ * training, for one stream.
++ */
++#ifndef R88E_RATE_H
++#define R88E_RATE_H
++
++#define R88E_RATES		20	/* CCK 0-3, OFDM 4-11, MCS0-7 12-19 */
++#define R88E_RATE_START		15	/* MCS3: the report moves it within a second */
++#define R88E_REPORT_BYTES	8
++#define R88E_REPORT_TIMES	6
++
++struct r88e_rate {
++	uint32_t mask;
++	uint8_t ready, now, before, lowest, highest;
++	uint8_t sgi_allowed, sgi;
++	int signal, signal_before;
++	int up, down;
++	uint8_t waiting, pending, skip, steady, time;
++	uint32_t reports, lost, changes;
++};
++
++static const uint16_t r88e_report_time[R88E_REPORT_TIMES] = {
++	0x186a, 0x30d4, 0x493e, 0x61a8, 0x7a12, 0x927c	/* 32 us units */
++};
++
++static const uint8_t r88e_penalty[23][6] = {
++	{5, 4, 3, 2, 0, 3}, {6, 5, 4, 3, 0, 4}, {6, 5, 4, 2, 0, 4},
++	{8, 7, 6, 4, 0, 6}, {10, 9, 8, 6, 0, 8}, {10, 9, 8, 4, 0, 8},
++	{10, 9, 8, 2, 0, 8}, {10, 9, 8, 0, 0, 8}, {18, 17, 16, 8, 0, 16},
++	{26, 25, 24, 16, 0, 24}, {34, 33, 32, 24, 0, 32}, {34, 31, 28, 20, 0, 32},
++	{34, 31, 27, 18, 0, 32}, {34, 31, 26, 16, 0, 32}, {34, 30, 22, 16, 0, 32},
++	{34, 30, 24, 16, 0, 32}, {49, 46, 40, 16, 0, 48}, {49, 45, 32, 0, 0, 48},
++	{49, 45, 22, 18, 0, 48}, {49, 40, 24, 16, 0, 48}, {49, 32, 18, 12, 0, 48},
++	{49, 22, 18, 14, 0, 48}, {49, 16, 16, 0, 0, 48}
++};
++static const uint8_t r88e_down_index[2][R88E_RATES] = {
++	{ 4, 4, 4, 5, 4, 4, 5, 7, 7, 7, 8, 10, 4, 4, 4, 4, 6, 10, 11, 13 },
++	{ 10, 10, 11, 12, 10, 10, 11, 12, 13, 16, 19, 19,
++	  11, 12, 13, 14, 15, 17, 19, 19 }
++};
++static const uint8_t r88e_up_index[R88E_RATES] = {
++	12, 13, 13, 15, 13, 14, 15, 15, 16, 18, 19, 20, 15, 16, 16, 18, 18, 19, 20, 21
++};
++static const uint8_t r88e_signal_needed[R88E_RATES] = {
++	0, 0, 0, 0, 0, 0, 0, 0, 0, 0x24, 0x26, 0x2a,
++	0x18, 0x1a, 0x1d, 0x1f, 0x21, 0x27, 0x29, 0x2a
++};
++static const uint16_t r88e_high[R88E_RATES] = {
++	4, 4, 8, 16, 24, 36, 48, 72, 96, 144, 192, 216, 60, 80, 100, 160, 240, 400, 600, 800
++};
++static const uint16_t r88e_low[R88E_RATES] = {
++	2, 2, 4, 8, 12, 18, 24, 36, 48, 72, 96, 108, 30, 40, 50, 80, 120, 200, 300, 400
++};
++static const uint8_t r88e_losses_allowed[R88E_RATES] = {
++	1, 1, 1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8
++};
++static const uint8_t r88e_up_wait[5] = { 2, 10, 24, 40, 60 };
++
++static inline void
++r88e_rate_recount(struct r88e_rate *r)
++{
++	r->up = r->down = (r88e_high[r->now] + r88e_low[r->now]) >> 1;
++}
++
++/* A new link. mask: negotiated rates, by hardware number. */
++static inline void
++r88e_rate_start(struct r88e_rate *r, uint32_t mask, int sgi)
++{
++	int i;
++
++	memset(r, 0, sizeof(*r));
++	r->mask = mask & ((1U << R88E_RATES) - 1);
++	/* As in the vendor's weak-signal set: below MCS0 comes 6M, not 54M. */
++	if (r->mask & 0xff000) r->mask &= 0xff015;
++	if (r->mask == 0)
++		return;
++	for (i = 0; i < R88E_RATES; i++)
++		if (r->mask & (1U << i)) {
++			if (!r->ready) r->lowest = (uint8_t)i;
++			r->highest = (uint8_t)i;
++			if (i <= R88E_RATE_START) r->now = (uint8_t)i;
++			r->ready = 1;
++		}
++	if (r->now < r->lowest) r->now = r->lowest;
++	r->before = r->now;
++	r->sgi_allowed = sgi != 0;
++	r88e_rate_recount(r);
++}
++
++static inline void
++r88e_rate_slower(struct r88e_rate *r)
++{
++	int i;
++
++	if (r->sgi)
++		r->sgi = 0;
++	else
++		for (i = (int)r->now - 1; i >= (int)r->lowest; i--)
++			if (r->mask & (1U << i)) {
++				r->now = (uint8_t)i;
++				break;
++			}
++	/* A step up that failed at once: wait longer before the next one. */
++	if (r->waiting == 1) {
++		r->waiting++;
++		r->pending++;
++	} else if (r->waiting > 1)
++		r->waiting = r->pending = 0;
++	if (r->pending > 4) r->pending = 4;
++	r->skip = 1;
++	if (r->time > 0) r->time--;
++}
++
++static inline void
++r88e_rate_faster(struct r88e_rate *r)
++{
++	int i;
++
++	if (r->waiting == 1)
++		r->waiting = r->pending = 0;
++	if (r->waiting > 1)
++		r->signal_before = r->signal;
++	else {
++		r->time = 0;
++		if (r->now < r->highest) {
++			for (i = r->now + 1; i <= (int)r->highest; i++)
++				if (r->mask & (1U << i)) {
++					r->now = (uint8_t)i;
++					break;
++				}
++		} else
++			r->sgi = r->sgi_allowed;
++	}
++	if (r->waiting == 4 + r88e_up_wait[r->pending])
++		r->waiting = 0;
++	else
++		r->waiting++;
++}
++
++/* One report from the chip. signal: dBm + 100, or -1. Returns 1 if r->time changed. */
++static inline int
++r88e_rate_report(struct r88e_rate *r, const uint8_t b[R88E_REPORT_BYTES], int signal)
++{
++	const uint8_t *p;
++	int tries[5], total, lost, i;
++	uint8_t time = r->time, sgi = r->sgi;
++
++	if (!r->ready)
++		return 0;
++	tries[0] = b[0] | b[1] << 8;
++	for (i = 1; i < 5; i++) tries[i] = b[i + 1];
++	lost = b[6];
++	total = tries[0] + tries[1] + tries[2] + tries[3] + tries[4] + lost;
++	if (total == 0)
++		return 0;
++	r->reports++;
++	r->lost += (uint32_t)lost;
++	if (r->skip) {		/* still counts frames sent before the step down */
++		r->skip--;
++		r88e_rate_recount(r);
++		return 0;
++	}
++	r->signal = signal < 0 ? 0 : signal;
++	if (r->signal < r->signal_before - 3 || r->signal > r->signal_before + 3) {
++		r->signal_before = r->signal;
++		r->waiting = r->pending = 0;
++	}
++	p = r88e_penalty[r88e_down_index[r->signal > r88e_signal_needed[r->now] ? 0 : 1][r->now]];
++	for (i = 0; i < 5; i++) r->down += tries[i] * p[i];
++	r->down -= total * p[5];
++	if (r->down < 0) r->down = 0;
++	p = r88e_penalty[r88e_up_index[r->now]];
++	for (i = 0; i < 5; i++) r->up += tries[i] * p[i];
++	r->up -= total * p[5];
++	if (r->up < 0) r->up = 0;
++
++	if (r->down < r88e_low[r->now] || lost > r88e_losses_allowed[r->now])
++		r88e_rate_slower(r);
++	else if (r->up > r88e_high[r->now])
++		r88e_rate_faster(r);
++
++	if (r->now != r->before || r->sgi != sgi) r->changes++;
++	if (r->now == r->before) {
++		if (++r->steady >= 4) {
++			r->steady = 0;
++			if (r->time < R88E_REPORT_TIMES - 1) r->time++;
++		}
++	} else
++		r->steady = 0;
++	r->before = r->now;
++	r88e_rate_recount(r);
++	return r->time != time;
++}
++
++#endif
+diff --git a/Stack/rtwn/r92e_ht.inc b/Stack/rtwn/r92e_ht.inc
+index d8b9851..ce14c66 100755
+--- a/Stack/rtwn/r92e_ht.inc
++++ b/Stack/rtwn/r92e_ht.inc
+@@ -120,9 +120,8 @@ rtwn_r88e_ht_ra_init(struct rtwn_softc *sc, uint32_t rates, int maxbasicrate)
+         rtwn_write_4(sc, R92C_RRSR, reg);
+         if ((error = rtwn_io_error(sc)) != 0)
+                 return error;
+-        error = rtwn_fw_cmd(sc, R88E_CMD_MACID_CONFIG, cmd, sizeof(cmd));
+-        if (error != 0)
+-                return error;
++        /* No rate mask for the firmware: on this chip it doesn't adapt rates
++         * (lwfinger never sends one either). r88e_rate.h does. */
+         /* Track the firmware rate state for the transmit path. The
+          * generation-2 bw40/raid fields stay zero: this station is HT20,
+          * one spatial stream, and the class lives in the bitmap. */
+@@ -132,6 +131,8 @@ rtwn_r88e_ht_ra_init(struct rtwn_softc *sc, uint32_t rates, int maxbasicrate)
+         sc->rate_config.initial_rate = config.initial_rate;
+         sc->rate_config.raid = config.raid;
+         sc->rate_config.tx_streams = 1;
++        r88e_rate_start(&sc->rate, config.rate_mask, config.sgi20);
++        rtwn_write_2(sc, R88E_TX_RPT_TIME, r88e_report_time[sc->rate.time]);
+         return 0;
+ }
+ 
+@@ -144,6 +145,7 @@ rtwn_r88e_media_status(struct rtwn_softc *sc, int connect)
+         if (!rtw_88e_make_media_status(connect, R92C_MACID_BSS, cmd))
+                 return EINVAL;
+         if (!connect) {
++                sc->rate.ready = 0;
+                 memset(&sc->rate_config, 0, sizeof(sc->rate_config));
+                 if (!sc->fw_station_connected)
+                         return 0;
+diff --git a/Stack/rtwn/rtwn.cpp b/Stack/rtwn/rtwn.cpp
+index d22c917..549dd75 100755
+--- a/Stack/rtwn/rtwn.cpp
++++ b/Stack/rtwn/rtwn.cpp
+@@ -24,6 +24,7 @@
+ 
+ /* macOS transport and mbuf adaptation; radio/state algorithms remain OpenBSD. */
+ #include "rtwnvar.h"
++#include "r88e_gain.h"
+ #include "rtw/Efuse.h"
+ #include <sys/sockio.h>
+ #include <sys/errno.h>
+@@ -1158,11 +1159,82 @@ rtwn_set_nettype(struct rtwn_softc *sc, enum ieee80211_opmode opmode)
+         rtwn_write_1(sc, R92C_MSR, msr);
+ }
+ 
++/* Counts false alarms since the last call, then restarts the counters. */
++static unsigned
++rtwn_r88e_noise(struct rtwn_softc *sc, unsigned *cck)
++{
++        uint32_t c00 = rtwn_bb_read(sc, 0xc00), d00 = rtwn_bb_read(sc, 0xd00);
++        uint32_t a2c, c0c, v;
++        unsigned all;
++
++        /* Hold. */
++        rtwn_bb_write(sc, 0xc00, c00 | 0x80000000U);
++        rtwn_bb_write(sc, 0xd00, d00 | 0x80000000U);
++        v = rtwn_bb_read(sc, 0xcf0);
++        all = (v & 0xffff) + (v >> 16);
++        v = rtwn_bb_read(sc, 0xda0);
++        all += v >> 16;
++        v = rtwn_bb_read(sc, 0xda4);
++        all += (v & 0xffff) + (v >> 16);
++        v = rtwn_bb_read(sc, 0xda8);
++        all += v & 0xffff;
++        a2c = rtwn_bb_read(sc, 0xa2c);
++        rtwn_bb_write(sc, 0xa2c, a2c | 0x5000U);
++        *cck = (rtwn_bb_read(sc, 0xa5c) & 0xff) |
++            ((rtwn_bb_read(sc, 0xa58) >> 24) << 8);
++        all += *cck;
++
++        /* Reset and release. */
++        c0c = rtwn_bb_read(sc, 0xc0c);
++        rtwn_bb_write(sc, 0xc0c, c0c | 0x80000000U);
++        rtwn_bb_write(sc, 0xc0c, c0c & ~0x80000000U);
++        d00 |= 0x80000000U;
++        rtwn_bb_write(sc, 0xd00, d00 | 0x08000000U);
++        d00 &= ~0x08000000U;
++        rtwn_bb_write(sc, 0xd00, d00);
++        rtwn_bb_write(sc, 0xc00, c00 & ~0x80000000U);
++        rtwn_bb_write(sc, 0xd00, d00 & ~0x80000000U);
++        a2c &= ~0xf000U;
++        rtwn_bb_write(sc, 0xa2c, a2c);
++        rtwn_bb_write(sc, 0xa2c, a2c | 0xa000U);
++        return all;
++}
++
++static void
++rtwn_r88e_gain(struct rtwn_softc *sc)
++{
++        uint32_t reg, a08;
++        unsigned noise, cck, threshold;
++        int gain, next;
++
++        noise = rtwn_r88e_noise(sc, &cck);
++        if (sc->avg_pwdb == -1 || rtwn_io_error(sc))
++                return;
++
++        reg = rtwn_bb_read(sc, R92C_OFDM0_AGCCORE1(0));
++        a08 = rtwn_bb_read(sc, 0xa08);
++        if (rtwn_io_error(sc))
++                return;
++        gain = MS(reg, R92C_OFDM0_AGCCORE1_GAIN);
++        next = r88e_next_gain(gain, sc->avg_pwdb, noise);
++        if (next != gain)
++                rtwn_bb_write(sc, R92C_OFDM0_AGCCORE1(0),
++                    RW(reg, R92C_OFDM0_AGCCORE1_GAIN, next));
++
++        threshold = r88e_cck_threshold(sc->avg_pwdb, cck);
++        if (((a08 >> 16) & 0xff) != threshold)
++                rtwn_bb_write(sc, 0xa08, (a08 & 0xff00ffffU) | (threshold << 16));
++
++        sc->gain_now = (uint8_t)next;
++        sc->gain_noise = noise;
++}
++
+ void
+ rtwn_calib(struct rtwn_softc *sc)
+ {
+ 
+-        if (sc->avg_pwdb != -1) {
++        /* Command 5 belongs to the older chips; the 88E has no such command. */
++        if (sc->avg_pwdb != -1 && !(sc->chip & RTWN_CHIP_88E)) {
+                 DPRINTFN(3, ("sending RSSI command avg=%d\n", sc->avg_pwdb));
+ 
+                 /* Indicate Rx signal strength to FW for rate adaptation. */
+@@ -1185,6 +1257,9 @@ rtwn_calib(struct rtwn_softc *sc)
+                 }
+         }
+ 
++        if (sc->chip & RTWN_CHIP_88E)
++                rtwn_r88e_gain(sc);
++
+         /* Do temperature compensation. */
+         rtwn_temp_calib(sc);
+ 
+@@ -1341,7 +1416,9 @@ rtwn_newstate(struct ieee80211com *ic, enum ieee80211_state nstate, int arg)
+         case IEEE80211_S_AUTH:
+                 /* Set initial gain under link. */
+                 reg = rtwn_bb_read(sc, R92C_OFDM0_AGCCORE1(0));
+-                reg = RW(reg, R92C_OFDM0_AGCCORE1_GAIN, 0x32);
++                /* RTL8188E: start sensitive, rtwn_r88e_gain() adapts it. */
++                reg = RW(reg, R92C_OFDM0_AGCCORE1_GAIN,
++                    (sc->chip & RTWN_CHIP_88E) ? 0x20 : 0x32);
+                 rtwn_bb_write(sc, R92C_OFDM0_AGCCORE1(0), reg);
+ 
+                 if (!(sc->chip & RTWN_CHIP_88E)) {
+@@ -3358,6 +3435,12 @@ rtwn_temp_calib(struct rtwn_softc *sc)
+                 /* RTL8192EU uses the gen2 six-bit meter. FreeBSD r92eu selects
+                  * r88e_temp_read and a four-unit calibration threshold. */
+                 threshold = 4;
++        } else if (sc->chip & RTWN_CHIP_88E) {
++                /* Same meter as the 92E; recalibrate from a change of 8, as in
++                 * lwfinger hal/HalPhyRf_8188e.c. */
++                t_meter_reg = R92E_RF_T_METER;
++                t_meter_val = 0x30000;
++                threshold = 7;
+         } else {
+                 t_meter_reg = R92C_RF_T_METER;
+                 t_meter_val = 0x60;
+@@ -3373,7 +3456,7 @@ rtwn_temp_calib(struct rtwn_softc *sc)
+ 
+         /* Read measured temperature. */
+         temp = rtwn_rf_read(sc, 0, t_meter_reg);
+-        if (sc->chip & RTWN_CHIP_92E)
++        if (sc->chip & (RTWN_CHIP_92E | RTWN_CHIP_88E))
+                 temp = (temp >> 10) & 0x3f;
+         else
+                 temp &= 0x1f;
+diff --git a/Stack/rtwn/rtwnvar.h b/Stack/rtwn/rtwnvar.h
+index dd02cba..fd8c3d4 100755
+--- a/Stack/rtwn/rtwnvar.h
++++ b/Stack/rtwn/rtwnvar.h
+@@ -6,6 +6,7 @@
+ #include "r92creg.h"
+ #include "rtw/RTL8192EUHT.h"
+ #include "rtw/RTL8188EUHT.h"
++#include "r88e_rate.h"
+ /*      $OpenBSD: rtwnvar.h,v 1.16 2023/04/28 01:24:14 kevlo Exp $      */
+ 
+ /*-
+@@ -108,6 +109,9 @@ struct rtwn_softc {
+         uint8_t                         regulatory;
+         uint8_t                         pa_setting;
+         int                             avg_pwdb;
++        uint8_t                         gain_now;       /* RTL8188E receive gain */
++        struct r88e_rate                rate;           /* RTL8188E transmit rate */
++        unsigned                        gain_noise;     /* false alarms per period */
+         int                             thcal_state;
+         int                             thcal_lctemp;
+         int                             ntxchains;
+@@ -141,6 +145,7 @@ int             rtwn_activate(struct rtwn_softc *, int);
+ int8_t          rtwn_get_rssi(struct rtwn_softc *, int, void *);
+ void            rtwn_update_avgrssi(struct rtwn_softc *, int, int8_t);
+ void            rtwn_calib(struct rtwn_softc *);
++void            rtwn_lc_calib(struct rtwn_softc *);
+ void            rtwn_next_scan(struct rtwn_softc *);
+ int             rtwn_newstate(struct ieee80211com *, enum ieee80211_state, int);
+ void            rtwn_updateslot(struct ieee80211com *);
