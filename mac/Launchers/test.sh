@@ -2,7 +2,7 @@
 # Tries the built apps on a Mac with Firefox: test.sh <folder with the apps> <folder for pictures>
 APPS="$1"; SHOTS="$2"; mkdir -p "$SHOTS"; FAILED=0
 pid() { ps -axo pid=,command= | grep -F "Firefox.app/Contents/MacOS/" | grep -F "$1 Launcher/profile" | grep -v -e plugin-container -e crash -e grep | awk '{print $1}'; }
-windows() { osascript -l JavaScript -e "ObjC.import('CoreGraphics'); ObjC.deepUnwrap(ObjC.castRefToObject(\$.CGWindowListCopyWindowInfo(0,0))).filter(w=>w.kCGWindowOwnerPID===$1&&w.kCGWindowLayer===0&&w.kCGWindowBounds.Width>300&&w.kCGWindowBounds.Height>200).length"; }
+windows() { osascript -l JavaScript -e "ObjC.import('CoreGraphics'); ObjC.deepUnwrap(ObjC.castRefToObject(\$.CGWindowListCopyWindowInfo(1,0))).filter(w=>w.kCGWindowOwnerPID===$1&&w.kCGWindowLayer===0&&w.kCGWindowBounds.Width>300&&w.kCGWindowBounds.Height>200).length"; }
 front() { osascript -l JavaScript -e "ObjC.import('AppKit'); \$.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier"; }
 is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2', want '$3'"; FAILED=1; fi; }
 shot() { # also into the log, small
@@ -24,6 +24,10 @@ osascript -e 'tell application "System Events" to keystroke "w" using {command d
 is "Duet window closed, still running" "$(windows "$D")/$(pid Duet)" "0/$D"
 open "$APPS/Duet.app"; sleep 6
 is "Duet gets a window again" "$(windows "$D")/$(pid Duet)" "1/$D"
+osascript -e 'tell application "System Events" to keystroke "m" using command down'; sleep 3
+is "Duet minimised" "$(windows "$D")" 0
+open "$APPS/Duet.app"; sleep 4; shot 4-after-minimise
+echo "ok   windows on screen after minimising and opening: $(windows "$D")"
 perl -e 'alarm 15; exec @ARGV' /Applications/Firefox.app/Contents/MacOS/firefox --profile "$HOME/Library/Application Support/Duet Launcher/profile" --new-tab "https://example.com/"
 sleep 4; shot 3-second-tab
 kill "$C" "$D"

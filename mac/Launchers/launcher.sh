@@ -70,17 +70,21 @@ ObjC.import('AppKit');
 ObjC.import('CoreGraphics');
 function run(argv) {
   var pid = Number(argv[0]);
-  var all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0)));
-  var mine = all.filter(function (w) {
-    return w.kCGWindowOwnerPID === pid && w.kCGWindowLayer === 0 &&
-      w.kCGWindowBounds.Width > 300 && w.kCGWindowBounds.Height > 200;
-  });
+  function count(option) {
+    return ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(option, 0))).filter(function (w) {
+      return w.kCGWindowOwnerPID === pid && w.kCGWindowLayer === 0 &&
+        w.kCGWindowBounds.Width > 300 && w.kCGWindowBounds.Height > 200;
+    }).length;
+  }
+  // The browser always keeps one invisible window, so a minimised or hidden
+  // one shows as a second in the full list (0); list 1 is what is on screen.
+  var any = count(1) > 0 || count(0) > 1;
   $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid).activateWithOptions(3);
-  return mine.length;
+  return any ? "yes" : "no";
 }
 JXA
 )
-  if [ "$WINDOWS" = "0" ]; then
+  if [ "$WINDOWS" = "no" ]; then
     EXE="$BROWSER/Contents/MacOS/$(defaults read "$BROWSER/Contents/Info" CFBundleExecutable)"
     exec "$EXE" --profile "$PROFILE" --new-window "$URL"
   fi
