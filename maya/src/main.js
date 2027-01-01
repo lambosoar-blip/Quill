@@ -286,7 +286,7 @@ function systemPrompt() {
 // Without this she guesses the time.
 function clocks() {
   const cities = { 'New York': 'America/New_York', 'Los Angeles': 'America/Los_Angeles', 'S\u00e3o Paulo': 'America/Sao_Paulo', London: 'Europe/London', Paris: 'Europe/Paris', Johannesburg: 'Africa/Johannesburg', Antananarivo: 'Indian/Antananarivo', Mauritius: 'Indian/Mauritius', Dubai: 'Asia/Dubai', Mumbai: 'Asia/Kolkata', Singapore: 'Asia/Singapore', Beijing: 'Asia/Shanghai', Tokyo: 'Asia/Tokyo', Sydney: 'Australia/Sydney' }, at = (timeZone, more) => new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'long', hour: '2-digit', minute: '2-digit', ...more }).format(new Date());
-  return `\n\nNOW\nWhere the user is: ${at(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}. These clocks are exact at this very moment, summer and winter time included:\n${Object.entries(cities).map(([city, zone]) => `- ${city}: ${at(zone)}`).join('\n')}\nFor these cities copy the clock as it stands. Never work it out from the user\u2019s own time with a difference you remember, and don\u2019t trust a time from earlier in the conversation. For another place, start from the listed city that shares its time zone. Don\u2019t mention the time unless it matters.\nWhen the user asks a plain question, whatever your mood, your first sentence answers it exactly, for example with the hour and minutes. Tease afterwards if you like, never instead. If you don\u2019t know, say so in a few words.`;
+  return `\n\nNOW\nWhere the user is: ${at(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}. These clocks are exact at this very moment, summer and winter time included:\n${Object.entries(cities).map(([city, zone]) => `- ${city}: ${at(zone)}`).join('\n')}\nFor these cities copy the clock as it stands. Never work it out from the user\u2019s own time with a difference you remember. To say what time it is now, use these clocks, not a time from earlier in the conversation. For another place, start from the listed city that shares its time zone. Don\u2019t mention the time unless it matters.\nThe app puts in brackets, above each message of the user, when it was sent, by the user\u2019s own clock. The conversation may have gone on for days and on several devices. What you or the user said earlier about the time, such as \u201cgood night\u201d or \u201cit\u2019s past midnight\u201d, was about that moment: it was not a mistake, so don\u2019t correct it. Never write such brackets yourself.\nWhen the user asks a plain question, whatever your mood, your first sentence answers it exactly, for example with the hour and minutes. Tease afterwards if you like, never instead. If you don\u2019t know, say so in a few words.`;
 }
 
 function renderMessages(down = true) {
@@ -372,9 +372,12 @@ function setGenerating(value) {
   else setStatus(`${MODELS[currentModel].name} · ${where()}`);
 }
 
+// When the user sent it, for her alone: she can't tell otherwise that last night's greeting was last night, above all when it was
+// said on another device. Always the full date, so that an old message reads the same each time. Not on her own, or she would copy it.
+function sentAt(time) { return new Date(time).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
 function compactHistory(limit = 40000) {
   // What was said to a model on the phone (before version 16), or before that was noted down, stays here. The full conversation remains stored.
-  const recent = messages.filter(message => !message.failed && message.online).slice(-80).map(({ role, content }) => ({ role, content }));
+  const recent = messages.filter(message => !message.failed && message.online).slice(-80).map(({ role, content, createdAt }) => ({ role, content: role === 'user' ? `[${sentAt(createdAt)}]\n${content}` : content }));
   let chars = 0;
   const kept = [];
   for (let i = recent.length - 1; i >= 0; i--) {

@@ -72,7 +72,7 @@ try {
 
   // a talk: what was private stays, the notes go along, and nothing that Haiku refuses to take
   t.asked.length = 0; assert.equal(await t.say('Good evening'), 'Hello there.');
-  const { b, headers: h } = t.asked[0]; assert.deepEqual(b.messages, [{ role: 'user', content: 'Good evening' }]); assert.match(b.system, /Dry and kind[\s\S]*Likes vanilla/); assert.equal(h['x-api-key'], KEY); assert.equal(b.model, 'claude-haiku-5-5');
+  const { b, headers: h } = t.asked[0]; assert.equal(b.messages.length, 1); assert.match(b.messages[0].content, /^\[\w+,? \d+ \w+ \d{4} at \d\d:\d\d\]\nGood evening$/); assert.match(b.system, /Dry and kind[\s\S]*Likes vanilla/); assert.equal(h['x-api-key'], KEY); assert.equal(b.model, 'claude-haiku-5-5');
   for (const no of ['temperature', 'top_p', 'thinking']) assert(!(no in b)); assert.equal(b.tools[1].input_schema.type, 'object');
   // a reminder: the call goes back with her thinking untouched
   t.asked.length = 0; const day = new Date(Date.now() + 864e5).toLocaleDateString('sv');
@@ -105,10 +105,15 @@ try {
   assert.equal(t.google.length, 0);
 
   // she wakes by herself next time; Settings tells the cost; and Gemini takes over only when chosen
-  t.answer = () => stream('Hello there.'); await p.reload(); await p.waitForSelector('#app:not(.hidden)'); await p.click('#menu-button'); await sleep(400);
+  // a greeting from another device, last New Year's night: she is told when it was said, and the chat shows no such times
+  await p.evaluate(async () => { const db = await (await import('/maya/src/storage.js')).openDB(), at = new Date(2026, 0, 1, 0, 5).getTime(); await db.put('messages', { id: 'ny1', role: 'user', content: 'Happy New Year', createdAt: at, online: true }); await db.put('messages', { id: 'ny2', role: 'assistant', content: 'Barely past midnight here.', createdAt: at + 9000, online: true }); });
+  const greeted = '[Thursday 1 January 2026 at 00:05]\nHappy New Year';
+  t.answer = () => stream('Hello there.'); await p.reload(); await p.waitForSelector('#app:not(.hidden)');
+  t.asked.length = 0; await t.say('Still me'); const heard = t.asked[0].b.messages; assert.equal(heard[0].content.replace(',', ''), greeted); assert.equal(heard[1].content, 'Barely past midnight here.'); assert.match(t.asked[0].b.system, /it was not a mistake/);
+  await p.click('#menu-button'); await sleep(400);
   assert.match(await p.textContent('#haiku-cost'), /\$0\.03 this month, with 2 web searches/); assert.equal(await p.textContent('#haiku-key-state'), 'Saved'); await t.shot('4-settings');
   await p.selectOption('#model-select', 'gemini'); await p.click('#switch-model'); await until('Gemini', async () => /GEMINI · SENT TO GOOGLE/.test(await p.textContent('#footnote'))); assert.match(t.dialogs.at(-1), /go to Google/);
-  t.asked.length = 0; assert.equal(await t.say('And you?'), 'Google here.'); assert.equal(t.asked.length, 0); assert(!JSON.stringify(t.google).includes('private thing'));
+  t.asked.length = 0; assert.equal(await t.say('And you?'), 'Google here.'); const told = t.google.at(-1).contents.map(c => c.parts[0].text); assert.equal(told[0].replace(',', ''), greeted); assert.equal(told[1], 'Barely past midnight here.'); assert.match(told.at(-1), /\]\nAnd you\?$/); assert(!(await t.said()).some(x => /^\[/.test(x))); assert.equal(t.asked.length, 0); assert(!JSON.stringify(t.google).includes('private thing'));
   await p.click('#menu-button'); await p.click('#forget-haiku'); await until('no key', async () => await p.textContent('#haiku-key-state') === 'None'); await p.selectOption('#model-select', 'haiku'); await p.click('#switch-model'); assert.match(await p.textContent('#model-status'), /needs a key first/);
   assert.equal(t.problems, 0);
 
