@@ -36,14 +36,15 @@ async function reason(response) {
 }
 const badKey = (status, why) => status === 401 || status === 403 || (status === 400 && /api.?key/i.test(why));
 
-function request({ messages, temperature, top_p, tools, more = [], last }, thinking, model) {
+// Maya also gives files with a message ({ type, data }, in base64) and `most`, the longest answer. Elena gives neither.
+function request({ messages, temperature, top_p, tools, more = [], last, most = 3000 }, thinking, model) {
   const contents = [];
-  for (const { role, content } of messages) {
+  for (const { role, content, files = [] } of messages) {
     if (role === 'system') continue;
     const as = role === 'assistant' ? 'model' : 'user';
-    const last = contents.at(-1);
-    if (last?.role === as) last.parts[0].text += `\n\n${content}`;
-    else if (last || as === 'user') contents.push({ role: as, parts: [{ text: content }] });
+    const last = contents.at(-1), seen = files.map(({ type, data }) => ({ inlineData: { mimeType: type, data } }));
+    if (last?.role === as) { last.parts[0].text += `\n\n${content}`; last.parts.push(...seen); }
+    else if (last || as === 'user') contents.push({ role: as, parts: [{ text: content }, ...seen] });
   }
   return {
     systemInstruction: { parts: [{ text: messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n') }] },
@@ -51,7 +52,7 @@ function request({ messages, temperature, top_p, tools, more = [], last }, think
     contents: [...contents, ...more.map(turn => ({ ...turn, parts: turn.parts.map(part => part.thoughtSignature && turn.by !== model ? { ...part, thoughtSignature: 'skip_thought_signature_validator' } : part) })).map(({ by, ...turn }) => turn)],
     ...(tools && { tools: [{ functionDeclarations: tools }], ...(last && { toolConfig: { functionCallingConfig: { mode: 'NONE' } } }) }),
     // The limit counts her silent thinking too, so it is well above the length of a reply.
-    generationConfig: { temperature, topP: top_p, maxOutputTokens: 3000, ...(thinking && { thinkingConfig: { thinkingLevel: thinking } }) }
+    generationConfig: { temperature, topP: top_p, maxOutputTokens: most, ...(thinking && { thinkingConfig: { thinkingLevel: thinking } }) }
   };
 }
 
@@ -145,9 +146,9 @@ export function createGemini(key) {
         const model = queue.shift(), control = new AbortController();
         asked.set(model, control);
         clearTimeout(timer);
-        // One helper at most, so a slow moment can't eat the free allowance.
-        if (!helped && queue.length) timer = setTimeout(() => { helped = true; launch(); }, PATIENCE);
-        open(model, options, control.signal).then(stream => {
+        // One helper at most, so a slow moment can't eat the free allowance. None (alone) while a picture is on its way: it would go twice.
+        if (!helped && queue.length && !options.alone) timer = setTimeout(() => { helped = true; launch(); }, PATIENCE);
+        open(model, options, options.stop && AbortSignal.any ? AbortSignal.any([control.signal, options.stop]) : control.signal).then(stream => {
           if (over) return;
           asked.delete(model);
           for (const slow of asked.keys()) rest(slow, REST);
