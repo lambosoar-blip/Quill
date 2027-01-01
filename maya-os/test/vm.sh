@@ -13,5 +13,5 @@ exec qemu-system-x86_64 -machine q35 -accel tcg,thread=multi,tb-size=1024 -cpu c
   -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=$D/vars.fd \
   -drive if=none,id=stick,format=raw,cache=unsafe,file=$D/stick.img -device usb-ehci -device usb-storage,drive=stick,bootindex=1 \
   -device VGA,edid=on,xres=1680,yres=1050 -device usb-kbd -device usb-tablet -device intel-hda -device hda-duplex,audiodev=a -audiodev none,id=a \
-  -nic user,model=e1000,hostfwd=tcp:127.0.0.1:2222-:22${GUESTFWD} \
+  -nic user,model=e1000,hostfwd=tcp:127.0.0.1:${SSH:-2222}-:22${GUESTFWD} \
   -serial unix:$D/serial,server,nowait -qmp unix:$D/qmp,server,nowait -display none -vga none $EXTRA

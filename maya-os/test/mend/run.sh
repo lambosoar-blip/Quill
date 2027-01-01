@@ -1,0 +1,6 @@
+#!/bin/bash
+# run.sh <dir with pictures> <name> [mode args]
+D=$1 N=$2; shift 2; cd "${WORK:?the folder with lab.img, the system of the image as an ext4 picture, and root/, the same unpacked}"; T=$(dirname "$(readlink -f "$0")"); cp $T/../../shell/mend.py $T/in.py $D/; printf '#!/bin/bash\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\nmount -t proc p /proc; mount -t sysfs s /sys; mount -t tmpfs -o size=900M t /tmp; mount -t tmpfs r /run; mount -t devtmpfs d /dev; /usr/lib/systemd/systemd-udevd --daemon; udevadm trigger; udevadm settle; modprobe loop\nmkdir -p /t; mount -o ro /dev/vdb /t || ls /dev\npython3 /t/in.py %s 2>/tmp/err; tail -30 /tmp/err\nmount -o remount,ro /; echo o > /proc/sysrq-trigger; sleep 5\n' "$*" > $D/go; 
+S=$(du -sm $D | cut -f1); rm -f $N.disk; truncate -s $((S*12/10+200))M $N.disk; mkfs.ext4 -q -d $D $N.disk
+qemu-system-x86_64 -machine q35 -accel tcg,thread=multi -cpu max -smp 1 -m 2400 -nodefaults -display none -serial file:$N.log -kernel root/boot/vmlinuz-6.8.0-163-generic -initrd root/boot/initrd.img-6.8.0-163-generic -drive file=lab.img,if=virtio,snapshot=on,format=raw -drive file=$N.disk,if=virtio,format=raw,readonly=on -append "root=/dev/vda rw console=ttyS0 quiet init=/go-test panic=5" -no-reboot
+rm -f $N.disk

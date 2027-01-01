@@ -14,4 +14,6 @@ dunst &
 # The sound system learns about Bluetooth headphones when it starts after their part has arrived
 [ -e /usr/libexec/bluetooth/bluetoothd ] && [ ! -e "$HOME/.cache/maya-bluetooth" ] && { mkdir -p "$HOME/.cache"; touch "$HOME/.cache/maya-bluetooth"; systemctl --user restart wireplumber.service & }
 openbox --config-file /usr/lib/maya/openbox.xml &
-exec /usr/bin/python3 /usr/lib/maya/maya.py
+rm -f "$XDG_RUNTIME_DIR/maya-again" "$XDG_RUNTIME_DIR/maya-still"
+# keeper.py starts Maya and watches over her: when she hangs, she is started again and everything else stays open
+exec /usr/bin/python3 /usr/lib/maya/keeper.py

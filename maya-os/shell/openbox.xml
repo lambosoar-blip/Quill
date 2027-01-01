@@ -9,6 +9,8 @@
     <keybind key="C-Tab"><action name="NextWindow"><allDesktops>yes</allDesktops></action></keybind>
     <keybind key="A-Tab"><action name="NextWindow"/></keybind>
     <keybind key="C-q"><action name="Close"/></keybind><keybind key="A-F4"><action name="Close"/></keybind>
+    <!-- works when Maya does not: see rescue.py -->
+    <keybind key="C-A-Delete"><action name="Execute"><command>sh -c '[ "$(id -u)" = 0 ] || exec /usr/lib/maya/rescue.py'</command></action></keybind><keybind key="C-A-BackSpace"><action name="Execute"><command>sh -c '[ "$(id -u)" = 0 ] || exec /usr/lib/maya/rescue.py'</command></action></keybind>
     <keybind key="XF86AudioRaiseVolume"><action name="Execute"><command>wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+</command></action></keybind>
     <keybind key="XF86AudioLowerVolume"><action name="Execute"><command>wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-</command></action></keybind>
     <keybind key="XF86AudioMute"><action name="Execute"><command>wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle</command></action></keybind>
@@ -25,6 +27,7 @@
     <application class="firefox*" type="normal"><decor>no</decor><maximized>yes</maximized></application>
     <application class="Spotify" type="normal"><decor>yes</decor><maximized>yes</maximized></application>
     <application class="Maya-run"><decor>yes</decor><position force="yes"><x>center</x><y>center</y></position></application>
+    <application class="Maya-rescue"><decor>no</decor><layer>above</layer><focus>yes</focus><position force="yes"><x>center</x><y>center</y></position></application>
     <application class="Maya-terminal"><decor>yes</decor><position force="yes"><x>center</x><y>center</y></position></application>
     <application name="pulse-monitor*"><position force="yes"><x>center</x><y>center</y></position></application>
   </applications>

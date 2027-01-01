@@ -89,7 +89,16 @@ if parts and str(root) == '/' and lacks():
     if not do(*get, 'install', *map(str, parts)) and lacks(): do('apt-get', '-q', 'update') and do(*get, 'install', *WANTED)
     for c in copies: c.unlink(missing_ok=True)
     print('parts still missing:', lacks(), file=sys.stderr); os.sync()
+# 1.7.6: with "errors=remount-ro" this kernel gives nothing at all any more from Maya OS's own part after one error in it: her films stop,
+# no program starts and the power button does nothing. So it goes on, and the next start repairs, as it does since 1.7.
+try:
+    tab = root / 'etc/fstab'; text = tab.read_text(); more = re.sub(r'(?m)^(\S+[ \t]+/[ \t]+ext4[ \t]+\S*?)errors=remount-ro', r'\1errors=continue', text)
+    if more != text:
+        lay(tab, more.encode())
+        if str(root) == '/': subprocess.run(['mount', '-o', 'remount,errors=continue', '/'], stdout=sys.stderr)
+except OSError as e: print('fstab:', e, file=sys.stderr)
 if str(root) == '/':
     subprocess.run(['usermod', '-aG', 'render', 'maya'], stdout=sys.stderr)      # the browser opens the graphics chip itself; without this, dark pages on a MacBook Air
     subprocess.run(['systemctl', 'daemon-reload'], stdout=sys.stderr)
+    subprocess.run(['systemctl', '--no-block', 'restart', 'maya-power.service'], stdout=sys.stderr)      # 1.7.6: from now on, not only after the next start
 print('done')

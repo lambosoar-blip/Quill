@@ -35,7 +35,7 @@ var TOOLS = [
   tool('github_apps', 'Finished apps that wait on the GitHub of ' + (OS.env.tester ? 'the maker of Maya OS' : 'the user') + ' to be installed on this computer. list: what is there. install: offer one by its name, or a newer version of one that is installed; without a name, look for a newer version of what is installed. The user has to press the button; you can never install anything yourself. To remove an app, use design with remove. This is not for programs from other places, which can\u2019t be installed.', { do: one(['list', 'install']), name: S }, ['do']),
   tool('chat_look', 'Give the chat another look (skin). The looks: water (deep water, the first one), club (night club, plum and brass), letter (ink on cream paper), phone (white with blue bubbles), garden (pale green), clipper (blue DOS screen), phosphor (green terminal).', { look: one(['water', 'club', 'letter', 'phone', 'garden', 'clipper', 'phosphor']) }, ['look']),
   tool('voice_chat', 'Start or end the voice chat, in which the user talks and you answer aloud. Start it only when the user asks to talk instead of write; end it when they say goodbye or ask to stop listening.', { do: one(['start', 'end']) }, ['do']),
-  tool('who_answers', 'See or change who is behind you: Gemini from Google (free), or Haiku from Anthropic (paid, a fraction of a cent for a message). Also tells what Haiku has cost this month. Change it only when the user asks.', { do: one(['see', 'haiku', 'gemini']) }, ['do']),
+  tool('who_answers', 'See or change who is behind you: Gemini from Google (free), or Haiku from Anthropic (paid, a fraction of a cent for a message). Also tells what Haiku has cost in all, this month and last month, and what is left of the credit. Change it only when the user asks. When they say how much credit they bought at Anthropic in all, or what its page shows now, keep it with credit_dollars.', { do: one(['see', 'haiku', 'gemini']), credit_dollars: { type: 'NUMBER', description: 'Only an amount that the user has just said.' }, credit_is: one(['bought', 'left'], 'bought: bought in all since the start. left: what Anthropic\u2019s page shows now.') }, ['do']),
   tool('calculate', 'Work out a sum exactly. Use it for every calculation.', { sum: say('Such as (12.5+3)*4, 19% of a number as 250*19%, or \u221a(2).') }, ['sum'])
 ];
 var RULES = '\n\nWHAT YOU CAN DO ON THIS COMPUTER\nThe user steers the computer by talking to you, so when they ask for something your tools can do, do it at once instead of explaining how. ' +
@@ -224,7 +224,8 @@ var DO = {
   voice_chat: function (a, x, done) { done(a.do === 'end' ? OS.talk.stop() : unsure(x) ? offer(x, 'Talk with Maya (opens the microphone)', 'talk', {}) : OS.talk.start()); },
   who_answers: function (a, x, done) {
     if (a.do !== 'see') return done(unsure(x) ? offer(x, 'Let ' + (a.do === 'haiku' ? 'Haiku' : 'Gemini') + ' answer', 'brain', { who: a.do }) : brain(a.do));
-    done((OS.haiku.on() ? 'Haiku from Anthropic answers now.' : 'Gemini from Google answers now.') + ' Haiku has cost ' + OS.haiku.spent() + ', as counted here.');
+    if (a.credit_dollars != null && !unsure(x)) { var bad = OS.haiku.credit(a.credit_is, a.credit_dollars); if (bad) return done(bad); }
+    done((OS.haiku.on() ? 'Haiku from Anthropic answers now.' : 'Gemini from Google answers now.') + ' Haiku has cost ' + OS.haiku.spent() + ' This is counted here; Anthropic\u2019s page has the exact bill.');
   },
   calculate: function (a, x, done) { try { done(String(a.sum) + ' = ' + OS.sum(String(a.sum).replace(/sqrt/gi, '\u221a').replace(/\*\*/g, '^'))); } catch (e) { done(typeof e === 'string' && e ? e : 'That sum could not be read.'); } }
 };

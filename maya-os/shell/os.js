@@ -95,13 +95,17 @@ foot.addEventListener('focusout', function (e) { if (e.relatedTarget && !foot.co
 OS.app = function (a) {   // { id, name, icon, open, outside: a window of its own, after: the app it stands behind }
   var b = tiles[a.id] = button('', '', function () { if (shown === a.id) close(); else { way(a.id, null); a.open(b); } if (!a.outside) drawer(false); }); b.id = 'app-' + a.id;
   b.oncontextmenu = function (e) { e.preventDefault(); OS.menu(e.clientX, e.clientY, [['Open', function () { b.click(); }], OS.dock.choice(a)]); };
-  b.appendChild(icon(a.icon, 20)); b.appendChild(el('span', '', a.name)); APPS.push(a); launch.insertBefore(b, a.after && tiles[a.after] ? tiles[a.after].nextSibling : null);
+  b.appendChild(icon(a.icon, 20)); b.appendChild(el('span', '', a.name)); APPS.push(a); launch.insertBefore(b, a.after && tiles[a.after] ? tiles[a.after].nextSibling : null); if (counts[a.id]) stamp(b, a.id);
 };
 OS.appGone = function (id) {   // an app that the user made and took away again
   if (shown === id) shut(); var p = panes[id]; if (p) { right.removeChild(p.box); delete panes[id]; } if (tiles[id]) launch.removeChild(tiles[id]); delete tiles[id]; APPS = APPS.filter(function (a) { return a.id !== id; });
 };
 OS.openApp = function (id) { var n = String(id).toLowerCase(), a = APPS.filter(function (x) { return x.id === id; })[0] || APPS.filter(function (x) { return x.name.toLowerCase() === n; })[0]; if (a) id = a.id; if (a && shown !== id) { way(id, null); a.open(tiles[id]); } return !!a; };
 OS.apps = function () { return APPS; };
+var counts = {};   // a number on an app, among the apps and in the dock: what waits there
+OS.badge = function (id, n) { if (arguments.length > 1) { n = n > 99 ? '99+' : n ? String(n) : ''; if ((counts[id] || '') === n) return n; if (n) counts[id] = n; else delete counts[id]; stamp(tiles[id], id); if (OS.dock) stamp($('dock-' + id), id); } return counts[id] || ''; };
+function stamp(b, id) { if (!b) return; if (counts[id]) b.setAttribute('data-n', counts[id]); else b.removeAttribute('data-n'); var a = APPS.filter(function (x) { return x.id === id; })[0]; if (a) b.setAttribute('aria-label', a.name + (counts[id] ? ', ' + counts[id] + ' unread' : '')); }
+OS.stamp = stamp;
 OS.outside = function (name, start) { return function (b) {   // an app with a window of its own
   start(); var w = b.lastChild; w.textContent = 'Opening\u2026'; var back = function () { w.textContent = name; }; window.addEventListener('blur', back, { once: true }); setTimeout(back, 30000);
 }; };
@@ -129,7 +133,7 @@ OS.home = function () {
 };
 var house = button('', '', OS.home); house.id = 'c-home'; house.title = 'Home'; house.setAttribute('aria-label', 'Home'); // the M of the logo (logo/signature.svg) with its full stop, a little bolder; the wave would be lost at this size
 house.innerHTML = '<svg width="38" height="22" viewBox="9 23 100 58"><path d="M88.178 78.963Q87.346 78.852 85.905 78.547Q84.463 78.242 82.966 77.355Q81.47 76.468 80.416 74.666Q79.363 72.865 79.363 69.871Q79.363 66.434 80.777 62.303Q82.19 58.173 84.242 53.682Q86.293 49.192 88.178 44.812Q89.675 41.319 89.675 39.49Q89.675 37.66 88.289 37.66Q86.736 37.66 83.659 40.127Q80.582 42.594 76.535 47.584Q75.482 48.915 73.819 51.271Q72.156 53.627 70.271 56.482Q68.386 59.337 66.584 62.248Q64.782 65.158 63.424 67.598Q62.065 70.037 61.456 71.479Q60.735 73.197 59.792 73.835Q58.85 74.472 58.018 74.472Q57.298 74.472 56.799 74.084Q56.244 73.696 56.244 73.142Q56.244 72.809 56.411 72.587Q56.743 71.922 58.074 69.538Q59.404 67.154 61.178 63.218Q62.953 59.282 64.56 54.07Q65.059 52.463 65.586 50.356Q66.113 48.249 66.556 46.004Q67 43.759 67.305 41.79Q67.609 39.822 67.609 38.603Q67.609 36.662 66.944 35.748Q66.279 34.833 65.17 34.833Q63.95 34.833 62.398 35.886Q60.846 36.939 59.238 38.935Q56.466 42.428 54.359 45.394Q52.253 48.36 50.506 51.298Q48.76 54.237 47.069 57.563Q45.378 60.89 43.493 65.02Q41.608 69.15 39.169 74.583Q38.781 75.47 37.866 75.858Q36.951 76.246 36.175 76.246Q35.399 76.246 34.9 75.914Q34.401 75.581 34.567 74.971Q35.787 73.031 37.284 70.12Q38.781 67.21 40.333 63.662Q41.885 60.113 43.327 56.288Q44.768 52.463 45.905 48.804Q47.041 45.145 47.707 41.929Q48.372 38.714 48.372 36.441Q48.372 32.172 46.57 30.342Q44.768 28.513 41.941 28.513Q39.446 28.513 36.452 29.732Q33.458 30.952 30.437 33.059Q27.415 35.165 24.754 37.827Q20.929 41.652 18.739 46.143Q16.549 50.633 16.549 55.235Q16.549 58.339 17.713 60.502Q18.878 62.664 20.79 63.772Q22.703 64.881 25.032 64.881Q27.415 64.881 29.494 63.689Q31.573 62.497 33.153 60.585Q34.734 58.672 35.621 56.538Q36.508 54.403 36.508 52.518Q36.508 50.91 35.621 49.857Q34.734 48.804 32.793 48.804Q32.571 48.804 32.322 48.831Q32.072 48.859 31.795 48.859H31.629Q31.241 48.859 30.908 48.72Q30.576 48.582 30.576 48.36Q30.576 48.138 31.158 47.861Q31.74 47.584 33.292 47.584Q35.787 47.584 37.034 49.053Q38.282 50.522 38.282 52.795Q38.282 55.013 37.145 57.341Q36.009 59.67 34.068 61.666Q32.128 63.662 29.716 64.881Q27.305 66.101 24.754 66.101Q21.761 66.101 19.183 64.715Q16.605 63.329 15.052 60.696Q13.5 58.062 13.5 54.403Q13.5 50.91 14.941 47.501Q16.383 44.091 18.684 41.07Q20.984 38.048 23.59 35.72Q26.473 33.114 29.688 31.257Q32.904 29.4 36.092 28.374Q39.28 27.348 42.052 27.348Q46.154 27.348 48.843 29.788Q51.532 32.227 51.532 37.66Q51.532 39.878 50.922 42.733Q50.312 45.588 49.481 48.443Q48.649 51.298 47.873 53.516H47.984Q49.98 49.912 51.56 47.334Q53.14 44.757 54.747 42.539Q56.355 40.321 58.351 37.882Q60.07 35.831 62.287 34.611Q64.505 33.391 66.556 33.391Q68.386 33.391 69.661 34.611Q70.936 35.831 70.936 38.769Q70.936 39.102 70.936 39.323Q70.936 39.545 70.88 39.989Q70.381 45.311 68.774 50.439Q67.166 55.567 65.447 60.779Q67.166 58.118 70.104 54.015Q73.043 49.912 76.535 45.533Q80.804 40.21 84.463 37.549Q88.122 34.888 90.506 34.888Q93.5 34.888 93.5 38.547Q93.5 39.933 92.973 41.874Q92.447 43.814 91.338 45.976Q90.118 48.416 88.649 51.603Q87.18 54.791 85.849 58.284Q84.519 61.777 83.659 65.131Q82.8 68.485 82.8 71.312Q82.8 74.362 84.214 76.219Q85.628 78.076 89.12 78.076H89.453Q90.284 78.076 90.284 78.409Q90.284 78.63 89.73 78.852Q89.176 79.074 88.178 78.963Z"/><circle cx="100.5" cy="74" r="5.500"/></svg>'; corner.appendChild(house);
-var time = el('span'); time.id = 'clock'; corner.appendChild(time);
+var time = button('', '', function () { pop('clock'); }); time.id = 'clock'; time.title = 'The date'; corner.appendChild(time);
 [['battery', 'battery', 'Battery'], ['stick', 'stick', 'Room on the stick'], ['net', 'none', 'Internet'], ['bt', 'bt', 'Bluetooth'], ['sound', 'sound', 'Sound and screen'], ['looks', 'looks', 'Look of the chat'], ['keys', 'keys', 'Keyboard and password'], ['off', 'off', 'Switch off']].forEach(function (x) {
   var b = button('', '', function () { pop(x[0]); }); b.id = 'c-' + x[0]; b.title = x[2]; b.setAttribute('aria-label', x[2]); b.appendChild(icon(x[1])); corner.appendChild(b);
 });
@@ -156,10 +160,11 @@ function drawStick(p, s) {
   if (s.whole) p.appendChild(el('p', 'small', 'The stick holds ' + gb(s.whole) + ' in all.'));
 }
 setTimeout(lookStick, 20000); setInterval(lookStick, 600000);
-function closePop() { var p = document.querySelector('.pop'); if (p) p.parentNode.removeChild(p); if (open) $('c-' + open).classList.remove('on'); open = ''; }
+function sign(which) { return $(which === 'clock' ? 'clock' : 'c-' + which); }
+function closePop() { var p = document.querySelector('.pop'); if (p) p.parentNode.removeChild(p); if (open) sign(open).classList.remove('on'); open = ''; }
 function pop(which) {
   var was = open; closePop(); if (was === which) return;
-  open = which; $('c-' + which).classList.add('on');
+  open = which; sign(which).classList.add('on');
   var p = el('div', 'pop'); document.body.appendChild(p); PANELS[which](p);
 }
 document.addEventListener('mousedown', function (e) { var p = document.querySelector('.pop'); if (p && !p.contains(e.target) && !corner.contains(e.target)) closePop(); });
@@ -237,6 +242,11 @@ var PANELS = {
     });
     word.id = 'pass-word'; go.id = 'pass-go'; p.appendChild(go); p.appendChild(word);
   },
+  clock: function (p) {
+    var d = new Date(), t = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 3 - (d.getDay() + 6) % 7), one = new Date(t.getFullYear(), 0, 4), week = 1 + Math.round(((t - one) / 864e5 - 3 + (one.getDay() + 6) % 7) / 7);
+    p.appendChild(el('h3', '', d.toLocaleDateString('en-GB', { weekday: 'long' }))).id = 'date-day'; p.appendChild(el('p', 'date', d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }))); p.appendChild(el('p', 'small', 'Week ' + week));
+    p.appendChild(button('Open the calendar', 'button tiny', function () { closePop(); if (over) OS.post('home'); OS.openApp('calendar'); }));
+  },
   off: function (p) {
     p.appendChild(el('h3', '', 'Good night?'));
     p.appendChild(button('Sleep', 'button main', function () { closePop(); leave('sleep'); }));
@@ -293,6 +303,15 @@ document.addEventListener('mousemove', function (e) {
   if (!document.body.classList.contains('cinema')) return; var b = document.body.classList;
   if (b.contains('peek')) { var n = [corner, document.querySelector('.pop')].some(function (x) { if (!x) return false; var r = x.getBoundingClientRect(); return e.clientX > r.left - 26 && e.clientX < r.right + 26 && e.clientY < r.bottom + 26; }); if (!n) { b.remove('peek'); closePop(); } return; }
   clearTimeout(peek); if (e.clientY <= 2 && e.clientX > innerWidth / 4 && e.clientX < innerWidth * .75) peek = setTimeout(function () { b.add('peek'); }, 450);
+});
+// ---------------------------------------------------------------- what happened before she was here (mend.py, keeper.py)
+OS.on('mend', function (r) {
+  if (r.state === 'closed' && !$('closed')) { var b = el('p', '', 'The stick is damaged, and your files are open only to look at and copy. What you change now is gone when you switch off.'); b.id = 'closed'; $('view-talk').insertBefore(b, $('view-talk').firstChild); }
+  if (r.words) { OS.say(r.words); if (r.folder) OS.browse(r.folder); }
+});
+OS.on('again', function (why) {
+  var q = {}; try { q = JSON.parse(OS.ask('read', ['.quill-kept.json'])) || {}; } catch (e) {}
+  OS.say((why === 'asked' ? 'I am back. ' : 'I had stopped answering, so I was started again. Nothing else was closed. ') + (q.name ? 'The text you had in Quill, \u201c' + q.name + '\u201d, was kept: open Quill, and it is there. ' : '') + (OS.env && OS.env.still ? 'It happened more than once, so my films rest until the next start, and you see only my picture.' : ''));
 });
 clock(); setInterval(clock, 5000); OS.post('net');
 })();

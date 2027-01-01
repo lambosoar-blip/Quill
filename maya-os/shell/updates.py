@@ -12,6 +12,7 @@ def address():
 def mine():
     try: return (HERE / 'version').read_text().strip()
     except OSError: return '1.0'
+BORN = mine()      # the version this program began as; an update may have put another one in its place since then
 def number(v): return [int(n) for n in re.findall(r'\d+', v)]
 def sealed(n):
     """The words the seal is made over. Everything that the user is shown or that is put in place depends on it."""
@@ -35,7 +36,7 @@ def news():
     return out
 def works():
     """Called once her page is up: this version is a good one."""
-    try: GOOD.write_text(mine())
+    try: GOOD.write_text(BORN)
     except OSError: pass
 def fetch(folder):
     """Downloads the newest, checks it and unpacks it. Returns its folder."""

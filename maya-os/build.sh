@@ -52,7 +52,7 @@ image() { # 1 setup, 2 start-up files, 3 Maya OS. The locked part is made on the
   mkfs.vfat -F 32 -n MAYASTART $L2 >/dev/null; mkfs.ext4 -q -m 1 -L maya-os $L3; tune2fs -c 40 $L3 >/dev/null
   mkdir -p mnt; mount $L3 mnt; cp -ax $R/. mnt/; mkdir -p mnt/boot/efi mnt/boot/grub
   U2=$(blkid -p -s UUID -o value $L2); U3=$(blkid -p -s UUID -o value $L3); K=$(ls mnt/lib/modules | tail -1)
-  echo "UUID=$U3 / ext4 noatime,commit=30,errors=remount-ro 0 1
+  echo "UUID=$U3 / ext4 noatime,commit=30,errors=continue 0 1
 UUID=$U2 /boot/efi vfat umask=0077,nofail 0 0
 tmpfs /tmp tmpfs nosuid,nodev,size=50% 0 0
 tmpfs /var/tmp tmpfs nosuid,nodev,size=30% 0 0" > mnt/etc/fstab

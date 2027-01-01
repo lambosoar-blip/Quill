@@ -104,10 +104,15 @@ def clean(s, most=300): return re.sub(r'[\x00-\x1f\x7f\u200b-\u200f\u2028-\u202e
 def people(s): return [{'name': clean(written(n), 120), 'addr': clean(a, 200)} for n, a in email.utils.getaddresses([str(s or '')[:20000]]) if '@' in a][:100]
 def row(g):
     h = heads(g.get('payload') or {}); f = (people(h.get('from')) or [{'name': clean(written(h.get('from')), 120), 'addr': ''}])[0]; l = g.get('labelIds') or []
-    return {'id': g['id'], 'thread': g.get('threadId', ''), 'name': f['name'], 'addr': f['addr'], 'to': people(h.get('to'))[:20], 'subject': clean(written(h.get('subject'))), 'at': int(g.get('internalDate') or 0), 'sent': 'SENT' in l, 'fresh': 'UNREAD' in l, 'bin': 'TRASH' in l}
+    return {'id': g['id'], 'thread': g.get('threadId', ''), 'name': f['name'], 'addr': f['addr'], 'to': people(h.get('to'))[:20], 'subject': clean(written(h.get('subject'))), 'at': int(g.get('internalDate') or 0), 'sent': 'SENT' in l, 'fresh': 'UNREAD' in l, 'bin': 'TRASH' in l, 'news': any('CATEGORY_' + c in l for c in ('PROMOTIONS', 'SOCIAL', 'FORUMS'))}      # news: Gmail itself sorts it among offers, social networks and groups
 def one(i):
-    if i not in rows: rows[i] = row(api(f'/messages/{i}?' + urllib.parse.urlencode({'format': 'metadata', 'metadataHeaders': ['From', 'To', 'Subject']}, doseq=True)))
+    if i not in rows or 'news' not in rows[i]: rows[i] = row(api(f'/messages/{i}?' + urllib.parse.urlencode({'format': 'metadata', 'metadataHeaders': ['From', 'To', 'Subject']}, doseq=True)))
     return rows[i]
+def unread(less=False):
+    """How many letters in the inbox were not opened yet; less: without what Gmail sorts among offers, social networks and groups.
+    More than 99 is not counted further. None when Google can't be asked just now."""
+    try: return len(api('/messages?' + urllib.parse.urlencode({'labelIds': ['INBOX', 'UNREAD'], 'maxResults': 100, **({'q': '-category:promotions -category:social -category:forums'} if less else {})}, doseq=True)).get('messages') or [])
+    except No: return None
 def ok(i): return bool(re.fullmatch(r'[\w-]{1,80}', str(i), re.A))
 def look(words='', page='', most=40):
     """{'list', 'page'} or {'problem'}: the inbox, or what fits these words anywhere but in the bin and among the spam."""

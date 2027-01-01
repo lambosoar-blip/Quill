@@ -9,7 +9,7 @@ def px(n): return round(n * S)
 import gi
 gi.require_version('Gtk', '3.0')
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
-import disk, keyboards
+import disk, keyboards, mend
 
 CSS = b"""
 window{background:#14191b;color:#e8eceb;font-family:'Noto Sans';font-size:15px}
@@ -40,7 +40,7 @@ class Gate(Gtk.Window):
             logo = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size('/usr/lib/maya/logo.png', px(76), px(76))); logo.set_halign(Gtk.Align.CENTER); logo.set_valign(Gtk.Align.START); logo.set_margin_top(px(30)); over.add_overlay(logo)
         except GLib.Error as e: print('gate: logo:', e.message, file=sys.stderr)
         def label(text, cls): l = Gtk.Label(label=text, justify=Gtk.Justification.CENTER, wrap=True, max_width_chars=46); l.get_style_context().add_class(cls); box.add(l); return l
-        if not self.new: self.clock = label('', 'clock'); self.tick(); GLib.timeout_add_seconds(5, self.tick)
+        if not self.new: self.clock = label('', 'clock'); self.date = label('', 'soft'); self.date.set_no_show_all(True); self.hour = Gtk.EventBox(visible_window=False); box.remove(self.clock); self.hour.add(self.clock); box.add(self.hour); box.reorder_child(self.date, -1); self.hour.connect('button-press-event', lambda *a: self.date.set_visible(not self.date.get_visible())); self.tick(); GLib.timeout_add_seconds(5, self.tick)
         else:
             label('Welcome to Maya OS', 'hello')
             label('Choose the password you will type each time you start. It locks everything you keep on this stick. Nobody can open it without the password, not even to help you, so write it down somewhere safe.', 'soft')
@@ -58,7 +58,7 @@ class Gate(Gtk.Window):
         self.note = label('', 'soft')
         if self.new: row.add(self.keys)
         else: self.keys.set_halign(Gtk.Align.START); self.keys.set_valign(Gtk.Align.END); self.keys.set_margin_start(px(24)); self.keys.set_margin_bottom(px(24)); over.add_overlay(self.keys)
-        off = Gtk.Button(label='Switch off', halign=Gtk.Align.END, valign=Gtk.Align.END, margin_end=px(24), margin_bottom=px(24)); off.get_style_context().add_class('flat')
+        self.told = None; self.off = off = Gtk.Button(label='Switch off', halign=Gtk.Align.END, valign=Gtk.Align.END, margin_end=px(24), margin_bottom=px(24)); off.get_style_context().add_class('flat')
         off.connect('clicked', lambda *a: subprocess.Popen(['systemctl', 'poweroff'])); over.add_overlay(off)
         
         self.connect('delete-event', lambda *a: True)   # Command-Q must not leave an empty screen
@@ -75,7 +75,7 @@ class Gate(Gtk.Window):
         if first and held and os.environ.get('NOTIFY_SOCKET'):   # only now may the computer go to sleep
             a = os.environ['NOTIFY_SOCKET']; socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM).sendto(b'READY=1', '\0' + a[1:] if a[0] == '@' else a)
         return not (first and held)
-    def tick(self): self.clock.set_text(datetime.datetime.now().strftime('%H:%M')); return True
+    def tick(self): n = datetime.datetime.now(); self.clock.set_text(n.strftime('%H:%M')); self.date.set_text(n.strftime('%A, %-d %B %Y')); return True
     def keyboard(self, c): keyboards.use(c.get_active_id()); self.word.grab_focus()
     def show_words(self, b):
         for e in (self.word, self.again):
@@ -87,6 +87,7 @@ class Gate(Gtk.Window):
             if w: w.set_sensitive(not yes)
     def go(self, *a):
         if not self.button.get_sensitive(): return
+        if self.told: Gtk.main_quit(); return
         w = self.word.get_text()
         if self.new:
             if not disk.strong(w): return self.say(disk.WEAK, True)
@@ -99,15 +100,20 @@ class Gate(Gtk.Window):
             if self.new: disk.make(w, self.first); ok = True
             elif self.lock:   # the key that woke the computer may have landed before the password
                 ok = disk.right(w) or self.woken and any(disk.right(w[n:]) for n in (1, 2) if len(w) > n + 5); self.woken = False
-            else: ok = disk.unlock(w)
+            else: ok = disk.unlock(w, lambda text: GLib.idle_add(self.mending, text))
             GLib.idle_add(self.done, ok, '')
         except Exception as e:
             print('gate:', repr(e), getattr(e, 'stderr', ''), file=sys.stderr, flush=True)
             GLib.idle_add(self.done, False, str(getattr(e, 'stderr', '') or e)[:300])
+    def mending(self, text): self.off.set_sensitive(False); self.say(text)
     def done(self, ok, problem):
+        self.off.set_sensitive(True)
         if ok:
             if not self.lock: disk.startup()
-            Gtk.main_quit(); return
+            self.told = None if self.new or self.lock else mend.told()
+            if not self.told: Gtk.main_quit(); return
+            for w in (self.word, self.see, self.keys): w.hide()      # something happened to the files: read first, then go on
+            self.say(self.told); self.button.set_label('Go on'); self.button.set_sensitive(True); self.button.grab_focus(); return
         self.busy(False)
         if problem: self.say(('The stick could not be prepared: ' if self.new else 'Your files could not be opened: ') + problem, True)
         else: self.word.set_text(''); self.word.grab_focus(); self.say('That is not the password. Is the keyboard right?', True)
