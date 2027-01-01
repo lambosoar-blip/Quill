@@ -124,3 +124,5 @@ body.over #corner,body.cinema.peek #corner{display:flex;top:0;left:50%;right:aut
 #launch button[data-n]::before,.dock-item[data-n]::before{content:attr(data-n);position:absolute;top:4px;left:calc(50% + 6px);min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#e2b36b;color:#1b2427;font-size:10.5px;font-weight:700;line-height:17px;text-align:center;font-variant-numeric:tabular-nums}
 #closed{margin:0;padding:10px 24px;background:#3a2a22;color:#f3d9cf;font-size:13.5px;flex:none}
 .credit select{width:auto;flex:none;margin-right:10px}.credit .field{flex:0 1 8em;min-width:0}
+#setup-begin .bar{margin:22px 0 12px}#setup-begin .bar.busy i{animation:settle 1.6s ease-in-out infinite alternate}@keyframes settle{from{opacity:1}to{opacity:.45}}
+#setup-begin .link{margin:22px 10px 0}#begin-nets{margin:14px 0 0;max-height:300px;overflow:auto}#begin-nets .net{font-size:14px}#begin-nets .button{margin:8px 0}#setup-note:empty{display:none}

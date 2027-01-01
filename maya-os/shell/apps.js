@@ -231,6 +231,7 @@ var asking = [];
 function tellNews(n) {
   if (n && n.problem && !/seal/.test(n.problem)) { clearTimeout(tellNews.t); tellNews.t = setTimeout(function () { if (state === 'idle') OS.post('news'); }, 1800000); }   // no internet just now
   if (!n || !n.newer || state !== 'idle') return; var knows = asking.length || P.shown() === 'update';
+  if (OS.env.fetches && !knows) return;      // a new stick for testers puts it in place by itself (arrivals.py)
   if (read('update-told.json', '') === n.version) return; OS.ask('write', ['update-told.json', JSON.stringify(n.version)]); if (knows) return;
   var l = n.words || [], w = l.slice(0, 2).map(function (x) { x = String(x).split(/\.\s/)[0]; return '\u2022 ' + (x.length > 112 ? x.slice(0, 110).replace(/\s+\S*$/, '') + '\u2026' : x) + '\n'; }).join('') + (l.length > 2 ? 'and ' + (l.length - 2) + ' more.\n' : '');
   OS.post('notify', ['Maya OS ' + n.version + ' is ready', w + 'Click here to see it. Nothing changes until you press Update there.', false, { app: 'update' }]);

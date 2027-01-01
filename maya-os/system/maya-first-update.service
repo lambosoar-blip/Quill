@@ -1,0 +1,12 @@
+[Unit]
+Description=Maya OS: what comes from the internet at the first start
+# Only the image for testers has this one in graphical.target.wants
+ConditionPathExists=!/var/lib/maya/first-update
+ConditionPathExists=/usr/share/maya-os/tester
+[Service]
+ExecStart=/usr/lib/maya/arrivals.py
+Restart=on-failure
+RestartSec=20
+Nice=5
+[Install]
+WantedBy=graphical.target
