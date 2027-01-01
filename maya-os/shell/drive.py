@@ -19,6 +19,7 @@ AS = {'document': ('.docx', 'application/vnd.openxmlformats-officedocument.wordp
 FIELDS = 'id,name,mimeType,size,modifiedTime,webViewLink,shortcutDetails(targetId,targetMimeType)'
 HERE = 'From Maya'     # her folder in the Drive
 class No(Exception): pass
+class Ended(No): pass     # Google has taken the leave back
 
 # ------------------------------------------------------------ the key and the leave
 def book(): return pathlib.Path(os.environ.get('XDG_CONFIG_HOME') or m.HOME / '.config') / 'maya' / 'drive.json'
@@ -62,21 +63,21 @@ def key(path='', text=''):
     except No as e: return str(e)
     except OSError as e: return f'That file could not be read: {e.strerror}.'
 def forget():
-    """Tells Google that the leave is over, and forgets it here. The key stays, to connect again."""
+    """Tells Google that the leave is over, and forgets it here. The key stays, to connect again. While mail is on, it is only
+    forgotten here: Google ends all that one key was allowed at once, and mail would stop with it."""
+    import mail   # which itself stands on this file
     k = kept(); lease.clear()
     try:
-        if k.get('refresh'): urllib.request.urlopen(REVOKE, urllib.parse.urlencode({'token': k['refresh']}).encode(), timeout=12).close()
+        if k.get('refresh') and not mail.kept().get('refresh'): urllib.request.urlopen(REVOKE, urllib.parse.urlencode({'token': k['refresh']}).encode(), timeout=12).close()
     except OSError: pass
     keep(refresh='', who='', ended=''); return ''
 def forget_key(): forget(); book().unlink(missing_ok=True); return ''
 
 wait = None   # the small server that listens for Google's answer, while the user is on Google's page
 PAGE = '<!doctype html><meta charset="utf-8"><title>Maya</title><body style="font:18px/1.6 sans-serif;background:#101719;color:#dfe7e7;display:grid;place-items:center;height:90vh;text-align:center"><div><h1 style="font-weight:400">%s</h1><p>%s</p></div>'
-def connect():
-    """Opens Google's page in the browser, and waits here for its answer. '' when it is done, or what went wrong."""
+def leave(k, scopes):
+    """Opens Google's page in the browser, and waits here for its answer: (what went wrong or '', what Google gave)."""
     global wait
-    k = kept()
-    if not k.get('id'): return 'The key from Google comes first.'
     stop(); state_, proof, got = secrets.token_urlsafe(24), secrets.token_urlsafe(64), {}
     class Ear(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a): pass
@@ -87,7 +88,7 @@ def connect():
             t = PAGE % (('Google has answered', 'You can close this page. Maya goes on from here.') if fits else ('Nothing to see here', '')); self.send_response(200 if fits else 404)
             self.send_header('Content-Type', 'text/html; charset=utf-8'); self.send_header('Connection', 'close'); self.end_headers(); self.wfile.write(t.encode())
     s = http.server.HTTPServer(('127.0.0.1', 0), Ear); s.timeout = 1; wait = s; back = f'http://127.0.0.1:{s.server_address[1]}'
-    page = SIGN + '?' + urllib.parse.urlencode({'client_id': k['id'], 'redirect_uri': back, 'response_type': 'code', 'scope': ' '.join(SCOPES), 'state': state_, 'access_type': 'offline', 'prompt': 'consent',
+    page = SIGN + '?' + urllib.parse.urlencode({'client_id': k['id'], 'redirect_uri': back, 'response_type': 'code', 'scope': ' '.join(scopes), 'state': state_, 'access_type': 'offline', 'prompt': 'consent',
         'code_challenge': base64.urlsafe_b64encode(hashlib.sha256(proof.encode()).digest()).rstrip(b'=').decode(), 'code_challenge_method': 'S256'})
     m.GLib.idle_add(lambda: m.Maya.me.do_web(page) and False); end = time.monotonic() + 600
     try:
@@ -95,10 +96,17 @@ def connect():
     finally:
         s.server_close(); mine = wait is s
         if mine: wait = None
-    if not got: return 'No answer came from Google’s page. Press Connect to try again.' if mine else 'stopped'
-    if 'error' in got: return 'You said no on Google’s page, so nothing is connected.' if got['error'] == 'access_denied' else 'That was another Google account than the one that made the key. Press Connect and choose that one.' if got['error'] == 'client_user_mismatch' else f'Google refused: {got["error"][:80]}.'
+    if not got: return 'No answer came from Google’s page. Press Connect to try again.' if mine else 'stopped', {}
+    if 'error' in got: return ('You said no on Google’s page, so nothing is connected.' if got['error'] == 'access_denied' else 'That was another Google account than the one that made the key. Press Connect and choose that one.' if got['error'] == 'client_user_mismatch' else f'Google refused: {got["error"][:80]}.'), {}
+    try: return '', trade({'grant_type': 'authorization_code', 'code': got['code'], 'redirect_uri': back, 'code_verifier': proof}, k)
+    except No as e: return str(e), {}
+def connect():
+    k = kept()
+    if not k.get('id'): return 'The key from Google comes first.'
+    bad, r = leave(k, SCOPES)
+    if bad: return bad
     try:
-        r = token({'grant_type': 'authorization_code', 'code': got['code'], 'redirect_uri': back, 'code_verifier': proof})
+        lend(r)
         if not all(x in r.get('scope', '').split() for x in SCOPES): return 'Google’s page has two boxes, one to see your files and one to add new ones. Both are needed. Press Connect and tick both.'
         if not r.get('refresh_token'): return 'Google gave no lasting leave. Press Connect to try again.'
         keep(refresh=r['refresh_token'], ended=''); who = api('/about?fields=user(emailAddress)')['user'].get('emailAddress', ''); keep(who=who); return ''
@@ -109,23 +117,24 @@ def stop():
 
 # ------------------------------------------------------------ asking Google
 lease, gate = {}, threading.Lock()   # the hour's pass, only in memory
-def token(ask):
-    k = kept()
+def trade(ask, k):
     try:
         with urllib.request.urlopen(TOKEN, urllib.parse.urlencode({'client_id': k.get('id', ''), 'client_secret': k.get('secret', ''), **ask}).encode(), timeout=25) as a: r = json.loads(a.read(200_000))
     except urllib.error.HTTPError as e:
         try: why = json.loads(e.read(20_000)).get('error', '')
         except ValueError: why = ''
-        if why == 'invalid_grant' and ask['grant_type'] == 'refresh_token':
-            w = 'Google has ended the connection. That happens when it was taken back at Google, or after seven days when the app there is not of the type “Personal” and still “in testing”.'; keep(refresh='', ended=w); raise No(w + ' It can be connected again in Google Drive, under Documents.')
+        if why == 'invalid_grant' and ask['grant_type'] == 'refresh_token': raise Ended('Google has ended the connection. That happens when it was taken back at Google, or after seven days when the app there is not of the type “Personal” and still “in testing”.')
         raise No('Google does not accept the key. Look whether both halves belong together.' if why in ('invalid_client', 'unauthorized_client') else f'Google said no ({why or e.code}).')
     except OSError: raise No('Google could not be reached. Is this computer connected to the internet?')
-    lease.update(word=r['access_token'], until=time.monotonic() + int(r.get('expires_in', 3600)) - 90); return r
+    return r
+def lend(r): lease.update(word=r['access_token'], until=time.monotonic() + int(r.get('expires_in', 3600)) - 90)
 def word(fresh=False):
     with gate:
         k = kept()
         if not k.get('refresh'): raise No('Google Drive is not connected yet. It is under Documents, Google Drive.')
-        if fresh or lease.get('until', 0) < time.monotonic(): token({'grant_type': 'refresh_token', 'refresh_token': k['refresh']})
+        if fresh or lease.get('until', 0) < time.monotonic():
+            try: lend(trade({'grant_type': 'refresh_token', 'refresh_token': k['refresh']}, k))
+            except Ended as e: keep(refresh='', ended=str(e)); raise No(str(e) + ' It can be connected again in Google Drive, under Documents.')
         return lease['word']
 def ask(url, data=None, head=None, method=None, wait=40):
     """An open answer. Tries again when the pass has run out, or when Google is busy."""

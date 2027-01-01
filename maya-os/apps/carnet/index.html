@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- Carnet, the user's contacts. Drawn by them in Easel; the list itself is kept by ../../shell/carnet.js. -->
+<head><meta charset="utf-8"><title>Carnet</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file: 'self'; style-src file: 'self' 'unsafe-inline'; img-src data: blob:; font-src file:">
+<link rel="stylesheet" href="carnet.css"></head>
+<body>
+<main id="contacts"><div class="app">
+<header class="menu">
+<div class="mw"><button class="mi" data-menu="m-file" aria-expanded="false">File</button><div class="dd" id="m-file" hidden><button data-cmd="new">New contact <kbd>Ctrl N</kbd></button><button data-cmd="edit">Edit contact <kbd>Ctrl E</kbd></button><button data-cmd="delete">Delete contact…</button><button data-cmd="undo">Bring back the last one deleted <kbd>Ctrl Z</kbd></button><button data-cmd="settings">Settings</button></div></div>
+<div class="mw"><button class="mi" data-menu="m-edit" aria-expanded="false">Edit</button><div class="dd" id="m-edit" hidden><button data-cmd="find">Find <kbd>Ctrl F</kbd></button><button data-cmd="next">Next contact <kbd>Down</kbd></button><button data-cmd="prev">Previous contact <kbd>Up</kbd></button></div></div>
+<div class="mw"><button class="mi" data-menu="m-help" aria-expanded="false">Help</button><div class="dd" id="m-help" hidden><p class="hp">Double-click a contact to edit it. Click an email address to write to it in Pli, or to copy it when mail is off. You can also ask Maya: “add Rasoa, 034 12 455 78”, or “show me Tiana”. Nothing is deleted before you press Delete.</p></div></div>
+</header>
+<div class="tool">
+<button class="tb" data-cmd="new"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New</button>
+<button class="tb" data-cmd="edit"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m11 2.5 2.5 2.5L6 12.5l-3.5 1 1-3.5z"/></svg>Edit</button>
+<button class="tb" data-cmd="delete"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5"/></svg>Delete</button>
+<span class="sp"></span>
+<label class="search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg><input id="search" type="text" placeholder="Find a name, town or note" aria-label="Find a contact" autocomplete="off" spellcheck="false"></label>
+</div>
+<div class="body">
+<section class="side" aria-label="Contact list"><ul class="list" id="list" role="listbox" aria-label="Contacts"></ul></section>
+<section class="pane" id="pane">
+<div class="ask" id="ask" role="alertdialog" aria-labelledby="ask-t" hidden><p id="ask-t"></p><span id="ask-b"></span></div>
+<div class="detail" id="detail" hidden>
+<div class="head"><span class="av big" id="d-av"></span><div><h1 id="d-name"></h1><p class="sub" id="d-sub"></p></div></div>
+<dl class="facts"><dt>Phone</dt><dd id="d-phone"></dd><dt>Email</dt><dd id="d-email"></dd><dt>Address</dt><dd id="d-addr"></dd></dl>
+<h2>Notes</h2><p class="notes" id="d-notes"></p>
+</div>
+<p class="empty" id="empty" hidden></p>
+<form class="editor" id="editor" hidden novalidate>
+<div class="top"><button class="photo" type="button" id="photo-btn" aria-label="Choose a photo"><span class="av big" id="ph-av">+</span></button><h1 id="ed-title">New contact</h1><button class="plain" type="button" id="photo-pick">Choose a photo</button><button class="plain" type="button" id="photo-off" hidden>Remove it</button></div>
+<div class="picks" id="picks" hidden></div>
+<div class="pair"><label class="f"><span>Full name</span><input class="in" name="name" autocomplete="off" spellcheck="false"></label><label class="f"><span>What you call them</span><input class="in" name="short" autocomplete="off" spellcheck="false"></label></div>
+<div class="f"><span>Emails, the usual one first</span><div class="many" id="emails"></div><button class="add" type="button" id="add-email">Add an email</button></div>
+<div class="f"><span>Phone numbers, the usual one first</span><div class="many" id="phones"></div><button class="add" type="button" id="add-phone">Add a phone</button></div>
+<label class="f"><span>Address</span><input class="in" name="addr" autocomplete="off" spellcheck="false"></label>
+<label class="f"><span>Notes</span><textarea class="in" name="notes" rows="3"></textarea></label>
+<div class="act"><p class="err" id="err" role="alert"></p><button class="btn" type="button" id="cancel">Cancel</button><button class="btn primary" type="submit" id="keep">Save</button></div>
+</form>
+</section>
+</div>
+<footer class="status"><span id="count"></span><span class="say" id="say" role="status"><span id="msg"></span><button id="fix" hidden>Undo</button></span></footer>
+</div></main>
+<main id="settings" hidden><div class="app">
+<header class="tool"><button class="tb" id="to-list"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 3.5 5 8l4.5 4.5"/></svg>Contacts</button><span class="ttl">Settings</span></header>
+<div class="set">
+<section><h2>List</h2><label class="ck"><input type="checkbox" id="pref-init">Show photos and initials beside names</label></section>
+<section><h2>Maya and your contacts</h2><p>She can add, find and open contacts when you ask her. When Haiku answers you, she can also read a card out, and what is on it then goes to Anthropic. When Gemini answers, she only opens the card beside her, because with a free key people at Google may read what she sees.</p>
+<label class="ck"><input type="checkbox" id="pref-google">Let her read cards with Gemini too. Tick this only if your Gemini key is a paid one.</label></section>
+<section><h2>Where contacts are kept</h2><dl class="kv"><dt>Place</dt><dd>On this stick only, in the part that your start-up password locks. A card leaves it only when Maya reads it for you, as said above. What you write to her, and what she reads out, is part of your conversation and goes to whoever answers you next.</dd><dt>Contacts</dt><dd id="s-count"></dd><dt>Deleted</dt><dd>The last 20 can be brought back with Ctrl Z, even after you close Carnet.</dd></dl></section>
+<section><h2>Keyboard</h2><dl class="kv"><dt>New contact</dt><dd>Ctrl N</dd><dt>Edit contact</dt><dd>Ctrl E</dd><dt>Bring back</dt><dd>Ctrl Z</dd><dt>Find</dt><dd>Ctrl F</dd><dt>Move in the list</dt><dd>Up and Down</dd><dt>Ask to delete</dt><dd>Delete, then press the button</dd></dl></section>
+</div></div></main>
+<script src="carnet.js"></script>
+</body></html>

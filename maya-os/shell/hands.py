@@ -90,6 +90,7 @@ def read_pdf(p, want):
 def read(path, pages=''):
     p = there(path)
     if isinstance(p, str): return p
+    if p.parent == m.HERS and re.match('contacts|pli', p.name): return 'That is where Carnet and Pli keep things. Use their own tools.'
     k = m.kind_of(p)
     if k == 'picture': return look_at(p)
     try:

@@ -26,6 +26,7 @@ async function pour(r, text, put, last) {
 }
 http.createServer((q, r) => {
   let b = ''; q.on('data', d => { b += d; }); q.on('end', async () => {
+    if (process.env.FULL) fs.appendFileSync(process.env.FULL, q.url + '\n' + b + '\n');   // everything that was asked, to look for what should not be in it
     let j = {}; try { j = JSON.parse(b); } catch {} const claude = /claude/.test(q.url), send = (o, s) => { r.writeHead(s || 200, { 'Content-Type': 'application/json' }); r.end(JSON.stringify(o)); };
     if (/\/models\?/.test(q.url)) return send({ models: [] }); if (/^\/music/.test(q.url)) return send({ results: [] });
     const stream = claude ? j.stream : /streamGenerateContent/.test(q.url), msgs = claude ? j.messages : j.contents || [], end = msgs[msgs.length - 1] || {}, bits = claude ? (Array.isArray(end.content) ? end.content : [{ type: 'text', text: end.content }]) : end.parts || [];

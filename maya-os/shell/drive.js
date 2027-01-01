@@ -2,7 +2,7 @@
 // Nothing that is in the Drive can be changed or deleted from here: Google was only asked for the leave to see and to add.
 (function () {
 'use strict';
-var P = OS.panes, el = P.el, button = P.button, icon = P.icon, here = [], state = null, listed = [], turn = 0, going = null;
+var P = OS.panes, el = P.el, button = P.button, icon = P.icon, here = [], state = null, listed = [], last = null, turn = 0, going = null;
 P.icons.drive = '<path d="M7.200 3h5.600l5.200 9-2.800 5H4.800L2 12z"/><path d="M7.200 3l5.300 9H18M12.500 12H7.300L4.800 17M7.300 12L10 7.600"/>';
 var PERSONAL = 'https://console.cloud.google.com/auth/overview/personal';   // where Google makes an app for one account only: no check, no warning, no end after seven days
 var SWITCH = 'https://console.cloud.google.com/flows/enableapi?apiid=drive.googleapis.com';   // Google's own page for switching on the Drive API
@@ -34,13 +34,13 @@ function finder(s, words) {
   f.onsubmit = function (e) { e.preventDefault(); var w = i.value.trim(); if (w) search(w); };
 }
 function folder(steps) { var s = page(steps), mine = turn; s.appendChild(el('p', 'empty', 'One moment\u2026')); OS.hand('driveLook', { where: steps[steps.length - 1].id }, function (r) { if (mine === turn) fill(s, r, steps); }); }
-function search(w) { var s = page([]), mine = turn; finder(s, w); s.appendChild(el('p', 'empty', 'Looking\u2026')); OS.hand('driveLook', { words: w }, function (r) { if (mine !== turn) return; s.textContent = ''; finder(s, w); fill(s, r, null); }); }
-function fill(s, r, steps) {
-  if (steps) s.textContent = ''; else if (s.lastChild.className === 'empty') s.removeChild(s.lastChild);
+function search(w) { var s = page([]), mine = turn; finder(s, w); s.appendChild(el('p', 'empty', 'Looking\u2026')); OS.hand('driveLook', { words: w }, function (r) { if (mine !== turn) return; s.textContent = ''; finder(s, w); fill(s, r, null, w); }); }
+function fill(s, r, steps, words) {
+  last = { r: r, steps: steps, words: words || '' }; if (steps) s.textContent = ''; else if (s.lastChild.className === 'empty') s.removeChild(s.lastChild);
   if (!r || r.problem) { trouble(s, r ? r.problem : 'Google Drive gave no answer.'); s.appendChild(button('Try again', 'button tiny', steps ? function () { folder(steps); } : open)); return; }
   listed = r.list;
   r.list.forEach(function (f) {
-    var row = el('div', 'with-x'), b = button('', 'file', function () { if (f.kind === 'folder') folder((steps || []).concat([{ id: f.id, name: f.name }])); else get(f, b); });
+    var row = el('div', 'with-x'), b = button('', 'file', function () { if (f.kind === 'folder') folder((steps || []).concat([{ id: f.id, name: f.name }])); else get(f, b); }); b.drive = f.id;
     b.appendChild(icon({ folder: 'docs', picture: 'picture', sound: 'music', film: 'picture' }[f.kind] || 'file')); b.appendChild(el('b', '', f.name)); b.title = f.name;
     b.appendChild(el('span', '', f.kind === 'folder' ? '' : day(f.at) + ' \u00b7 ' + (google(f) ? f.kind : size(f.size)))); row.appendChild(b);
     if (f.kind !== 'folder' && f.link) { var w = button('', 'round', function () { outside(f.link); }); w.title = 'Open in the browser'; w.setAttribute('aria-label', 'Open ' + f.name + ' in the browser'); w.appendChild(icon('web', 16)); row.appendChild(w); }
@@ -50,16 +50,24 @@ function fill(s, r, steps) {
   if (r.more) s.appendChild(el('p', 'small pad-x', 'There is more. Use the search to find the rest.'));
 }
 function outside(link) { if (link === SWITCH || /^https:\/\/(docs|drive)\.google\.com\//.test(link)) OS.post('web', [link]); }
-function show(r) { OS.refreshed = ''; OS.openFile({ path: r.path, name: r.name }); }
+function show(r, way) { OS.refreshed = ''; OS.openFile({ path: r.path, name: r.name }, '', way); }
+// Closing a file that was opened from here brings the same list back, as in files.js. It is not asked from Google again.
+function wayBack(f) {
+  var l = last, top = document.getElementById('shelf').scrollTop, wide = document.getElementById('main').classList.contains('wide');
+  return function () {
+    var s = page(l.steps || []); if (!l.steps) finder(s, l.words); fill(s, l.r, l.steps, l.words); if (wide) document.getElementById('main').classList.add('wide'); s.scrollTop = top;
+    Array.prototype.forEach.call(s.querySelectorAll('.file'), function (b) { if (b.drive === f.id) { b.classList.add('picked'); b.scrollIntoView({ block: 'nearest' }); window.focus(); b.focus({ preventScroll: true }); } });
+  };
+}
 function get(f, b) {   // fetches it to Downloads and opens it at the right
-  if (going) return; going = f.id; var said = b.lastChild, was = said.textContent, mine = turn; said.textContent = 'Fetching\u2026'; b.classList.add('now');
+  if (going) return; going = f.id; var way = wayBack(f); var said = b.lastChild, was = said.textContent, mine = turn; said.textContent = 'Fetching\u2026'; b.classList.add('now');
   get.at = function (n) { said.textContent = f.size ? Math.round(100 * n / f.size) + ' %' : size(n); };
-  OS.hand('driveFetch', { id: f.id }, function (r) { going = null; get.at = null; said.textContent = was; b.classList.remove('now'); if (mine !== turn || P.shown() !== 'docs') return; if (r && r.ask) return which(r, b); if (r && r.path) return show(r);
+  OS.hand('driveFetch', { id: f.id }, function (r) { going = null; get.at = null; said.textContent = was; b.classList.remove('now'); if (mine !== turn || P.shown() !== 'docs') return; if (r && r.ask) return which(r, b, way); if (r && r.path) return show(r, way);
     var p = el('p', 'problem pad-x', r ? r.problem : 'It did not work.'); b.parentNode.insertAdjacentElement('afterend', p); setTimeout(function () { p.remove(); }, 9000); });
 }
-function which(r, b) {   // the user has changed the copy that is here: theirs, or a fresh one
+function which(r, b, way) {   // the user has changed the copy that is here: theirs, or a fresh one
   var old = document.getElementById('which'); if (old) old.remove(); var d = el('div', 'which'); d.id = 'which'; d.appendChild(el('p', '', 'You have changed your copy of this, \u201c' + r.name + '\u201d. ' + (r.newer ? 'The one in the Drive has changed too.' : 'The one in the Drive is as it was.')));
-  function take(w) { return function () { d.remove(); OS.hand('driveFetch', { id: r.id, which: w }, function (x) { if (x && x.path) show(x); else OS.post('notify', ['Google Drive', x ? x.problem : 'It did not work.', true]); }); }; }
+  function take(w) { return function () { d.remove(); OS.hand('driveFetch', { id: r.id, which: w }, function (x) { if (x && x.path) show(x, way); else OS.post('notify', ['Google Drive', x ? x.problem : 'It did not work.', true]); }); }; }
   d.appendChild(button('Open my copy', 'button main tiny', take('mine'))); d.appendChild(button('Get a fresh one', 'button tiny', take('fresh'))); b.parentNode.insertAdjacentElement('afterend', d);
 }
 OS.on('driveAt', function (a) { if (a[0] === 'up' && OS.sending) OS.sending(a[1], a[2]); if (get.at && a[0] === going) get.at(a[1]); });

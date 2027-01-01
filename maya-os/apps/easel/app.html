@@ -16,11 +16,11 @@ function store(kept) {
   Object.defineProperty(window, 'localStorage', { value: p });
   Object.defineProperty(window, 'sessionStorage', { value: { getItem: function (k) { return k in m ? m[k] : null; }, setItem: function (k, v) { m[k] = String(v); }, removeItem: function (k) { delete m[k]; }, clear: function () { m = {}; } } });
 }
-var frame = null, told = null;
-function run(html, kept, tell) {
-  told = tell; if (frame) frame.remove(); frame = document.createElement('iframe'); frame.setAttribute('sandbox', 'allow-scripts allow-forms');
+var frame = null, told = null, asked = null;
+function run(html, kept, tell, door) {   // door: how an app that may ask for the weather is answered, see ../../shell/easel.js
+  told = tell; asked = door || null; if (frame) frame.remove(); frame = document.createElement('iframe'); frame.setAttribute('sandbox', 'allow-scripts allow-forms');
   var first = '<script>(' + store + ')(' + JSON.stringify(kept || {}).replace(/</g, '\\u003c') + ')<\/script>';
   frame.srcdoc = html.replace('<style>', function () { return first + '<style>'; }); document.body.appendChild(frame); frame.onload = function () { frame.focus(); };
 }
-addEventListener('message', function (e) { if (frame && e.source === frame.contentWindow && e.data && typeof e.data.keep === 'string' && told) told(e.data.keep); });
+addEventListener('message', function (e) { if (frame && e.source === frame.contentWindow && e.data && typeof e.data.keep === 'string' && told) told(e.data.keep); else if (asked && frame && e.source === frame.contentWindow && e.data && e.data.maya === 'weather' && Number.isInteger(e.data.id)) { var to = frame.contentWindow, id = e.data.id; asked(e.data, function (r) { if (frame && frame.contentWindow === to) to.postMessage(Object.assign({}, r, { maya: 'weather', id: id }), '*'); }); } });
 </script></body></html>

@@ -41,7 +41,7 @@ function press(i, b) {
   if (i.app.outside) return i.app.open(b);
   if (!home) OS.post('home'); else OS.post('edgeOff'); if (P.shown() !== i.id) OS.openApp(i.id);
 }
-function shutHere(i) { if (i.id === 'player') OS.player.pause(); if (i.id === 'radio') OS.radio.stop(); if (P.shown() === i.id) P.shut(); draw(); }
+function shutHere(i) { if (i.id === 'player') OS.player.pause(); if (i.id === 'radio') OS.radio.stop(); if (P.shown() === i.id) P.close(); draw(); }
 function shutWindows(l) { OS.hand('closeWindows', { ids: l.map(function (w) { return w.id; }) }, function (now) { if (now) windows = now; if (dock.classList.contains('up')) draw(); }); }
 function more(i, b) {   // the right click
   var n = i.wins.length, list = n === 1 ? [short(i.wins[0])] : [i.app ? i.app.name : i.name];

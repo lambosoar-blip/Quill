@@ -1,6 +1,6 @@
 // A pretend Google Drive for the tests: node google.js [port] [log]. Real accounts are never used.
 // Set MAYA_GOOGLE=http://127.0.0.1:8778 for Maya. /set?expired=1 makes Google end the leave, /set?half=1 leaves out one box.
-const http = require('http'), fs = require('fs'), PORT = +process.argv[2] || 8778, LOG = process.argv[3], log = o => LOG && fs.appendFileSync(LOG, JSON.stringify(o) + '\n');
+const http = require('http'), fs = require('fs'), gmail = require('./gmail.js'), PORT = +process.argv[2] || 8778, LOG = process.argv[3], log = o => LOG && fs.appendFileSync(LOG, JSON.stringify(o) + '\n');
 const F = 'application/vnd.google-apps.', zip = process.env.LETTER ? fs.readFileSync(process.env.LETTER) : Buffer.from('PK');   // LETTER: any Word file, what a Google document becomes
 const set = {}, up = {}; let n = 100, day = '2026-12-30T09:12:00.000Z';
 const files = [
@@ -23,8 +23,12 @@ http.createServer((q, r) => {
       if (f.get('grant_type') === 'refresh_token') return set.expired ? send({ error: 'invalid_grant' }, 400) : send({ access_token: 'pass' + ++n, expires_in: 3599 });
       const h = require('crypto').createHash('sha256').update(f.get('code_verifier') || '').digest('base64url'); if (f.get('code') !== 'abc' || h !== set.want.code_challenge || f.get('redirect_uri') !== set.want.redirect_uri) return send({ error: 'invalid_grant' }, 400);
       return send({ access_token: 'pass' + ++n, refresh_token: 'long1', expires_in: 3599, scope: set.half ? set.want.scope.split(' ')[0] : set.want.scope }); }
+    if (p === '/pic.png') { r.writeHead(200, { 'Content-Type': 'image/png' }); return r.end(gmail.PIC); }
+    if (p === '/v1/search') return send({ results: /antan/i.test(g('name')) ? [{ name: 'Antananarivo', admin1: 'Analamanga', country: 'Madagascar', latitude: -18.91368, longitude: 47.53613, secret: 1 }] : undefined });   // MAYA_WEATHER: a pretend Open-Meteo
+    if (p === '/v1/forecast') { const v = (x, i) => /code/.test(x) ? [0, 2, 3, 61, 80, 95, 1][i % 7] : /is_day/.test(x) ? 1 : /sunr/.test(x) ? new Date(Date.now() + 864e5 * i).toISOString().slice(0, 10) + 'T05:21' : /suns/.test(x) ? new Date(Date.now() + 864e5 * i).toISOString().slice(0, 10) + 'T18:32' : /chance|prob|humid/.test(x) ? 20 + i * 7 % 70 : /uv/.test(x) ? 9 : /precip/.test(x) ? i % 3 : /_min/.test(x) ? 16 + i % 3 : 21 + i % 8; const l = k => (g(k) || '').split(','), o = (k, n) => l(k).reduce((a, x) => ({ ...a, [x]: n ? Array.from({ length: n }, (_, i) => v(x, i)) : v(x, 1) }), { time: n ? Array.from({ length: n }, (_, i) => new Date((Math.floor((Date.now() + 108e5) / 864e5) * 24 + i * (n > 9 ? 1 : 24)) * 36e5).toISOString().slice(0, n > 9 ? 16 : 10)) : new Date(Date.now() + 108e5).toISOString().slice(0, 16) }); return send({ latitude: +g('latitude'), timezone: 'Indian/Antananarivo', utc_offset_seconds: 10800, current: o('current'), hourly: o('hourly', 24 * g('forecast_days')), daily: o('daily', +g('forecast_days')) }); }
     if (p === '/revoke') return send({});
     if (!/^Bearer pass/.test(q.headers.authorization || '') || set.stale && q.headers.authorization === 'Bearer pass' + set.stale) return bad(401, 'authError');
+    if (gmail(p, u, q, body, send, bad, set, log)) return;
     if (set.off) return bad(403, 'accessNotConfigured');   // /set?off=1: the Drive API is not switched on
     if (p === '/drive/v3/about') return send({ user: { emailAddress: 'sam@example.com' } });
     if (p === '/drive/v3/files' && q.method === 'POST') { const o = JSON.parse(body); const f = { id: 'n' + ++n, modifiedTime: day, parents: ['root'], ...o }; files.push(f); return send({ id: f.id }); }

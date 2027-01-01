@@ -734,6 +734,7 @@ function conversationPrompt(gap) {
     'Use remember when you learn something lasting, without announcing it each time. When the user asks for something at a set time or regularly, use save_task and then say when you will do it. If you need their town or a time and do not know it, ask.' +
     '\nYou can look things up, write, remember and remind. You cannot send mail, change files or buy anything.' +
     '\n\nNOW\nIt is ' + longDate(now()) + '. ' + (gap ? 'The last message before this one was ' + span(gap) + ' ago.' : 'This is your first conversation.') +
+    '\nThe app puts in brackets, above each message of the user, when it was sent. The conversation may have gone on for days and on several devices. What you or the user said earlier about the time, such as \u201cgood night\u201d or \u201cit\u2019s past midnight\u201d, was about that moment: it was not a mistake, so do not correct it. Never write such brackets yourself.' +
     '\n\nYOUR DIARY, NEWEST LAST\n' + recentDiary(5000) + '\nWHAT YOU ARE IN THE MIDDLE OF\n' + threadsText() +
     '\n\nYOUR NOTEBOOK ABOUT THE USER\n' + notesText() +
     (chat.summary ? '\n\nEARLIER CONVERSATIONS, IN SHORT\n' + chat.summary : '') +
@@ -753,6 +754,8 @@ function recentTalk() {
   out.forEach(function (m) {
     var role = m.from === 'me' ? 'user' : 'model', last = contents[contents.length - 1];
     var text = m.text.replace(/\[\d+\]/g, '');
+    // When it was sent, for her alone; always the full date, so that an old message reads the same each time. Not on her own, or she would copy it.
+    if (m.from === 'me') text = '[' + longDate(m.at) + ']\n' + text;
     if (m.albums && m.albums.length) text += '\n(Albums shown: ' + m.albums.map(function (a) { return a.artist + ', ' + a.title; }).join('; ') + ')';
     if (last && last.role === role) last.parts[0].text += '\n\n' + text;
     else {
