@@ -40,7 +40,8 @@ export async function createInStep({ notes, quill, together, settings, toast, re
   own();
   async function run() {
     clearTimeout(soon); soon = 0; if (!mine) { own(); await new Promise(done => setTimeout(done, 60)); if (!mine) return; }
-    const { on, code, last } = together().state(); lastRun = Date.now(); step.follow(on ? code : '', last); await step.cycle();
+    const { on, code, last } = together().state(); lastRun = Date.now(); step.follow(on ? code : '', last);
+    document.body.dataset.step = 'busy'; await step.cycle(); delete document.body.dataset.step; // for the tests
   }
   setInterval(() => { if (!document.hidden && Date.now() - lastRun > 25000) run(); }, 5000);
   document.addEventListener('visibilitychange', () => { if (document.hidden) { if (soon) run(); } else { quill.lookAgain(); run(); } });

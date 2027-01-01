@@ -11,7 +11,7 @@ export function device(name, { by = 'computer', drift = 0, keeps = false, kinds 
   const d = { name, online: true, sent: 0, got: 0, told: [], held: new Set(), disk: { state: '', lanes: {} }, here: { s: new Map(), q: new Map() }, gone: { s: new Set(), q: new Set() }, breakAfter: Infinity };
   const adapter = type => ({
     keeps, id: l => l,
-    list: async () => ({ items: [...d.here[type]].map(([l, x]) => ({ l, m: x.m })), gone: [...d.gone[type]], lost: [] }),
+    list: async () => ({ items: [...d.here[type]].map(([l, x]) => ({ l, m: x.m, busy: d.busy === l })), gone: [...d.gone[type]], lost: [] }),
     read: async l => { const x = d.here[type].get(l); return x ? { body: x.body, words: x.body.replace(/<[^>]+>/g, ' '), title: x.title, at: x.at, made: 1 } : null; },
     write: async (l, x, info) => { if (l && d.held.has(l)) return 'hold'; l ||= `${name}-${info.copy ? 'copy' : 'new'}-${Math.random().toString(36).slice(2)}`; d.gone[type].delete(l); const y = { body: x.body, title: x.title, at: x.at, m: Math.random() }; d.here[type].set(l, y); return { l, m: y.m, body: y.body, words: y.body.replace(/<[^>]+>/g, ' ') }; },
     remove: async l => { if (d.held.has(l)) return 'hold'; d.here[type].delete(l); return true; },
@@ -56,6 +56,13 @@ if (process.argv[1].endsWith('step.test.mjs')) {
     A.write('q', 'c', par('onA')); B.write('q', l, par('onB')); await settle([A, B]);
     for (const d of [A, B]) { assert.equal(d.all('q').length, 2, d.name); assert(/onA/.test(d.all('q').join())); assert(/onB/.test(d.all('q').join())); } assert(/onB/.test(A.here.q.get('c').body)); assert(A.told.some(x => x.what === 'both') || B.told.some(x => x.what === 'both'));
   });
+  await t('saved here a moment ago and still being written, changed there: nothing is put over it', async () => {
+    for (const gone of [false, true]) {
+      const A = device('pc'), B = device('phone', { by: 'iPhone' }), code = newCode(); A.write('q', 'c', par('one')); await A.go(code); await B.go(code); const l = [...B.here.q.keys()][0];
+      A.busy = 'c'; A.write('q', 'c', par('onA')); if (gone) B.remove('q', l); else B.write('q', l, par('onB')); await settle([B, A]); assert(/onA/.test(A.here.q.get('c').body)); assert.equal(A.all('q').length, 1);
+      A.busy = ''; await settle([A, B]); for (const d of [A, B]) { assert(/onA/.test(d.all('q').join())); if (!gone) assert(/onB/.test(d.all('q').join())); assert.equal(d.all('q').length, gone ? 1 : 2); }
+    }
+  });
   await t('removed here, changed there: it stays; open here: it waits', async () => {
     const A = device('pc'), B = device('phone', { by: 'iPhone' }), code = newCode(); A.write('q', 'c', par('one')); A.write('q', 'd', par('two')); await A.go(code); await B.go(code); const lb = [...B.here.q].find(([, x]) => /one/.test(x.body))[0], ld = [...B.here.q].find(([, x]) => /two/.test(x.body))[0];
     A.remove('q', 'c'); B.write('q', lb, par('three')); await settle([A, B]); assert.equal(A.all('q').filter(x => /three/.test(x)).length, 1); assert.equal(B.all('q').filter(x => /three/.test(x)).length, 1);
@@ -87,13 +94,13 @@ if (process.argv[1].endsWith('step.test.mjs')) {
           case 2: case 3: case 4: if (l) { const x = d.here[type].get(l).body; d.write(type, l, dice(2) ? `${w} ${x}` : `${x} ${w}`); words.set(w, type); } break; // only adds
           case 8: if (l && !dice(3) && !d.held.has(l)) { for (const w of d.here[type].get(l).body.match(/w\d+x/g) || []) words.delete(w); d.remove(type, l); } break; // what the user removed may be gone
           case 5: d.online = !d.online; break;
-          case 6: if (l && dice(2)) d.held.has(l) ? d.held.delete(l) : d.held.add(l); break;
+          case 6: if (l && !dice(3)) { d.busy = d.busy ? '' : l; break; } if (l && dice(2)) d.held.has(l) ? d.held.delete(l) : d.held.add(l); break;
           case 7: d.breakAfter = dice(2) ? 2 + dice(3) : Infinity; d.asked = 0; if (!dice(3)) { await d.step.flush(); d.make(); } break;
           default: await d.go();
         }
         if (!dice(3)) await d.go();
       }
-      for (const d of D) { d.online = true; d.breakAfter = Infinity; d.held.clear(); } await settle(D); await settle(D);
+      for (const d of D) { d.online = true; d.breakAfter = Infinity; d.held.clear(); d.busy = ''; } await settle(D); await settle(D);
       for (const d of D) { assert(!d.bad, d.bad); for (const [w, type] of words) assert(d.all(type).some(x => x.includes(w)), `${w} is lost on ${d.name}`); }
       for (const type of ['s', 'q']) for (const d of D) assert.deepEqual(d.all(type), D[0].all(type), `${type}: ${d.name} is not the same as ${D[0].name}${process.env.SHOW ? show(D, type) : ''}`);
       copies += D.flatMap(d => d.told).filter(x => x.what === 'both').length;

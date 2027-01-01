@@ -150,7 +150,9 @@ function create(app) {
   // ---- what has changed here
   const bump = t => { t.v = { ...t.v, [state.dev]: (t.v[state.dev] || 0) + 1 }; };
   const note = (t, x, m) => { t.m = m; t.p = print(x.body); t.w = print(x.words); t.t = x.title; t.c = x.made; };
+  const unread = new Set(); // changed here, and still being written: nothing may be put over it
   async function look() {
+    unread.clear();
     for (const type in app.kinds) {
       if (!app.on(type)) continue;
       const A = app.kinds[type], known = Object.keys(things()).filter(k => k[0] === type), now = await A.list(known.filter(k => things()[k].l).map(k => things()[k].l));
@@ -161,6 +163,7 @@ function create(app) {
         if (t.out) { if (gone.has(t.l)) delete things()[key]; continue; }
         if (gone.has(t.l)) remove(t);
         else if (lost.has(t.l)) await restore(key, t, A);
+        else if (i && i.busy && i.m !== t.m) unread.add(key);
         else if (i && !i.busy && !i.empty && i.m !== t.m) {
           const x = await A.read(t.l); if (!x) continue;
           if (print(x.body) !== t.p) { bump(t); t.at = x.at || app.now(); }
@@ -181,7 +184,7 @@ function create(app) {
     const all = [...(t.lane ? [[state.dev, t.lane]] : []), ...Object.entries(heads(key))].filter(([, h]) => !h.g).sort((a, b) => b[1].at - a[1].at);
     for (const [dev, h] of all) {
       const body = await whole(key, dev, h); if (body === null) continue;
-      const r = await A.write(null, { body, title: h.t, at: h.at, made: h.c }, { by: h.by, id: key.slice(2) }); if (r === 'hold') return;
+      const r = await A.write(null, { body, title: h.t, at: h.at, made: h.c }, { by: h.by, id: key.slice(2), lost: t.l }); if (r === 'hold') return;
       t.l = r.l; t.v = { ...h.v }; t.at = h.at; note(t, { ...r, title: h.t, made: h.c }, r.m); app.log(`step: ${key} was missing and is back`); return;
     }
   }
@@ -212,6 +215,7 @@ function create(app) {
       }
       if (!t) { const r = await A.write(null, x, info); if (r === 'hold') return false; things()[key] = t = { l: r.l, v: { ...h.v }, at: h.at }; note(t, { ...r, title: h.t, made: h.c }, r.m); happened({ what: 'new', kind: key[0], title: h.t, by: h.by }); return true; }
     }
+    if (unread.has(key)) return wait(t, h);
     if (leq(t.v, h.v)) { // all of ours is in it
       if (h.g) {
         if (t.l && await A.remove(t.l, info) === 'hold') return wait(t, h);
