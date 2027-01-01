@@ -1,10 +1,18 @@
 {
- "version": "1.7.5",
+ "version": "1.7.7",
  "words": [
-  "Maya knows when each of your messages was sent, on this computer and on your other devices. She no longer takes what was said last night for a mistake in the morning"
+  "A guard outside Maya: when she hangs, she is started again by herself, writes down where she was stuck, and the browser and everything else stays open",
+  "The part with your files is checked before it opens, and repaired as a whole when the stick has damage. Nothing is changed before the repair was tried out in memory, and you read what was found",
+  "The power button always switches off, also when Maya hangs. Control, Alt and Delete brings a small window to start her again",
+  "One damaged spot in Maya OS\u2019s own part no longer stops everything at once",
+  "What Haiku has cost: in all, this month and last month, and what is left of your credit",
+  "Maya can read new letters in Pli as they come, when you switch that on there. They stay unread",
+  "The number of unread letters on Pli\u2019s icon",
+  "Click on the time for the date",
+  "The first start of a new stick goes step by step: the internet first, then the browser with a bar that shows how far it is, and only then the key"
  ],
- "file": "maya-update-1.7.5.tar.gz",
- "size": 12975672,
- "sha256": "1c989d327e99757cd6c115a777ef5dfad4bb116b5189bb23a0ef620d69c579d0",
- "seal": "9p492z9PhzLfIUtZwwOVP9hn+hPcy9DEilRuVKtOud24+wsIjJD9hWy75BCBAcBYwp71FmKySoplgZ1VdM7TAg=="
+ "file": "maya-update-1.7.7.tar.gz",
+ "size": 13008322,
+ "sha256": "749d092d24265bd622108025bf2a4944733115b775063a46b344c63a582feb4d",
+ "seal": "xxc80rb6BTqGffc9Qx/7HYjCkexIvvYQHz47tCnbuG7aJjT3Goo4DK4F/0FlMERfkilGHMKetuqr/QZZ+qnsBg=="
 }
