@@ -170,6 +170,17 @@ def join(name, word):
     if word or known: run('nmcli', 'connection', 'delete', 'id', name)   # a wrong password must not be remembered
     return 'That password was not accepted.' if re.search('secret|password|802-11-wireless-security', r.stderr, re.I) else f'Could not join {name}. Please try again.'
 
+# ------------------------------------------------------------ Firefox, which a stick for testers fetches at its first start (arrivals.py)
+
+BROWSER, ARRIVING = pathlib.Path('/usr/lib/firefox-esr/firefox'), pathlib.Path('/run/maya-arriving.json')
+def arriving():
+    if BROWSER.exists():      # it lies there before the package is whole; "settling" goes on until then
+        try: s = json.loads(ARRIVING.read_text())
+        except (OSError, ValueError): s = {}
+        return s if s.get('state') == 'settling' else {'state': 'here'}
+    try: return json.loads(ARRIVING.read_text())
+    except (OSError, ValueError): return {'state': 'waiting'}
+
 # ------------------------------------------------------------ her window
 
 ASKED = signal.SIGRTMIN + 6      # from keeper.py: write down where you are. Never SIGUSR1 in here: WebKit holds its threads with it while it tidies its memory
@@ -312,7 +323,7 @@ class Maya:
         except Exception as e: self.do_log(f'question: {e!r}'); out = None
         d.prompt_set_text(json.dumps(out)); return True
     def path(self, name): return HERS / pathlib.PurePath(name).name
-    def ask_env(self): e = os.environ; return {'api': e.get('MAYA_API'), 'music': e.get('MAYA_MUSIC'), 'sync': e.get('MAYA_SYNC'), 'claude': e.get('MAYA_CLAUDE'), 'tester': os.path.exists('/usr/share/maya-os/tester'), 'still': STILL.exists()}
+    def ask_env(self): e = os.environ; return {'api': e.get('MAYA_API'), 'music': e.get('MAYA_MUSIC'), 'sync': e.get('MAYA_SYNC'), 'claude': e.get('MAYA_CLAUDE'), 'tester': os.path.exists('/usr/share/maya-os/tester'), 'still': STILL.exists(), 'noWeb': not BROWSER.exists(), 'fetches': os.path.exists('/usr/share/maya-os/tester') and not os.path.exists('/var/lib/maya/first-update')}
     def ask_first(self):
         try: return json.loads(FIRST.read_text())
         except (OSError, ValueError): return None
@@ -480,6 +491,7 @@ class Maya:
         """Maya in front, showing this: another program asked for it, or the user clicked a message."""
         self.do_front(); self.call('OS.got', 'show', what)
     def do_web(self, url):
+        if not BROWSER.exists(): return self.call('OS.got', 'noWeb', url)      # begin.js opens it when it is here
         if url and re.match(r'https?://', url): subprocess.Popen(['/usr/lib/maya/web-browser', url], start_new_session=True, **QUIET)
         else: subprocess.Popen(['/usr/lib/maya/web-browser'], start_new_session=True, **QUIET)
     def do_webFile(self, path):
@@ -505,7 +517,7 @@ class Maya:
             except Exception: r = {'error': 'offline'}
             self.later('OS.got', 'quill', [ident, r])
         self.background(go)
-    HANDS = {'files': hands.find, 'seek': hands.seek, 'stopCopy': hands.stop_copy, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'battery': power.battery_words, 'stick': power.stick, 'stickWords': power.stick_words, 'windows': hands.windows, 'closeWindows': lambda ids: [hands.close_windows(ids), GLib.idle_add(Maya.me.edge.closed)][0], 'elsewhere': hands.elsewhere, 'stations': hands.stations,
+    HANDS = {'arriving': arriving, 'files': hands.find, 'seek': hands.seek, 'stopCopy': hands.stop_copy, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'battery': power.battery_words, 'stick': power.stick, 'stickWords': power.stick_words, 'windows': hands.windows, 'closeWindows': lambda ids: [hands.close_windows(ids), GLib.idle_add(Maya.me.edge.closed)][0], 'elsewhere': hands.elsewhere, 'stations': hands.stations,
              'screen': screen.change, 'screenNow': screen.now, 'sizeNow': size.now, 'size': lambda size=None: Maya.me.resize(size), 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.leave, 'btForget': bluetooth.forget, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose, 'letters': studio.letters,
              'driveState': drive.state, 'driveKey': drive.key, 'driveDropKey': drive.forget_key, 'driveConnect': drive.connect, 'driveStop': drive.stop, 'driveForget': drive.forget, 'driveLook': drive.look, 'driveFetch': drive.fetch, 'driveSend': drive.send,
              'sheet': papers.sheet, 'zipLook': papers.look_in, 'unpack': papers.unpack, 'script': papers.write_script, 'slides': drive.slides, 'slidesKnown': drive.slides_known,

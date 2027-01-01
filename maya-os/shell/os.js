@@ -260,9 +260,11 @@ OS.on('net', function (n) {
   net = n; var b = $('c-net'); b.replaceChild(icon(n.kind), b.firstChild); b.title = n.words;
   if ($('net-words')) $('net-words').textContent = n.words;
   OS.online(n.online);
+  if (OS.begin) OS.begin(n);
 });
-OS.on('nets', function (r) {
-  var list = $('nets'); if (!list || list.querySelector('input')) return;
+OS.on('nets', function (r) { ['nets', 'begin-nets'].forEach(function (id) { networks(r, $(id)); }); });
+function networks(r, list) {
+  if (!list || list.querySelector('input')) return;
   list.textContent = '';
   if (r.problem) list.appendChild(el('p', 'problem', r.problem));
   r.list.forEach(function (n) {
@@ -281,7 +283,7 @@ OS.on('nets', function (r) {
   if (wanted) { var w = Array.prototype.filter.call(list.childNodes, function (b) { return b.wants === wanted; })[0]; wanted = ''; if (w) return w.click(); }
   if (!r.list.length) list.appendChild(el('p', 'small', r.wifi ? 'No networks found yet.' : 'This computer\u2019s Wi-Fi did not start. A network cable works without any setting.'));
   list.appendChild(button('Look again', 'button tiny', function () { OS.post('scan'); }));
-});
+}
 
 // ---------------------------------------------------------------- the corner and the dock over other programs (edge.py)
 // The window is cut down to the corner and its open panel, or to the dock and its menu; here they only take their place at the

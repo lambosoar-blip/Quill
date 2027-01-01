@@ -16,6 +16,7 @@ A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007
 - `payload.sh`: puts together everything that updates replace (`/usr/lib/maya` and single system files); `system/apply.py` puts it in place, on the stick and in the image alike.
 - `update.sh <work folder> <new folder>`: makes an update from it. See below.
 - `shell/tester.js`: Maya's rules on a stick made for testers, which has the file `/usr/share/maya-os/tester`. Maya OS is for people of 18 and over; the rules are there in case someone younger uses it anyway. On every other stick nothing changes. `test/rules.test.js` checks that the right rules go to the model in both cases; run it after every change to `patch.py` or a name in `OS`.
+- `shell/arrivals.py`, `shell/begin.js`: a stick made for testers comes without Firefox, because Mozilla lets nobody pass on one whose settings are changed. At its first start the service `maya-first-update` fetches it from Mozilla the moment there is a connection, then whatever Maya OS is newer. The first page goes step by step: the internet, Firefox with a bar, the key. Where it stands is in `/run/maya-arriving.json`. A download that breaks off goes on from where it stopped; while Mozilla is silent it tries again after 4 to 30 seconds. Firefox comes with Mozilla's list only, not Ubuntu's, which is ten times as long.
 - `test/`: a pretend old Mac (QEMU). `start.sh` goes from a fresh stick to Maya's first screen. `ai.js` is a pretend Gemini and Claude, `google.js` a pretend Google Drive.
 
 ## Good to know
