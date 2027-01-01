@@ -290,11 +290,22 @@ const tests = {
     a.do('saveTask', { title: 'Later', what: 'Later.', kind: 'remind', every: 'once', date: '2026-12-31', time: '10:00' }); a.t += 16 * HOUR; const from = sent.length; a.do('syncNow'); assert.equal(sent.slice(from).filter(q => q.body.put && q.body.put.length).length, 0);
     // a changed and a deleted task; what an older Maya sends does not spoil a task; an iPhone with reminders on gets the times
     b.t = a.t; b.do('syncNow'); const tea = a.state().tasks.find(t => t.title === 'Tea').id; b.t += 60000; b.do('saveTask', { id: tea, time: '12:30' }); push = true; a.do('syncNow'); assert.equal(a.state().tasks.find(t => t.id === tea).time, '12:30');
-    a.t = b.t; const last = pushed.at(-1); assert(last.times.length > 5 && last.times.every(t => /^t\w+-\w+$/.test(t.id) && t.at > a.t && !/Tea/.test(JSON.stringify(t))));
+    // the words are locked; locked text is random, so it can hold the letters of "Tea" by chance
+    a.t = b.t; const last = pushed.at(-1); assert(last.times.length > 5 && last.times.every(t => /^t\w+-\w+$/.test(t.id) && t.at > a.t && /^[\w+/=]+$/.test(t.blob) && !/Tea/.test(JSON.stringify({ ...t, blob: '' }))));
     a.do('deleteTask', { id: tea }); b.do('syncNow'); assert(!b.state().tasks.some(t => t.id === tea)); assert(b.state().tasks.some(t => t.title === 'Later'));
     // a lost file is fetched again
     delete b.files['tasks.json']; const again = mac(new Date(b.t).toISOString(), b.files); again.answers = answers; again.tick(); a.t = again.t += 60000; a.do('syncNow'); again.do('syncNow');
     assert(a.state().tasks.some(t => t.title === 'Later')); assert(again.state().tasks.some(t => t.title === 'Later'));
+  },
+  'she knows when each message was sent, also one from the other device'() {
+    const serve = service(), a = ready('2027-01-01T00:05:00'), b = ready('2027-01-01T06:43:00');
+    for (const m of [a, b]) m.answers = q => /\/sync$/.test(q.url) ? serve(q) : words('Barely past midnight.');
+    a.do('send', { text: 'Happy New Year' }); a.do('syncStart'); b.do('syncJoin', { code: a.state().sync.code });
+    b.do('send', { text: 'Seven, please' }); b.t += 120000; b.do('send', { text: 'You were right' });
+    const q = sent.filter(x => /generateContent/.test(x.url)).at(-1).body, mine = q.contents.filter(c => c.role === 'user').map(c => c.parts[0].text);
+    assert.deepEqual(mine.filter(x => x[0] === '['), ['[Friday 1 January 2027, 00:05]\nHappy New Year', '[Friday 1 January 2027, 06:43]\nSeven, please', '[Friday 1 January 2027, 06:45]\nYou were right']);
+    assert(q.contents.every(c => c.role === 'user' || !c.parts[0].text.includes('['))); assert(/it was not a mistake/.test(q.systemInstruction.parts[0].text));
+    assert(!b.state().messages.some(m => /^\[/.test(m.text)) && !/\[Friday/.test(b.files['conversation.json']));
   },
   'moving old talk to the archive removes nothing on the iPhone'() {
     const serve = service(), a = ready(), b = ready();
