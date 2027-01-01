@@ -1,0 +1,28 @@
+name: Claude and Duet for the Mac
+
+on:
+  push:
+    paths:
+      - 'mac/Launchers/**'
+      - '.github/workflows/mac-launchers.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install --cask firefox
+      - name: Build
+        run: |
+          python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" -q install pillow
+          "$RUNNER_TEMP/v/bin/python" mac/Launchers/build.py "$RUNNER_TEMP/apps.zip"
+          ditto -x -k "$RUNNER_TEMP/apps.zip" "$RUNNER_TEMP/apps"
+      - run: mac/Launchers/test.sh "$RUNNER_TEMP/apps" "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: '${{ runner.temp }}/shots', retention-days: 3 }

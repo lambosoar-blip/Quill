@@ -1,0 +1,12 @@
+/* No address bar or bookmarks: the window looks like an app. */
+#PersonalToolbar, #sidebar-box, #sidebar-main, #sidebar-launcher-splitter { visibility: collapse !important; }
+
+/* Tabs appear only when a link has opened a second one. */
+#TabsToolbar:not(:has(.tabbrowser-tab ~ .tabbrowser-tab)) { visibility: collapse !important; }
+
+/* A slim bar with the downloads button appears once something is downloaded. */
+#nav-bar { visibility: collapse !important; }
+:root:has(#downloads-button:not([hidden])) #nav-bar { visibility: visible !important; }
+#nav-bar-customization-target > :not(#downloads-button), #nav-bar > :not(#nav-bar-customization-target),
+#nav-bar-overflow-button, #PanelUI-button { display: none !important; }
+#nav-bar-customization-target { justify-content: flex-end !important; }
