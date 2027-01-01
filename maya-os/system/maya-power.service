@@ -1,0 +1,10 @@
+[Unit]
+Description=Maya OS: the power button
+ConditionPathExists=/usr/lib/maya/power-key.py
+DefaultDependencies=no
+After=systemd-remount-fs.service
+[Service]
+ExecStart=/usr/lib/maya/power-key.py
+Restart=always
+RestartSec=3
+KillMode=process

@@ -29,7 +29,7 @@ function draw() {
     if (last && last.fav && !i.fav) dock.appendChild(el('i', 'gap')); last = i;
     var name = i.app ? i.app.name : i.name, b = button('', 'dock-item' + (i.open ? ' open' : '') + (i.front ? ' front' : ''), function () { press(i, b); }); b.id = 'dock-' + i.id.replace(/\W+/g, '-');
     b.appendChild(icon(i.app ? i.app.icon : 'apps', 26)); b.appendChild(el('span', '', name)); b.title = i.wins.length === 1 && i.wins[0].title || ''; b.setAttribute('aria-label', name + (i.open ? ', open' : ''));
-    b.oncontextmenu = function (e) { e.preventDefault(); more(i, b); }; dock.appendChild(b);
+    b.oncontextmenu = function (e) { e.preventDefault(); more(i, b); }; dock.appendChild(b); if (OS.badge(i.id)) { b.setAttribute('data-n', OS.badge(i.id)); b.setAttribute('aria-label', name + ', ' + OS.badge(i.id) + ' unread' + (i.open ? ', open' : '')); }
   });
 }
 function short(w) { var t = w.title || w.app; return t.length > 46 ? t.slice(0, 44) + '\u2026' : t; }

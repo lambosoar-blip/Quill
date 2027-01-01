@@ -2,6 +2,7 @@
 Description=Maya OS: the password
 Requires=maya-x.service
 After=maya-x.service NetworkManager.service
+Wants=maya-power.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes

@@ -11,5 +11,6 @@ UtmpIdentifier=tty1
 ExecStart=/usr/lib/maya/session
 Restart=always
 RestartSec=1
+TimeoutStopSec=10
 [Install]
 WantedBy=graphical.target

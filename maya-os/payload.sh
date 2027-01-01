@@ -1,6 +1,6 @@
 #!/bin/bash
 # Makes the part of Maya OS that updates replace: ./payload.sh <work folder>. Result: <work folder>/payload
-# LAST=<unpacked payload of the last update>: when nothing but shell/, apps/ and mac/Maya changed since then, everything else is taken
+# LAST=<unpacked payload of the last update>: when nothing but shell/, apps/, mac/Maya, apply.py and the services changed since then, everything else is taken
 # from there as it is, Quill's program included. That needs no image, no packages and no internet, and gives the same file everywhere.
 set -euo pipefail; umask 022
 SRC=$(cd "$(dirname "$0")" && pwd); REPO=$(dirname "$SRC"); W=$1; P=$W/payload; T=$P/tree; M=$P/maya
@@ -12,9 +12,15 @@ rm -rf "$P"; mkdir -p "$M" "$T"/{etc/{systemd/system,polkit-1/rules.d,firefox/po
 fi
 [ -d "$W/node/node_modules/marked" ] || { mkdir -p "$W/node"; (cd "$W/node" && npm i --silent esbuild@0.28.2 marked@18.4.2 jszip@3.10.2); }
 python3 "$SRC/shell/patch.py" "$REPO" "$M/web" "$W/node/node_modules/.bin/esbuild"
-cp "$SRC"/shell/{maya,gate,disk,keyboards,voice,updates,hands,media,edge,drive,github,mail,studio,screen,size,bluetooth,ear,pictures,power,terminal,drawing,papers,sheet,box,desk}.py "$SRC"/shell/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session,admin,show,terminal.bashrc,openbox.xml,update.pub} "$M/"; cp -r "$SRC/shell/terminal-bin" "$M/"; cp "$SRC/VERSION" "$M/version"; cp "$SRC/logo/signature.png" "$M/logo.png"
-chmod 755 "$M"/{maya,gate,screen,terminal,drawing,sheet,box}.py "$M"/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session,admin,show,terminal-bin/sudo}
-if [ -n "$LAST" ]; then cp "$LAST/maya/face.png" "$M/"; cp "$SRC/system/apply.py" "$P/"; exit; fi   # from here on: what didn't change
+cp "$SRC"/shell/{maya,gate,disk,keyboards,voice,updates,hands,media,edge,drive,github,mail,studio,screen,size,bluetooth,ear,pictures,power,power-key,terminal,drawing,papers,sheet,box,desk,mend,keeper,rescue}.py "$SRC"/shell/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session,admin,show,terminal.bashrc,openbox.xml,update.pub} "$M/"; cp -r "$SRC/shell/terminal-bin" "$M/"; cp "$SRC/VERSION" "$M/version"; cp "$SRC/logo/signature.png" "$M/logo.png"
+chmod 755 "$M"/{maya,gate,screen,terminal,drawing,sheet,box,power-key,keeper,rescue}.py "$M"/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session,admin,show,terminal-bin/sudo}
+# 1.7.6: when the computer is switched off, nothing that hangs holds it up for long
+mkdir -p "$T"/etc/systemd/system/user@.service.d "$T"/etc/systemd/{system,user}.conf.d
+printf '[Service]\nTimeoutStopSec=12\n' > "$T/etc/systemd/system/user@.service.d/maya.conf"
+for s in system user; do printf '[Manager]\nDefaultTimeoutStopSec=15s\n' > "$T/etc/systemd/$s.conf.d/maya.conf"; done
+# end 1.7.6
+if [ -n "$LAST" ]; then   # the system's own small files of this folder may have changed; from here on: what didn't
+  cp "$LAST/maya/face.png" "$M/"; cp "$SRC/system/apply.py" "$P/"; cp "$SRC"/system/maya-*.service "$T/etc/systemd/system/"; install -m 755 "$SRC/system/maya-guard" "$T/usr/lib/maya-guard"; exit; fi
 python3 -c "
 from PIL import Image, ImageDraw
 i = Image.open('$REPO/mac/Maya/web/face/portrait.jpg').convert('RGB'); s = 640; x, y = int(i.width * .47 - s / 2), 30

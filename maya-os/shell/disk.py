@@ -1,6 +1,7 @@
 """The locked part of the stick: everything the user has. Made at the first start in the space after Maya OS itself.
 The stick holds: 1 setup (what was pasted in Terminal), 2 start-up files, 3 Maya OS, 4 the locked part."""
 import json, os, pathlib, shutil, subprocess, tempfile, time
+import mend
 STATE = pathlib.Path('/var/lib/maya'); READY = STATE / 'ready'; NAME = 'maya-home'; HOME = pathlib.Path('/home/maya')
 CIPHER = ['--type', 'luks2', '--cipher', 'aes-xts-plain64', '--key-size', '256', '--pbkdf', 'argon2id', '--pbkdf-memory', '262144', '--iter-time', '1500']
 
@@ -21,19 +22,27 @@ def setup():
 def forget_setup():
     with open(part(1)[1], 'r+b') as f: f.write(b'\0' * 1048576); f.flush(); os.fsync(f.fileno())
 
-def unlock(word):
-    """False for a wrong password."""
+def unlock(word, say=lambda w: None):
+    """False for a wrong password. say gets what is under way, when the files have to be repaired first."""
     if not pathlib.Path('/dev/mapper', NAME).exists():
         r = subprocess.run(['cryptsetup', 'open', '--allow-discards', '--key-file', '-', part(4)[1], NAME], input=word.encode(), capture_output=True)
         if r.returncode == 2: return False
         if r.returncode: raise RuntimeError(r.stderr.decode())
-    mount(); return True
+    mount(say, lambda: volume_key(word)); return True
+def volume_key(word):
+    """What locks the files themselves. A repair is written down with it before it is made, so that nobody else can read it there."""
+    with tempfile.TemporaryDirectory(dir='/run') as d:
+        sh('cryptsetup', 'luksDump', '-q', '--dump-volume-key', '--volume-key-file', d + '/k', '--key-file', '-', part(4)[1], input=word.encode()); return pathlib.Path(d, 'k').read_bytes()
 def right(word):
     """Is this the password? Nothing is opened by it."""
     return subprocess.run(['cryptsetup', 'open', '--test-passphrase', '--key-file', '-', part(4)[1]], input=word.encode(), capture_output=True).returncode == 0
-def mount():
-    subprocess.run(['fsck.ext4', '-p', f'/dev/mapper/{NAME}'], capture_output=True)
-    if not os.path.ismount(HOME): sh('mount', '-o', 'noatime,commit=30,nosuid,nodev', f'/dev/mapper/{NAME}', str(HOME))
+def mount(say=lambda w: None, key=None):
+    mend.mount(f'/dev/mapper/{NAME}', HOME, say, key)
+    try: beside()
+    except (OSError, subprocess.CalledProcessError) as e: print('networks:', repr(e), flush=True)      # the files matter more
+def beside():
+    for d in (HOME / '.networks', HOME / '.bluetooth'):
+        if os.path.lexists(d) and not d.is_dir(): d.rename(mend.free(d.with_name(d.name + '.old')))
     nets = HOME / '.networks'; nets.mkdir(mode=0o700, exist_ok=True); os.chown(nets, 0, 0)
     place = '/etc/NetworkManager/system-connections'      # Wi-Fi passwords are kept in the locked part too
     if not os.path.ismount(place): sh('mount', '--bind', str(nets), place)

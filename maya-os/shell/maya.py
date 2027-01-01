@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Maya OS: her window fills the screen, and this file does what the page can't: files, network, voice, Wi-Fi, sound.
 The page asks in two ways: prompt() for an answer at once (see ask_*), messages for everything else (see do_*)."""
-import base64, hashlib, hmac, html, http.client, json, os, pathlib, re, secrets, signal, socket, ssl, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request, zipfile
+import base64, faulthandler, hashlib, hmac, html, http.client, json, os, pathlib, re, secrets, signal, socket, ssl, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request, zipfile
 import gi
 gi.require_version('Gtk', '3.0'); gi.require_version('WebKit2', '4.1')
 gi.require_version('Gdk', '3.0'); gi.require_version('GdkX11', '3.0')
@@ -15,6 +15,9 @@ HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path(os.environ.get('MAYA_FILES') or pathlib.Path.home()).resolve()
 HERS = HOME / 'Maya'
 FIRST = HERS / '.first.json'          # what was pasted in Terminal, until it has been used
+RUN = pathlib.Path(os.environ.get('XDG_RUNTIME_DIR') or '/tmp')
+AGAIN = RUN / 'maya-again'; STILL = RUN / 'maya-still'      # from keeper.py: she was started again, and her films are left out for now
+MEND = pathlib.Path(os.environ.get('MAYA_MEND') or '/run/maya-mend.json')      # from mend.py: what was found on the stick before the files opened
 PICTURES = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp', '.avif', '.heic', '.heif', '.tif', '.tiff'}
 SOUNDS = {'.mp3', '.m4a', '.ogg', '.oga', '.wav', '.flac', '.opus', '.aac', '.wma', '.aif', '.aiff'}
 FILMS = {'.mp4', '.webm', '.mkv', '.mov', '.m4v', '.ogv', '.avi', '.wmv', '.flv', '.mpg', '.mpeg', '.3gp'}
@@ -169,6 +172,30 @@ def join(name, word):
 
 # ------------------------------------------------------------ her window
 
+ASKED = signal.SIGRTMIN + 6      # from keeper.py: write down where you are. Never SIGUSR1 in here: WebKit holds its threads with it while it tidies its memory
+class Pulse:
+    """Tells keeper.py every two seconds that this program runs ("l") and that her page answers ("p")."""
+    def __init__(self, maya):
+        self.maya, self.fd, self.asked = maya, int(os.environ.get('MAYA_BEAT') or -1), False
+        if self.fd < 0: return
+        os.set_inheritable(self.fd, False); f = os.environ.get('MAYA_STACKS')
+        if f: self.out = open(f, 'w'); faulthandler.register(ASKED, self.out, all_threads=True)      # where each thread is, also when the first one hangs
+        self.tell('l'); GLib.timeout_add(2000, self.look)
+    def tell(self, c):
+        if self.fd < 0: return
+        try: os.write(self.fd, c.encode())
+        except OSError: pass
+    def look(self):
+        self.tell('l')
+        if self.maya.loaded and not self.asked:
+            def heard(v, r):
+                self.asked = False
+                try: v.evaluate_javascript_finish(r); self.tell('p')
+                except GLib.Error: pass
+            self.asked = True; self.maya.web.evaluate_javascript('1', -1, None, None, None, heard)
+        return True
+    def opens(self): self.asked = False; self.tell('u')
+
 class Maya:
     def __init__(self):
         hands.m = bluetooth.m = ear.m = pictures.m = media.m = drive.m = mail.m = papers.m = desk.m = sys.modules[__name__]; bluetooth.tell = ear.tell = media.tell = drive.tell = self.later
@@ -193,6 +220,8 @@ class Maya:
         v.set_background_color(Gdk.RGBA(20/255, 25/255, 27/255, 1))
         v.connect('script-dialog', self.dialog); v.connect('decide-policy', self.policy); v.connect('context-menu', self.menu)
         v.connect('web-process-terminated', self.stopped); self.running = ''; self.unheard = 0; self.beating = False; self.dropped = set()
+        if AGAIN.exists() and len(run('wmctrl', '-l', wait=5).stdout.splitlines()) > 0: w.set_focus_on_map(False)      # started again behind the browser: the keys stay there
+        self.pulse = Pulse(self)
         w.add(v); w.connect('notify::is-active', self.focus); w.connect('delete-event', lambda *a: True)
         w.show_all(); w.fullscreen(); Maya.me = self; self.fit(); w.get_screen().connect('size-changed', lambda *a: self.fit()); self.open_page()
         self.edge = edge.Edge(self); self.arrivals = media.Watch(); desk.begin()
@@ -203,9 +232,9 @@ class Maya:
         self.web.set_zoom_level((n or size.now())['size'] / 100)
     def resize(self, want):
         n = size.keep(want); GLib.idle_add(lambda: self.fit(n) and False); return n
-    def open_page(self): self.web.load_uri((HERE / 'web/index.html').as_uri())
+    def open_page(self): self.pulse.opens(); self.web.load_uri((HERE / 'web/index.html').as_uri())
     def stopped(self, *a):
-        self.crashes += 1; self.loaded = False; self.running = ''; self.do_log('window: the page stopped and was opened again')
+        self.crashes += 1; self.loaded = False; self.running = ''; self.pulse.opens(); self.do_log('window: the page stopped and was opened again')
         GLib.timeout_add_seconds(min(30, self.crashes), lambda: self.open_page() and False)
     def beat(self):
         """A design or an app of the user whose program never ends holds up the whole page. While one runs, the page is asked every
@@ -266,7 +295,7 @@ class Maya:
         if self.loaded: self.call('OS.seen', self.active)
     def watch(self, now=False):
         def look():
-            n = net_state()
+            n = net_state(); self.hurt()
             if n != self.net or n['online'] and FIRST.exists() or now: self.net = n; self.later('OS.got', 'net', n)
             b = power.battery()
             if b != self.cell or now: self.cell = b; self.later('OS.got', 'battery', b)
@@ -283,7 +312,7 @@ class Maya:
         except Exception as e: self.do_log(f'question: {e!r}'); out = None
         d.prompt_set_text(json.dumps(out)); return True
     def path(self, name): return HERS / pathlib.PurePath(name).name
-    def ask_env(self): e = os.environ; return {'api': e.get('MAYA_API'), 'music': e.get('MAYA_MUSIC'), 'sync': e.get('MAYA_SYNC'), 'claude': e.get('MAYA_CLAUDE'), 'tester': os.path.exists('/usr/share/maya-os/tester')}
+    def ask_env(self): e = os.environ; return {'api': e.get('MAYA_API'), 'music': e.get('MAYA_MUSIC'), 'sync': e.get('MAYA_SYNC'), 'claude': e.get('MAYA_CLAUDE'), 'tester': os.path.exists('/usr/share/maya-os/tester'), 'still': STILL.exists()}
     def ask_first(self):
         try: return json.loads(FIRST.read_text())
         except (OSError, ValueError): return None
@@ -378,7 +407,7 @@ class Maya:
             if self.mine(m): getattr(self, 'do_' + m['name'])(*m['args'])
         except Exception as e: self.do_log(f'message: {e!r}')
     def do_loaded(self):
-        self.loaded = True; self.repaired(); self.background(bluetooth.start); updates.works(); self.focus(); self.watch(True); GLib.timeout_add_seconds(5, lambda: self.tick() and False)
+        self.loaded = True; self.repaired(); self.news(); self.background(bluetooth.start); updates.works(); self.focus(); self.watch(True); GLib.timeout_add_seconds(5, lambda: self.tick() and False)
     def repaired(self):
         """What the check before the start found (system/repair/fsck). Said once."""
         p, told = pathlib.Path("/run/maya-repair"), pathlib.Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "maya-repair-told")
@@ -388,13 +417,34 @@ class Maya:
             told.touch(); self.do_log(f'repair: {n}')
             self.do_notify('Maya OS', 'Part of the stick was damaged. It was repaired at the start; your files were not touched.' if n in (1, 2, 3) else 'Part of the stick is damaged and could not be repaired at the start. Copy what matters to you to another place, and ask Maya what to do.')
         except (OSError, ValueError): pass
+    def news(self):
+        """What happened before her page was there: a repair of the files (mend.py), or that she had to be started again (keeper.py)."""
+        try:
+            told = RUN / 'maya-mend-told'
+            if not told.exists(): d = json.loads(MEND.read_text()); told.touch(); self.do_log('files: ' + d.get('state', '')); self.later('OS.got', 'mend', d)
+            elif json.loads(MEND.read_text()).get('state') == 'closed': self.later('OS.got', 'mend', {'state': 'closed'})
+        except (OSError, ValueError): pass
+        try: why = AGAIN.read_text(); AGAIN.unlink(); self.later('OS.got', 'again', why)
+        except OSError: pass
+    DISKS = (('files', 'The stick has just reported damage in the part with your files. Save what you are writing, and start the computer again soon: at the password I repair it before your files open.'),
+             ('system', 'The stick has just reported damage in Maya OS’s own part. Save what you are writing, and start the computer again soon: it is repaired at the start.'))
+    def hurt(self):
+        """Linux counts what it finds damaged. mend.py and the check at the start set the count back."""
+        for (k, words), p in zip(self.DISKS, (HOME, pathlib.Path('/'))):
+            told = RUN / f'maya-hurt-{k}'
+            try:
+                d = p.stat().st_dev; n = os.path.basename(os.path.realpath(f'/sys/dev/block/{os.major(d)}:{os.minor(d)}'))
+                if not told.exists() and int(pathlib.Path(os.environ.get('MAYA_EXT4') or '/sys/fs/ext4', n, 'errors_count').read_text()): told.touch(); self.do_log(f'stick: damage reported in {k}'); self.do_notify('Maya OS', words)
+            except (OSError, ValueError): pass
     def do_firstDone(self, left):
         if any(json.loads(left).values()): keep(FIRST, left)
         else: FIRST.unlink(missing_ok=True)
     def do_log(self, line):
         print(line, file=sys.stderr)
-        p = self.path('problems.txt'); old = read_text_all(p)[-30000:] if p.exists() else ''
-        keep(p, old + GLib.DateTime.new_now_local().format('%F %T') + '  ' + str(line) + '\n')
+        try:      # never in the way: a full or damaged stick must not stop what was going on
+            p = self.path('problems.txt'); old = read_text_all(p)[-30000:] if p.exists() else ''
+            keep(p, old + GLib.DateTime.new_now_local().format('%F %T') + '  ' + str(line) + '\n')
+        except OSError as e: print('log:', e, file=sys.stderr)
     def do_http(self, ident, method, url, headers, body, follow):
         def go():
             head = json.loads(headers); draw = head.pop('X-Maya-Draw', ''); heard = None
@@ -460,7 +510,7 @@ class Maya:
              'driveState': drive.state, 'driveKey': drive.key, 'driveDropKey': drive.forget_key, 'driveConnect': drive.connect, 'driveStop': drive.stop, 'driveForget': drive.forget, 'driveLook': drive.look, 'driveFetch': drive.fetch, 'driveSend': drive.send,
              'sheet': papers.sheet, 'zipLook': papers.look_in, 'unpack': papers.unpack, 'script': papers.write_script, 'slides': drive.slides, 'slidesKnown': drive.slides_known,
              'appsLook': github.look, 'appsFetch': github.fetch, 'appWeather': github.weather,
-             'mailState': mail.state, 'mailConnect': mail.connect, 'mailForget': mail.forget, 'mailLook': lambda words='', page='': mail.look(words, page), 'mailLetter': mail.letter, 'mailOpened': mail.opened, 'mailBin': mail.put_away, 'mailFile': mail.file, 'mailFar': mail.far, 'mailSend': mail.send}
+             'mailState': mail.state, 'mailConnect': mail.connect, 'mailForget': mail.forget, 'mailLook': lambda words='', page='': mail.look(words, page), 'mailUnread': mail.unread, 'mailLetter': mail.letter, 'mailOpened': mail.opened, 'mailBin': mail.put_away, 'mailFile': mail.file, 'mailFar': mail.far, 'mailSend': mail.send}
     def do_hand(self, ident, name, args):   # slow things for hands.js; the answer comes back as OS.got('hand', …)
         def go():
             try: r = self.HANDS[name](**args)
