@@ -1,16 +1,10 @@
 {
- "version": "1.7.4",
+ "version": "1.7.5",
  "words": [
-  "Pli brings your own Gmail beside Maya. Switch it on in Settings, under Mail, with the same Google key as Google Drive",
-  "Maya reads a letter only when you ask, and writes answers for you. Nothing is sent before you press Send",
-  "Carnet keeps your contacts. Maya adds, finds and changes them when you ask. People from the Carnet you made in Easel come along",
-  "A click on an address in Carnet offers a letter in Pli, or copies it when mail is off",
-  "Maya can install finished apps from your GitHub: ask her, or look under Update. Nothing is installed until you press Install",
-  "An app from GitHub runs in a closed box, without your files and without the internet. It can get the weather through Maya, if it says so before you install it",
-  "Close a file that you opened from Documents, and you are back where you were: the same folder, the same place, the file marked"
+  "Maya knows when each of your messages was sent, on this computer and on your other devices. She no longer takes what was said last night for a mistake in the morning"
  ],
- "file": "maya-update-1.7.4.tar.gz",
- "size": 12975592,
- "sha256": "951025ef83ff49c1b41f9b861082413f25b55405614fd0f425067329c78d028a",
- "seal": "7QSdVwUXoP2Tg/b0/eacqg2luQfaLiWX5STyE5xhdf4Jxophkod53KpQy3kOsysPUwYjttcGVYY3mZjS7uz+CQ=="
+ "file": "maya-update-1.7.5.tar.gz",
+ "size": 12975672,
+ "sha256": "1c989d327e99757cd6c115a777ef5dfad4bb116b5189bb23a0ef620d69c579d0",
+ "seal": "9p492z9PhzLfIUtZwwOVP9hn+hPcy9DEilRuVKtOud24+wsIjJD9hWy75BCBAcBYwp71FmKySoplgZ1VdM7TAg=="
 }
