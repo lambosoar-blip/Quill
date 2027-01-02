@@ -51,7 +51,7 @@ const list = parts => (parts ? parts.split(' ').map(p => p.split('.')) : []);
 // changed, tell(what happened), by ('iPhone' or 'computer'), dice, and what sync.js needs: address, hmac, lock, unlock, send.
 function create(app) {
   let state = read(app.load()), have = {}, mine = {}, incoming = {}, outgoing = {}, sweep = new Set();
-  let running = null, again = false, ended = null, writing = Promise.resolve(), broken = '', saved = '', loaded = null;
+  let running = null, again = false, ended = null, writing = Promise.resolve(), broken = '', full = false, trouble = '', saved = '', loaded = null;
   function read(text) { let s = null; try { s = JSON.parse(text || 'null'); } catch { app.log('step: the list was damaged'); } return s && s.things ? s : { things: {}, heads: {}, log: [], code: '', dev: '', ready: false, S: null, ended: null }; }
   const things = () => state.things, heads = key => state.heads[key] || {}, name = (key, dev) => `${key}:${dev}`, kind = key => app.kinds[key[0]];
   const copyName = (by, at) => { const d = new Date(at || app.now()), two = n => String(n).padStart(2, '0'); return `${by === 'iPhone' ? 'iPhone' : 'computer'} version, ${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]} ${two(d.getHours())}.${two(d.getMinutes())}`; };
@@ -79,7 +79,7 @@ function create(app) {
       if (Object.keys(incoming).length || Object.keys(outgoing).length) return keep(), undefined;
       const text = JSON.stringify(state), rest = text.replace(/"last":\d+/, ''); // the time alone is no reason to write
       if (rest !== saved) { await app.save(text); saved = rest; }
-    }).catch(error => { broken = 'There is no room left here, so notes and texts are not kept in step.'; app.log(`step: ${error}`); app.changed(); });
+    }).catch(error => { full = error?.name === 'QuotaExceededError' || /full/i.test(error?.message || ''); broken = full ? 'There is no room left here, so notes and texts are not kept in step.' : 'Notes and texts could not be kept here just now. It will try again.'; app.log(`step: ${error}`); app.changed(); });
     return writing;
   }
   function arrive(changes) { // what another device sent; settle() looks at it afterwards
@@ -258,18 +258,19 @@ function create(app) {
   const trip = () => new Promise(done => { if (!sync.state().on) return done(); ended = done; sync.sync(); if (!sync.state().busy && ended === done) { ended = null; done(); } });
   function cycle() {
     if (running) { again = true; return running; }
-    running = (async () => {
+    trouble = ''; running = (async () => {
       do {
         again = false; if (broken) break;
         loaded ||= (async () => { saved = JSON.stringify(state).replace(/"last":\d+/, ''); for (const key in things()) if (things()[key].lane) { const n = name(key, state.dev), l = (await app.shelf.get(n)) || {}; if (list(things()[key].lane.parts).every(([s, h]) => typeof l[s] === 'string' && print(l[s]) === h)) mine[n] = l; else things()[key].lane = null; } offer(); })();
         await loaded;
         if (!follow()) break;
         if (!state.ready) { await trip(); if (!sync.state().on || sync.state().problem) break; state.ready = true; }
-        await look(); await settle(); await publish(); await trip(); sweep.clear();
-        if (await settle()) { await publish(); await trip(); }
+        // What is said to others is stored here first. Otherwise, after a round that broke off, the same count could stand for two different versions.
+        await look(); await settle(); await publish(); await keep(); if (broken) break; await trip(); sweep.clear();
+        if (await settle()) { await publish(); await keep(); if (broken) break; await trip(); }
         await keep();
       } while (again);
-    })().catch(error => app.log(`step: ${error && error.stack || error}`)).then(() => { running = null; app.changed(); });
+    })().catch(error => { trouble = `Something went wrong here. It will try again. (${String(error?.message || error).slice(0, 120)})`; app.log(`step: ${error && error.stack || error}`); }).then(() => { running = null; app.changed(); });
     return running;
   }
   // It goes with the sync of the conversation: the same code, on and off together.
@@ -291,7 +292,7 @@ function create(app) {
   }
   const find = (type, l) => Object.keys(things()).find(k => k[0] === type && things()[k].l === l);
   return {
-    cycle, state: () => ({ ...sync.state(), problem: broken || sync.state().problem, ready: state.ready }),
+    cycle, state: () => ({ ...sync.state(), problem: broken || sync.state().problem || trouble, broken: !!broken, full, ready: state.ready }),
     follow(c, last) { code = c || ''; lastMain = last || 0; },
     erase: done => sync.erase(ok => { state.ready = false; state.ended = app.now(); keep(); if (done) done(ok); }),
     // Everything about it forgotten, when the user erases what is here. Nothing counts as removed.
@@ -305,5 +306,56 @@ function create(app) {
     log: () => state.log || [], room: () => size() / MOST_ALL, flush: () => writing.then(() => writing), inside: () => state
   };
 }
-root.MayaStep = { create, cut, words };
+// Runs the rounds of `create`, and starts it again from what is stored when it can't go on. A phone puts a page to sleep in the middle of
+// anything: what was being stored breaks off, or a question gets no answer any more. Until then it would stand still for as long as the page lives.
+// app: as for create, without load, and with
+//   open()     the state as text, from the storage, each time it starts
+//   mine()     whether this window is the one that does it (may be left out)
+//   still      how long nothing may move before a round counts as stuck
+function keeper(app) {
+  const STILL = app.still || 170000; let me = null, shown = null, round = null, fails = 0, rest = 0, begun = 0, problem = '', code = '', last = 0, asked = [];
+  const over = x => x.over || (app.mine && !app.mine());
+  function start(text) { // one life of the engine. When it is over, nothing it still does may reach the storage, the notes or the texts.
+    const x = { over: false, beat: app.now() }; x.gone = new Promise(done => { x.end = done; });
+    const safe = act => async (...a) => { if (over(x)) throw new Error('stopped'); x.beat = app.now(); const r = await act(...a); if (over(x)) throw new Error('stopped'); x.beat = app.now(); return r; };
+    const all = o => { const c = { ...o }; for (const k of ['list', 'read', 'write', 'remove', 'same']) c[k] = safe((...a) => o[k](...a)); return c; }, kinds = {}; for (const k in app.kinds) kinds[k] = all(app.kinds[k]);
+    x.step = create({
+      ...app, kinds, load: () => text, save: safe(app.save), shelf: { get: safe(n => app.shelf.get(n)), put: safe((n, v) => app.shelf.put(n, v)), clear: safe(() => app.shelf.clear()) },
+      send: (url, body, auth, done) => { if (over(x)) return; x.beat = app.now(); app.send(url, body, auth, (status, said) => { if (over(x)) return; x.beat = app.now(); done(status, said); }); },
+      changed: () => { if (!x.over) app.changed(); }, tell: y => { if (!x.over) app.tell(y); }, log: l => { if (!x.over && !/stopped/.test(l)) app.log(l); }
+    });
+    if (code) x.step.follow(code, last);
+    for (const [what, a] of asked) x.step[what](...a); // what the user did while the one before could not keep it
+    return x;
+  }
+  function stop() { if (!me) return; me.over = true; me.end(); me = null; round = null; }
+  async function ready() { if (me) return me; const text = await app.open(); return me || (me = shown = start(text || '')); }
+  function failed(words, full) { problem = words; fails++; rest = fails < 3 && !full ? 0 : app.now() + Math.min(600000, 20000 * 2 ** Math.min(fails, 6)); stop(); app.changed(); if (fails === 1) setTimeout(cycle, 1000); }
+  function cycle() {
+    if (round && !me && app.now() - begun > STILL) round = null;
+    if (round && me && app.now() - me.beat > STILL) { app.log('step: a round stood still, so it starts again'); stop(); }
+    if (round) { if (me) me.step.cycle(); return round; }
+    if (app.now() < rest) return Promise.resolve();
+    begun = app.now(); const before = asked.length, mine = round = (async () => {
+      let x; try { x = await ready(); } catch (error) { app.log(`step: ${error}`); round = null; return failed('Notes and texts could not be read here just now. It will try again.'); }
+      x.beat = app.now(); x.step.follow(code, last); await Promise.race([x.step.cycle(), x.gone]); if (x.over || me !== x) return;
+      if (over(x)) return stop();
+      if (round === mine) round = null; const s = x.step.state();
+      if (s.broken) return failed(s.problem, s.full); fails = 0; rest = 0; problem = ''; asked.splice(0, before); app.changed();
+    })();
+    return mine;
+  }
+  const tell = what => (...a) => { asked.push([what, a]); if (me) me.step[what](...a); }, see = (what, none) => (...a) => shown ? shown.step[what](...a) : none;
+  const none = { on: false, code: '', last: 0, busy: false, problem: '', ready: false };
+  return {
+    cycle, stop, ready: async () => { await ready(); }, follow(c, l) { code = c; last = l; }, state: () => { const s = shown ? shown.step.state() : none; return { ...s, problem: problem || s.problem }; },
+    // The page is back from sleep. What was under way then gets a few seconds to show that it is alive.
+    wake(grace = 8000) { const x = me, since = app.now(); if (round && x) setTimeout(() => { if (me === x && round && x.beat <= since) { app.log('step: nothing moved after the sleep, so it starts again'); stop(); cycle(); } }, grace); },
+    removed: tell('removed'), leaveOut: tell('leaveOut'), of: see('of', null), count: see('count', 0), held: see('held', []), log: see('log', []), room: see('room', 0),
+    erase(done) { let said = false; const say = ok => { if (!said) { said = true; if (done) done(ok); } }; ready().then(x => { x.gone.then(() => say(false)); x.step.erase(say); }, () => say(false)); },
+    async reset() { asked = []; stop(); code = ''; await (await ready()).step.reset(); stop(); shown = null; problem = ''; },
+    flush: async () => { if (me) await me.step.flush(); }, inside: () => shown && shown.step.inside(), engine: () => me
+  };
+}
+root.MayaStep = { create, keeper, cut, words };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

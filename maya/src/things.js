@@ -2,25 +2,33 @@
 // Maya from before this existed, or one that is still open in another tab, can always open hers.
 const NAME = 'maya-things';
 
+// A store that outlives the phone's sleep: iOS can cut the connection to the storage, or never answer, while the page is put aside.
+// Then it is opened again, once for each question. `use(store, mode, act)` gives what the request in `act` gave.
+export function openStore(name, upgrade, patience = 12000) {
+  let base = null;
+  const timely = (what, promise) => { let t; return Promise.race([promise, new Promise((_, no) => { t = setTimeout(() => no(new Error(`The storage did not answer (${what}).`)), patience); })]).finally(() => clearTimeout(t)); };
+  const open = () => base ||= timely('open', new Promise((done, fail) => {
+    const request = indexedDB.open(name, 1); request.onupgradeneeded = () => upgrade(request.result); request.onerror = () => fail(request.error);
+    request.onsuccess = () => { const database = request.result; database.onversionchange = () => { database.close(); base = null; }; database.onclose = () => { base = null; }; done(database); };
+  })).catch(error => { base = null; throw error; });
+  const once = async (store, mode, act) => {
+    const database = await open();
+    return timely(store, new Promise((done, fail) => { const tx = database.transaction(store, mode), asked = act(tx.objectStore(store)); tx.oncomplete = () => done(asked?.result); tx.onerror = tx.onabort = () => fail(tx.error || new Error('The storage refused.')); }));
+  };
+  return { open, use: async (store, mode, act) => {
+    try { return await once(store, mode, act); } catch (error) {
+      if (error?.name === 'QuotaExceededError') throw error;
+      const was = base; base = null; was?.then(d => d.close()).catch(() => {}); return once(store, mode, act);
+    }
+  } };
+}
+
 export function openThings() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(NAME, 1);
-    request.onupgradeneeded = () => { for (const store of ['notes', 'files']) request.result.createObjectStore(store, { keyPath: 'id' }); };
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const database = request.result;
-      database.onversionchange = () => database.close();
-      const run = (store, mode, act) => new Promise((done, fail) => {
-        const tx = database.transaction(store, mode), asked = act(tx.objectStore(store));
-        tx.oncomplete = () => done(asked?.result);
-        tx.onerror = tx.onabort = () => fail(tx.error || new Error('The storage refused.'));
-      });
-      resolve({
-        all: store => run(store, 'readonly', s => s.getAll()), keys: store => run(store, 'readonly', s => s.getAllKeys()), get: (store, id) => run(store, 'readonly', s => s.get(id)),
-        put: (store, value) => run(store, 'readwrite', s => s.put(value)), delete: (store, id) => run(store, 'readwrite', s => s.delete(id)), clear: store => run(store, 'readwrite', s => s.clear())
-      });
-    };
-  });
+  const { open, use } = openStore(NAME, database => { for (const store of ['notes', 'files']) database.createObjectStore(store, { keyPath: 'id' }); }, 30000); // photos take longer
+  return open().then(() => ({
+    all: store => use(store, 'readonly', s => s.getAll()), keys: store => use(store, 'readonly', s => s.getAllKeys()), get: (store, id) => use(store, 'readonly', s => s.get(id)),
+    put: (store, value) => use(store, 'readwrite', s => s.put(value)), delete: (store, id) => use(store, 'readwrite', s => s.delete(id)), clear: store => use(store, 'readwrite', s => s.clear())
+  }));
 }
 
 export function toBase64(bytes) {

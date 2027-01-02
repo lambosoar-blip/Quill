@@ -33,7 +33,7 @@ const locks = {
   unlock: (enc, mac, id, blob, done) => { unlock(enc, mac, id, blob).catch(() => null).then(done); }
 };
 // The notes and Quill's texts (step.js), with more patience: a novel may take its time on a slow line.
-export const createStep = app => globalThis.MayaStep.create({ ...locks, send: post(150000), now: Date.now, log: line => console.warn(line), dice, ...app });
+export const createStep = app => globalThis.MayaStep.keeper({ ...locks, send: post(150000), now: Date.now, log: line => console.warn(line), dice, ...app });
 export const { words: bareWords } = globalThis.MayaStep;
 // app: collect, apply(changes), owns, waits, changed, and keep(value), which stores what has been shared.
 export function createTogether(saved, { keep, ...app }) {

@@ -4,25 +4,15 @@
 // they are the same texts. She never changes a text. When the user switched that on, the texts are kept the same in Maya OS too (step.js, `step` below).
 import { count } from './attach.js';
 import { bareWords } from './together.js';
+import { openStore } from './things.js';
 
 const ADDRESS = new URL('../../', import.meta.url).href;
 export const MOST_TEXT = 120000; // characters: about 20,000 words
 
-function openTexts() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open('quill', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('docs', { keyPath: 'id' }); // as in Quill's app.js
-    request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
-  });
-}
+// Opened for each question and closed again, because Quill's own page has it open too.
 async function texts(mode, act) {
-  const database = await openTexts();
-  try {
-    return await new Promise((done, fail) => {
-      const tx = database.transaction('docs', mode), asked = act(tx.objectStore('docs'));
-      tx.oncomplete = () => done(asked?.result); tx.onerror = tx.onabort = () => fail(tx.error || new Error('The storage refused.'));
-    });
-  } finally { database.close(); }
+  const { open, use } = openStore('quill', database => database.createObjectStore('docs', { keyPath: 'id' })); // as in Quill's app.js
+  try { return await use('docs', mode, act); } finally { open().then(database => database.close(), () => {}); }
 }
 export const allTexts = async () => (await texts('readonly', s => s.getAll())).sort((a, b) => b.updated - a.updated);
 export const eraseTexts = () => texts('readwrite', s => s.clear());
@@ -71,7 +61,7 @@ function clean(html) {
   return page.body.innerHTML;
 }
 
-const LOOK = `.maya-back{margin-left:-8px}#library .brand{font-size:26px}#library .bar{gap:6px;padding-left:14px;padding-right:14px}#library .bar-actions{gap:3px}
+const LOOK = `.maya-sync{display:flex;align-items:center;gap:8px;margin:0 14px 8px;padding:7px 12px;border-radius:10px;background:#e9e3d4;color:#5b574c;font-size:14px;text-align:left}.maya-sync::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:#b5ae9d}.maya-sync.going{background:#dfeaea;color:#23474d}.maya-sync.going::before{background:#3f7f74}.maya-sync::after{content:"›";margin-left:auto}.maya-back{margin-left:-8px}#library .brand{font-size:26px}#library .bar{gap:6px;padding-left:14px;padding-right:14px}#library .bar-actions{gap:3px}
 #library .text-btn,#library .pill{font-size:16px}#library .pill{padding:8px 15px}
 .maya-ask{flex:none;display:inline-flex;align-items:center;gap:7px;padding:5px 12px 5px 5px;border-radius:999px;background:#dfeaea;color:#23474d;font-size:15px;font-weight:600;white-space:nowrap}
 .maya-ask i{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:linear-gradient(145deg,#a5cbc8,#3f6469);color:#14191b;font:italic 17px Georgia,serif}.maya-ask:active{opacity:.6}
@@ -79,7 +69,7 @@ const LOOK = `.maya-back{margin-left:-8px}#library .brand{font-size:26px}#librar
 
 // page: the element it lives in. ask(item): the user wants to show her a text. away(): the page was closed. kept(text, why): a version that
 // another device replaces or removes, to be kept aside. wrote(): a text may have changed.
-export function createQuill({ page, tell, ask, away, kept = async () => {}, wrote = () => {} }) {
+export function createQuill({ page, tell, ask, away, kept = async () => {}, wrote = () => {}, computer = () => {} }) {
   const $ = name => page.querySelector(name), hint = $('.quill-hint'), picker = $('.quill-files');
   let frame = null, ready = null, open = false;
 
@@ -118,6 +108,7 @@ export function createQuill({ page, tell, ask, away, kept = async () => {}, wrot
     const style = d.createElement('style'); style.textContent = `:root{--top:0px;--bottom:${getComputedStyle(page).paddingBottom}}${LOOK}`; d.head.append(style);
     const back = add('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Maya', 'text-btn back maya-back', hide); back.setAttribute('aria-label', 'Back to Maya');
     d.querySelector('#library .bar').prepend(back);
+    const line = add('<span></span>', 'maya-sync', computer); d.querySelector('#library .bar').after(line); drawSays(d);
     const show = add('<i aria-hidden="true">m</i><span>Ask Maya</span>', 'maya-ask', askNow); show.setAttribute('aria-label', 'Ask Maya about this text');
     d.getElementById('proofBtn').before(show);
     const promise = d.querySelector('.pp-sub');
@@ -211,6 +202,7 @@ export function createQuill({ page, tell, ask, away, kept = async () => {}, wrot
   const marks = new Map(), touched = new Set(), sent = new Map(), allowed = new Set(), waits = new Map(); let all = true, deleted = 0;
   const openId = () => { const w = inner(); return w?.document.body.classList.contains('show-editor') ? w.quillCurrentDoc?.id || '' : ''; };
   const readOne = id => texts('readonly', s => s.get(id)), plainOf = d => plain(d.html);
+  let says = ['', false]; function drawSays(d) { const b = d?.querySelector('.maya-sync'); if (b) { b.firstChild.textContent = says[0]; b.classList.toggle('going', says[1]); b.classList.toggle('hidden', !says[0]); } }
   const shelfAgain = () => { const w = inner(), d = w?.document; if (d?.body.classList.contains('show-library') && !d.body.classList.contains('editing') && !d.querySelector('.doc-item.open')) d.getElementById('backBtn').click(); }; // draws its list afresh
   async function leave() { const w = inner(); if (!w || !openId()) return; w.document.getElementById('backBtn').click(); for (let i = 0; i < 40 && openId(); i++) await later(50); }
   const strip = $('.quill-held');
@@ -253,6 +245,7 @@ export function createQuill({ page, tell, ask, away, kept = async () => {}, wrot
 
   return {
     show, hide, step,
+    says(words, going) { if (says[0] === words && says[1] === going) return; says = [words, going]; drawSays(inner()?.document); }, // the line above the list: whether the texts are on the computer too
     lookAgain() { all = true; }, // also what Quill wrote outside Maya, in the same browser
     async putBack(doc) { await texts('readwrite', s => s.put({ ...doc, id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, updated: Date.now() })); shelfAgain(); wrote(); },
     again() { if (inner()) frame.contentWindow.location.reload(); }, // after the texts were changed behind its back

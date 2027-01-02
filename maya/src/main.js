@@ -520,6 +520,7 @@ function closePanels() {
   $('memory-panel').classList.remove('open');
   $('traits-panel').classList.remove('open');
   $('sync-panel').classList.remove('open');
+  $('texts-panel').classList.remove('open'); $('backdrop').classList.remove('over-quill');
   $('days-panel').classList.remove('open');
   $('tasks-panel').classList.remove('open');
   if ($('notes-panel').classList.contains('open')) { $('notes-panel').classList.remove('open'); notes?.hide(); }
@@ -705,7 +706,7 @@ async function startThings() {
   things ||= none;
   notes = await createNotes({ store: things, wall: $('notes-wall'), gone: $('note-gone'), keep: act => keep(act, 'This iPhone has no room left. That note isn\u2019t saved.'), changed: () => { $('notes-state').textContent = notes?.all().length || 'None'; }, wrote: () => instep?.wrote(), removed: id => { instep?.removed(id); instep?.wrote(); } });
   $('notes-state').textContent = notes.all().length || 'None';
-  quill = createQuill({ page: $('quill-page'), tell: toast, ask: item => { attachText(item); }, away: () => {}, kept: (text, why) => instep.keepAside(text, why), wrote: now => instep?.wrote(now) });
+  quill = createQuill({ page: $('quill-page'), tell: toast, ask: item => { attachText(item); }, away: () => {}, computer: openTexts, kept: (text, why) => instep.keepAside(text, why), wrote: now => instep?.wrote(now) });
   sweep();
 }
 // Writes, and says so when it did not work. Gives whether it did.
@@ -1027,10 +1028,11 @@ async function startTogether() {
   setInterval(() => { if (!document.hidden) remind(); }, 10000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) remind(); });
   setInterval(() => { if (!document.hidden) together.sync(); }, 20000);
-  try {
+  const beginInStep = async () => { try {
     instep = await createInStep({ notes, quill, together: () => together, settings: { get: async key => (await db.get('settings', key))?.value, set: (key, value) => db.put('settings', { key, value }) }, toast, redraw: showSync });
     setTimeout(() => { showSync(); instep.run(); }, 1500);
-  } catch (error) { console.warn('Step:', error); }
+  } catch (error) { console.warn('Step:', error); setTimeout(beginInStep, 20000); } }; // the storage may be back then
+  await beginInStep();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) together.sync(); });
 }
 function showSync() {
@@ -1045,7 +1047,6 @@ function showSync() {
   $('sync-problem').textContent = problem;
   $('sync-last').textContent = moving && !last ? 'Syncing…' : last ? `In step since ${when(last)}.` : 'Not synced yet.';
   $('privacy-shared').classList.toggle('hidden', !on);
-  for (const id of ['notes-where', 'sync-notes-where']) if ($(id)) $(id).textContent = on && instep?.wants.s ? 'They are the same in Maya OS, locked on the way.' : 'They stay on this iPhone.';
   showInStep();
   $('show-days').classList.toggle('hidden', !Object.keys(theirs).some(key => /^d:/.test(key)));
   $('tasks-state').textContent = tasks().filter(t => !t.paused).length || 'None';
@@ -1084,18 +1085,22 @@ function herDays() {
     + `\n\nYOUR DIARY, NEWEST LAST\n${diary || 'Nothing yet.'}`
     + '\n\nThis is your own imagined life. Mention it when it fits, never as a list, and do not add large events to it. What the diary says you read, with a link, is real. You write the diary and look things up on the user\u2019s computer.' + (currentModel === 'gemini' ? ' Here you cannot look things up on the web, so say so if asked.' : '');
 }
-// Notes and Quill's texts in step (instep.js): two boxes to tick, and what came of it.
+// Notes and Quill's texts in step (instep.js). The switch and the state are where the things are: for notes in Notes, for texts in Quill.
+// The panel with the code only says how it stands and leads there.
+function stands(kind, one, many) { const { last } = instep.state(); return !instep.wants[kind] ? 'Off' : last ? `${sentence(count(instep.count(kind), one, many))} in step since ${when(last)}.` : 'Not shared yet.'; }
 function showInStep() {
-  $('sync-more').classList.toggle('hidden', !instep); if (!instep || !together.state().on || !$('sync-panel').classList.contains('open')) return;
-  const { problem, last, on } = instep.state(), { wants } = instep, parts = [];
+  const joined = !!together.state().on && !!instep; $('sync-more').classList.toggle('hidden', !joined);
+  $('notes-sync').querySelector('label').classList.toggle('hidden', !joined); $('notes-join').classList.toggle('hidden', joined || !instep || $('show-sync').classList.contains('hidden')); $('texts-alone').classList.toggle('hidden', joined); $('texts-joined').classList.toggle('hidden', !joined);
+  if (!joined) { $('notes-where').textContent = 'They stay on this iPhone.'; quill?.says('Only on this iPhone', false); return; }
+  const { problem } = instep.state(), { wants } = instep, held = instep.held('q'), trouble = problem || (instep.elsewhere() ? 'Maya is also open in another window, which does this.' : '');
   $('sync-notes').checked = wants.s; $('sync-texts').checked = wants.q; $('texts-choose').classList.toggle('hidden', !wants.q);
-  if (wants.s) parts.push(count(instep.count('s'), 'note')); if (wants.q) parts.push(count(instep.count('q'), 'text in Quill', 'texts in Quill'));
-  const held = instep.held('q');
-  $('step-last').textContent = [parts.length && last ? `${sentence(parts.join(' and '))} in step since ${when(last)}.` : on && parts.length ? 'Not shared yet.' : '', held.length ? `Waiting because it is open here: ${held.map(h => `“${h.title}”`).join(', ')}.` : ''].filter(Boolean).join(' ');
-  $('step-problem').textContent = problem || (instep.elsewhere() ? 'Maya is also open in another window, which does this.' : '');
+  $('notes-where').textContent = wants.s ? trouble || stands('s', 'note') : 'They stay on this iPhone.'; $('sync-notes-state').textContent = wants.s ? trouble ? 'Waiting' : 'On' : 'Off'; $('sync-texts-state').textContent = wants.q ? trouble ? 'Waiting' : 'On' : 'Off';
+  $('step-last').textContent = [wants.q ? stands('q', 'text', 'texts') : 'What is here stays here.', held.length ? `Waiting because it is open here: ${held.map(h => `“${h.title}”`).join(', ')}.` : ''].filter(Boolean).join(' '); $('step-problem').textContent = wants.q ? trouble : '';
+  quill?.says(!wants.q ? 'Only on this iPhone' : trouble ? 'On your computer too: waiting' : 'On your computer too', wants.q);
   const log = instep.log().slice(0, 8);
   $('step-log').replaceChildren(...log.map(x => piece('p', 'small muted', `${sentence(when(x.at))}: ${x.text}`))); $('step-happened').classList.toggle('hidden', !log.length);
 }
+function openTexts() { openPanel('texts-panel'); $('backdrop').classList.add('over-quill'); showSync(); showAside(); showChoices(); instep?.run().then(showSync); }
 async function showAside() {
   const list = (await instep?.aside().catch(() => [])) || [];
   $('step-aside').classList.toggle('hidden', !list.length);
@@ -1105,13 +1110,14 @@ async function showChoices() {
   const list = await quill.list().catch(() => []);
   $('texts-list').replaceChildren(...(list.length ? list.map(t => { const row = piece('label', 'sync-check'), box = document.createElement('input'), name = piece('span', '', t.title || 'Untitled'); box.type = 'checkbox'; box.checked = !instep.isOut(t.id); box.addEventListener('change', () => instep.leaveOut(t.id, !box.checked)); row.append(box, name); return row; }) : [piece('p', 'small muted', 'No texts in Quill here yet.')]));
 }
-$('texts-choose').addEventListener('toggle', () => { if ($('texts-choose').open) showChoices(); });
+$('texts-join').addEventListener('click', () => { quill.hide(); openPanel('sync-panel'); showSync(); }); $('notes-join').addEventListener('click', () => { openPanel('sync-panel'); showSync(); });
+$('sync-to-notes').addEventListener('click', openNotes); $('sync-to-texts').addEventListener('click', openTexts); $('close-texts').addEventListener('click', closePanels);
 $('sync-notes').addEventListener('change', event => instep.want('s', event.target.checked).then(showSync));
 $('sync-texts').addEventListener('change', async event => {
   if (event.target.checked && !confirm('Keep all your texts in Quill the same here and in Maya OS? They leave this iPhone locked. Switch it on in Maya OS too. You can leave single texts out below.')) { event.target.checked = false; return; }
-  await instep.want('q', event.target.checked); showSync();
+  await instep.want('q', event.target.checked); showSync(); showChoices();
 });
-$('show-sync').addEventListener('click', () => { openPanel('sync-panel'); showSync(); showAside(); together.sync(); instep?.run(); });
+$('show-sync').addEventListener('click', () => { openPanel('sync-panel'); showSync(); together.sync(); instep?.run(); });
 // ---- Tasks and reminders (tasks.js, reminders.js). They live in `theirs`, next to what came from the Mac.
 let reminders = null, savedNow = [], reminding = false;
 function keepTheirs() { const value = structuredClone(theirs); write(() => db.put('settings', { key: 'theirs', value })); }

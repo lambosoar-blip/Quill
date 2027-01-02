@@ -77,3 +77,6 @@
 .quill-hint .secondary{color:#23474d;border-color:#4f7376;font-size:14px}.quill-page .quiet{color:#5b574c;font-size:14px}
 .quill-first{background:#26241f8c;overflow:auto}.quill-card{max-width:400px;margin:auto;padding:22px 22px 10px;border-radius:18px;background:#fffdf8;text-align:left}.quill-card h2{margin:0 0 10px;font:italic 700 24px var(--serif);color:#2f4a9c}.quill-card p{margin:0 0 14px;font:15px/1.6 var(--sans);color:#4a463d}.quill-card .primary{background:#2f4a9c;color:#fff;font-size:15px}.quill-card .quiet{display:block;width:100%;padding:12px;margin:2px 0 0}
 @media(prefers-reduced-motion:reduce){.attach-sheet{transition:none!important}}
+
+.memory-panel.over-quill{z-index:9}.backdrop.over-quill{z-index:8}.notes-sync{margin:0 0 12px}.notes-sync .sync-check{margin:0 0 4px}.notes-sync p{margin:0}#texts-choose h3{margin:20px 0 4px}#sync-more .drawer-link{width:100%}
+#sync-more{margin-bottom:14px}

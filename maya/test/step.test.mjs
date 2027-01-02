@@ -18,9 +18,10 @@ export function device(name, { by = 'computer', drift = 0, keeps = false, kinds 
     same: async (a, b) => a.body === b.body, held: l => d.held.has(l)
   });
   const now = () => Date.now() + drift;
-  d.make = () => { d.step = MayaStep.create({
-    kinds: { s: adapter('s'), q: adapter('q') }, on: k => kinds[k], by, now, log: s => { d.log = s; if (/Error/.test(s)) { console.log(name, s); d.bad = s; } }, changed() {}, tell: x => d.told.push(clone(x)), dice: n => [...randomBytes(n)], address: SERVICE,
-    load: () => d.disk.state, save: async t => { d.disk.state = t; }, shelf: { get: async n => clone(d.disk.lanes[n] || null), put: async (n, v) => { if (v) d.disk.lanes[n] = clone(v); else delete d.disk.lanes[n]; }, clear: async () => { d.disk.lanes = {}; } },
+  const may = () => { if (d.fail > 0 && !--d.fail) throw new Error('the storage broke off'); }; d.fail = 0; // the n-th thing to be stored from now on fails
+  d.make = () => { d.step?.stop(); d.step = MayaStep.keeper({
+    kinds: { s: adapter('s'), q: adapter('q') }, on: k => kinds[k], by, now, log: s => { d.log = s; if (/Error/.test(s) && !/broke off/.test(s)) { console.log(name, s); d.bad = s; } }, changed() {}, tell: x => d.told.push(clone(x)), dice: n => [...randomBytes(n)], address: SERVICE,
+    open: async () => d.disk.state, save: async t => { may(); d.disk.state = t; }, shelf: { get: async n => clone(d.disk.lanes[n] || null), put: async (n, v) => { may(); if (v) d.disk.lanes[n] = clone(v); else delete d.disk.lanes[n]; }, clear: async () => { d.disk.lanes = {}; } },
     hmac: (key, code, text, done) => done(createHmac('sha256', key ? hex(key) : code).update(text).digest('hex')),
     lock(enc, mac, id, words, done) { const iv = randomBytes(16), c = createCipheriv('aes-256-cbc', hex(enc), iv), b = Buffer.concat([Buffer.from([1]), iv, c.update(words), c.final()]); done(Buffer.concat([b, createHmac('sha256', hex(mac)).update(b).update(id).digest()]).toString('base64')); },
     unlock(enc, mac, id, blob, done) { const b = Buffer.from(blob, 'base64').subarray(0, -32), x = createDecipheriv('aes-256-cbc', hex(enc), b.subarray(1, 17)); done(Buffer.concat([x.update(b.subarray(17)), x.final()]).toString()); },
@@ -84,7 +85,7 @@ if (process.argv[1].endsWith('step.test.mjs')) {
 
   const rounds = +process.argv[2] || 12; let copies = 0;
   await t(`${rounds} times chance: three devices, apart and together, broken lines, restarts, open texts, wrong clocks`, async () => {
-    const one = async () => {
+    const now0 = Date.now(), one = async () => {
       const code = newCode(), D = [device('pc', { keeps: true, drift: dice(4) * 1e6 }), device('phone', { by: 'iPhone', drift: -dice(4) * 1e6 }), device('ipad', { by: 'iPhone' })], words = new Map(); let n = 0;
       for (const d of D) await d.go(code);
       for (let i = 0; i < 40; i++) {
@@ -95,12 +96,12 @@ if (process.argv[1].endsWith('step.test.mjs')) {
           case 8: if (l && !dice(3) && !d.held.has(l)) { for (const w of d.here[type].get(l).body.match(/w\d+x/g) || []) words.delete(w); d.remove(type, l); } break; // what the user removed may be gone
           case 5: d.online = !d.online; break;
           case 6: if (l && !dice(3)) { d.busy = d.busy ? '' : l; break; } if (l && dice(2)) d.held.has(l) ? d.held.delete(l) : d.held.add(l); break;
-          case 7: d.breakAfter = dice(2) ? 2 + dice(3) : Infinity; d.asked = 0; if (!dice(3)) { await d.step.flush(); d.make(); } break;
+          case 7: d.breakAfter = dice(2) ? 2 + dice(3) : Infinity; d.asked = 0; if (!dice(3)) { if (dice(2)) await d.step.flush(); else if (d.online && d.code) { d.step.follow(d.code, now0 + 1e9); d.step.cycle(); for (let n = dice(12); n > 0; n--) await new Promise(r => setTimeout(r, 0)); } d.make(); } else if (!dice(3)) d.fail = 1 + dice(6); break; // closed in good order, or in the middle of a round; or the storage breaks off
           default: await d.go();
         }
         if (!dice(3)) await d.go();
       }
-      for (const d of D) { d.online = true; d.breakAfter = Infinity; d.held.clear(); d.busy = ''; } await settle(D); await settle(D);
+      for (const d of D) { d.online = true; d.breakAfter = Infinity; d.held.clear(); d.busy = ''; d.fail = 0; d.make(); } await settle(D); await settle(D);
       for (const d of D) { assert(!d.bad, d.bad); for (const [w, type] of words) assert(d.all(type).some(x => x.includes(w)), `${w} is lost on ${d.name}`); }
       for (const type of ['s', 'q']) for (const d of D) assert.deepEqual(d.all(type), D[0].all(type), `${type}: ${d.name} is not the same as ${D[0].name}${process.env.SHOW ? show(D, type) : ''}`);
       copies += D.flatMap(d => d.told).filter(x => x.what === 'both').length;

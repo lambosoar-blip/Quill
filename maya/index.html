@@ -140,7 +140,7 @@
     <button class="drawer-link" id="forget-haiku"><span>Claude Haiku key</span><span id="haiku-key-state">None</span></button>
     <div class="privacy-note"><strong>Online, not private</strong><p id="privacy-text"></p></div>
     <div class="privacy-note"><strong>Kept on this iPhone</strong><p>The conversation, what you attach, your notes, your texts in Quill, what she remembers about you and your keys are stored in this browser. Safari can clear website storage, so export a backup now and then.</p></div>
-    <div class="privacy-note hidden" id="privacy-shared"><strong>Shared with your computer</strong><p>Sync is on. What she remembers about you, her personality and your chats are locked on this iPhone and then shared with your Mac or Maya OS. There, Maya uses them when she talks with Google’s Gemini, or with whoever answers there, also when Haiku answers here. Your notes go along too, and your texts in Quill if you ticked them under “Sync with your computer”. Maya reads those only when you ask about them. Photos and PDFs stay on this iPhone. What she says about them is part of the chat.</p></div>
+    <div class="privacy-note hidden" id="privacy-shared"><strong>Shared with your computer</strong><p>Sync is on. What she remembers about you, her personality and your chats are locked on this iPhone and then shared with your Mac or Maya OS. There, Maya uses them when she talks with Google’s Gemini, or with whoever answers there, also when Haiku answers here. Your notes go along too, and your texts in Quill if you switched that on there. Maya reads those only when you ask about them. Photos and PDFs stay on this iPhone. What she says about them is part of the chat.</p></div>
     <button class="drawer-link" id="export-data"><span id="export-words">Export a backup of everything</span><span>↓</span></button>
     <label class="drawer-link import-label"><span>Restore a backup</span><span>↑</span><input id="import-data" type="file" accept="application/json,.json" hidden></label>
     <button class="drawer-link" id="install-help"><span>Install on iPhone</span><span>›</span></button>
@@ -173,13 +173,9 @@
       <button id="sync-copy" class="quiet" type="button">Copy the code</button>
       <label class="sync-check"><input id="sync-all" type="checkbox"><span>Also share the old chats, from when a model ran on this iPhone</span></label>
       <div id="sync-more" class="hidden">
-        <label class="sync-check"><input id="sync-notes" type="checkbox"><span>My notes, the same here and in Maya OS</span></label>
-        <label class="sync-check"><input id="sync-texts" type="checkbox"><span>My texts in Quill, the same here and in Maya OS</span></label>
-        <details id="texts-choose" class="step-more hidden"><summary>Leave some texts out</summary><p class="small muted">A text without a tick stays as it is on each device.</p><div id="texts-list"></div></details>
-        <p id="step-last" class="muted small"></p>
-        <p id="step-problem" class="sync-problem" role="status"></p>
-        <details id="step-happened" class="step-more hidden"><summary>What happened lately</summary><div id="step-log"></div></details>
-        <details id="step-aside" class="step-more hidden"><summary>Kept aside</summary><p class="small muted">Texts that a version from your computer replaced or removed, for 30 days.</p><div id="step-aside-list"></div></details>
+        <p class="small muted">What you write has its own switch, where it is:</p>
+        <button class="drawer-link" id="sync-to-notes" type="button"><span>Notes</span><span id="sync-notes-state"></span></button>
+        <button class="drawer-link" id="sync-to-texts" type="button"><span>Texts in Quill</span><span id="sync-texts-state"></span></button>
       </div>
       <button id="sync-now" class="secondary" type="button">Sync now</button>
       <button id="sync-leave" class="quiet" type="button">Stop on this iPhone</button>
@@ -187,6 +183,23 @@
     </div>
     <p id="sync-problem" class="sync-problem" role="status"></p>
     <p class="fine-print">Everything is locked on this iPhone before it leaves, so the service in between keeps only text it can’t read. Your keys are never shared. Keep the code to yourself: whoever has it can read what you share. If you lose the code and all devices, nobody can open the shared copy again. A new conversation, or something you remove, counts for both. If both already have a personality, the one on the device that made the code stays. On the computer, Maya may talk through Google’s Gemini, so what you share goes there too. Notes and texts in Quill travel locked as well, and go to nobody else: Maya reads them only when you ask about them. What you attach is not shared.</p>
+  </section>
+
+  <section id="texts-panel" class="memory-panel over-quill">
+    <div class="drawer-head"><div><p class="eyebrow">QUILL</p><h2>Your texts on your computer</h2></div><button id="close-texts" class="icon-button" aria-label="Close">×</button></div>
+    <div id="texts-alone">
+      <p class="muted small">What you write in Quill can be the same here and in Maya OS. Once, the two have to be joined with a code.</p>
+      <button id="texts-join" class="primary" type="button">Join them with a code</button>
+    </div>
+    <div id="texts-joined" class="hidden">
+      <label class="sync-check"><input id="sync-texts" type="checkbox"><span>My texts in Quill are the same here and in Maya OS</span></label>
+      <p id="step-last" class="muted small"></p>
+      <p id="step-problem" class="sync-problem" role="status"></p>
+      <div id="texts-choose" class="hidden"><h3>Which texts go along</h3><p class="small muted">A text without a tick stays as it is on each device.</p><div id="texts-list"></div></div>
+      <details id="step-happened" class="step-more hidden"><summary>What happened lately</summary><div id="step-log"></div></details>
+      <details id="step-aside" class="step-more hidden"><summary>Kept aside</summary><p class="small muted">Texts that a version from your computer replaced or removed, for 30 days.</p><div id="step-aside-list"></div></details>
+    </div>
+    <p class="fine-print">The texts are locked on this iPhone before they leave, and Maya reads one only when you ask her.</p>
   </section>
 
   <section id="tasks-panel" class="memory-panel">
@@ -215,8 +228,9 @@
   <section id="notes-panel" class="memory-panel">
     <div class="drawer-head"><div><p class="eyebrow">YOURS</p><h2>Notes</h2></div><button id="close-notes" class="icon-button" aria-label="Close">×</button></div>
     <div class="notes-row"><button id="note-new" class="primary" type="button">New note</button><p id="note-gone" class="note-gone" role="status"></p></div>
+    <div id="notes-sync" class="notes-sync"><label class="sync-check hidden"><input id="sync-notes" type="checkbox"><span>My notes are the same here and in Maya OS</span></label><p class="small muted"><span id="notes-where">They stay on this iPhone.</span> <button id="notes-join" class="text-button" type="button">Have them on your computer too</button></p></div>
     <div id="notes-wall" class="notes-wall"></div>
-    <p class="fine-print"><span id="notes-where">They stay on this iPhone.</span> Maya reads them only when you ask her about them. What she should always know about you goes into “Things I remember”.</p>
+    <p class="fine-print">Maya reads them only when you ask her about them. What she should always know about you goes into “Things I remember”.</p>
   </section>
   <div id="toast" class="toast" role="status"></div>
   <script type="module" src="./src/main.js"></script>
