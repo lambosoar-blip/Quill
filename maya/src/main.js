@@ -11,6 +11,7 @@ import { fromBase64, openThings, toBase64 } from './things.js';
 import { AttachError, MOST_PHOTOS, count, readPdf, readPhoto, shortWord } from './attach.js';
 import { ABOUT_NOTES, asNote, createNotes, noteTools } from './notes.js';
 import { allTexts, createQuill, eraseTexts, takeTexts } from './quill.js';
+import { createInStep } from './instep.js';
 
 // Who can answer. Both are online, with the user's own key, and neither ever steps in for the other.
 const SENDS = 'Your messages, the recent conversation, what she remembers about you, her personality and her days go to';
@@ -613,7 +614,7 @@ $('clear-all').addEventListener('click', async () => {
   // In the same browser these are also the texts of Quill itself, so they are asked about by themselves.
   const written = await allTexts().catch(() => []), eraseToo = written.length > 0 && confirm(`Also erase ${written.length === 1 ? 'your text' : `your ${written.length} texts`} in Quill? If you use Quill by itself in this same browser, it shows the same texts. Cancel keeps them.`);
   await reminders?.stop();
-  together?.leave(); theirs = {}; shareAll = false; await writes;
+  together?.leave(); theirs = {}; shareAll = false; await writes; await instep?.reset().catch(error => console.warn('Step:', error)); // first, so that nothing counts as removed
   await Promise.all(['messages', 'memories', 'settings'].map(store => db.clear(store)));
   await Promise.all(['notes', 'files'].map(store => things?.clear(store))); notes?.forget(); held.clear(); pending = [];
   if (eraseToo) { await eraseTexts(); quill.again(); }
@@ -702,9 +703,9 @@ async function startThings() {
   try { things = await openThings(); } catch (error) { console.warn('Things:', error); }
   const none = { all: async () => [], put: async () => { throw new Error('no storage'); }, delete: async () => {}, clear: async () => {}, keys: async () => [], get: async () => null };
   things ||= none;
-  notes = await createNotes({ store: things, wall: $('notes-wall'), gone: $('note-gone'), keep: act => keep(act, 'This iPhone has no room left. That note isn\u2019t saved.'), changed: () => { $('notes-state').textContent = notes?.all().length || 'None'; } });
+  notes = await createNotes({ store: things, wall: $('notes-wall'), gone: $('note-gone'), keep: act => keep(act, 'This iPhone has no room left. That note isn\u2019t saved.'), changed: () => { $('notes-state').textContent = notes?.all().length || 'None'; }, wrote: () => instep?.wrote(), removed: id => { instep?.removed(id); instep?.wrote(); } });
   $('notes-state').textContent = notes.all().length || 'None';
-  quill = createQuill({ page: $('quill-page'), tell: toast, ask: item => { attachText(item); }, away: () => {} });
+  quill = createQuill({ page: $('quill-page'), tell: toast, ask: item => { attachText(item); }, away: () => {}, kept: (text, why) => instep.keepAside(text, why), wrote: now => instep?.wrote(now) });
   sweep();
 }
 // Writes, and says so when it did not work. Gives whether it did.
@@ -841,7 +842,7 @@ function toastBack(note) { toast('Removed. Open Notes to bring it back.'); openN
 // "Note: …" in the conversation. The app keeps it by itself: nobody is asked, nothing leaves the phone, and it works without the internet.
 async function noteFromChat(text, note) {
   notes.add(note);
-  const message = { id: uuid(), role: 'user', content: text, createdAt: Date.now(), local: true, did: ['In your notes. It stayed on this iPhone.'] };
+  const message = { id: uuid(), role: 'user', content: text, createdAt: Date.now(), local: true, did: [together?.state().on && instep?.wants.s ? 'In your notes, here and in Maya OS. No company was asked.' : 'In your notes. It stayed on this iPhone.'] };
   messages.push(message); await keepMessage(message); renderMessages();
 }
 
@@ -950,7 +951,7 @@ $('note-new').addEventListener('click', () => notes.write());
 for (const id of ['open-quill', 'show-quill']) $(id).addEventListener('click', () => { closePanels(); $('message-input').blur(); quill.show(); });
 
 // Together with the Mac. sync.js decides what is newer; here is what this iPhone shares, and how it takes changes over.
-let together = null;
+let together = null, instep = null;
 let theirs = {}; // from the Mac, to read only: her diary, her tasks, her world and what is under way
 let shareAll = false; // also chats had with a model on the phone (before version 16), and chats from before that was noted down
 let drawLater = false;
@@ -1026,6 +1027,10 @@ async function startTogether() {
   setInterval(() => { if (!document.hidden) remind(); }, 10000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) remind(); });
   setInterval(() => { if (!document.hidden) together.sync(); }, 20000);
+  try {
+    instep = await createInStep({ notes, quill, together: () => together, settings: { get: async key => (await db.get('settings', key))?.value, set: (key, value) => db.put('settings', { key, value }) }, toast, redraw: showSync });
+    setTimeout(() => { showSync(); instep.run(); }, 1500);
+  } catch (error) { console.warn('Step:', error); }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) together.sync(); });
 }
 function showSync() {
@@ -1040,6 +1045,8 @@ function showSync() {
   $('sync-problem').textContent = problem;
   $('sync-last').textContent = moving && !last ? 'Syncing…' : last ? `In step since ${when(last)}.` : 'Not synced yet.';
   $('privacy-shared').classList.toggle('hidden', !on);
+  for (const id of ['notes-where', 'sync-notes-where']) if ($(id)) $(id).textContent = on && instep?.wants.s ? 'They are the same in Maya OS, locked on the way.' : 'They stay on this iPhone.';
+  showInStep();
   $('show-days').classList.toggle('hidden', !Object.keys(theirs).some(key => /^d:/.test(key)));
   $('tasks-state').textContent = tasks().filter(t => !t.paused).length || 'None';
   if ($('tasks-panel').classList.contains('open')) showTasks();
@@ -1077,7 +1084,34 @@ function herDays() {
     + `\n\nYOUR DIARY, NEWEST LAST\n${diary || 'Nothing yet.'}`
     + '\n\nThis is your own imagined life. Mention it when it fits, never as a list, and do not add large events to it. What the diary says you read, with a link, is real. You write the diary and look things up on the user\u2019s computer.' + (currentModel === 'gemini' ? ' Here you cannot look things up on the web, so say so if asked.' : '');
 }
-$('show-sync').addEventListener('click', () => { showSync(); openPanel('sync-panel'); together.sync(); });
+// Notes and Quill's texts in step (instep.js): two boxes to tick, and what came of it.
+function showInStep() {
+  $('sync-more').classList.toggle('hidden', !instep); if (!instep || !together.state().on || !$('sync-panel').classList.contains('open')) return;
+  const { problem, last, on } = instep.state(), { wants } = instep, parts = [];
+  $('sync-notes').checked = wants.s; $('sync-texts').checked = wants.q; $('texts-choose').classList.toggle('hidden', !wants.q);
+  if (wants.s) parts.push(count(instep.count('s'), 'note')); if (wants.q) parts.push(count(instep.count('q'), 'text in Quill', 'texts in Quill'));
+  const held = instep.held('q');
+  $('step-last').textContent = [parts.length && last ? `${sentence(parts.join(' and '))} in step since ${when(last)}.` : on && parts.length ? 'Not shared yet.' : '', held.length ? `Waiting because it is open here: ${held.map(h => `“${h.title}”`).join(', ')}.` : ''].filter(Boolean).join(' ');
+  $('step-problem').textContent = problem || (instep.elsewhere() ? 'Maya is also open in another window, which does this.' : '');
+  const log = instep.log().slice(0, 8);
+  $('step-log').replaceChildren(...log.map(x => piece('p', 'small muted', `${sentence(when(x.at))}: ${x.text}`))); $('step-happened').classList.toggle('hidden', !log.length);
+}
+async function showAside() {
+  const list = (await instep?.aside().catch(() => [])) || [];
+  $('step-aside').classList.toggle('hidden', !list.length);
+  $('step-aside-list').replaceChildren(...list.slice(0, 30).map(k => { const row = piece('div', 'aside-row'); row.append(piece('span', 'small', `${k.title || 'Untitled'}, ${k.why} ${when(k.when)}`), button('Bring it back', 'text-button', async () => { await instep.bringBack(k); toast('It is in Quill again, as a text of its own.'); showAside(); })); return row; }));
+}
+async function showChoices() {
+  const list = await quill.list().catch(() => []);
+  $('texts-list').replaceChildren(...(list.length ? list.map(t => { const row = piece('label', 'sync-check'), box = document.createElement('input'), name = piece('span', '', t.title || 'Untitled'); box.type = 'checkbox'; box.checked = !instep.isOut(t.id); box.addEventListener('change', () => instep.leaveOut(t.id, !box.checked)); row.append(box, name); return row; }) : [piece('p', 'small muted', 'No texts in Quill here yet.')]));
+}
+$('texts-choose').addEventListener('toggle', () => { if ($('texts-choose').open) showChoices(); });
+$('sync-notes').addEventListener('change', event => instep.want('s', event.target.checked).then(showSync));
+$('sync-texts').addEventListener('change', async event => {
+  if (event.target.checked && !confirm('Keep all your texts in Quill the same here and in Maya OS? They leave this iPhone locked. Switch it on in Maya OS too. You can leave single texts out below.')) { event.target.checked = false; return; }
+  await instep.want('q', event.target.checked); showSync();
+});
+$('show-sync').addEventListener('click', () => { openPanel('sync-panel'); showSync(); showAside(); together.sync(); instep?.run(); });
 // ---- Tasks and reminders (tasks.js, reminders.js). They live in `theirs`, next to what came from the Mac.
 let reminders = null, savedNow = [], reminding = false;
 function keepTheirs() { const value = structuredClone(theirs); write(() => db.put('settings', { key: 'theirs', value })); }
@@ -1170,7 +1204,7 @@ $('sync-form').addEventListener('submit', event => {
   if (waitForReply()) return;
   if (together.join($('sync-input').value)) $('sync-input').value = '';
 });
-$('sync-now').addEventListener('click', () => { if (!waitForReply()) together.sync(); });
+$('sync-now').addEventListener('click', () => { if (!waitForReply()) { together.sync(); quill.lookAgain(); instep?.run().then(showAside); } });
 $('sync-all').addEventListener('change', async event => {
   if (event.target.checked && !confirm('Share those chats too? They leave this iPhone, locked. On your computer, Maya may use them when she talks with Google’s Gemini.')) { event.target.checked = false; return; }
   shareAll = event.target.checked;
@@ -1180,7 +1214,7 @@ $('sync-all').addEventListener('change', async event => {
 $('sync-copy').addEventListener('click', () => navigator.clipboard.writeText(together.state().code).then(() => toast('Code copied.'), () => toast('Press on the code to copy it.')));
 $('sync-leave').addEventListener('click', () => { if (confirm('Stop syncing this iPhone? Everything stays on both devices, and new things are no longer shared.')) together.leave(); });
 $('sync-erase').addEventListener('click', () => {
-  if (confirm('Erase the shared copy? Sync then ends on all devices. What is on this iPhone and on your computer stays there.')) together.erase(done => { if (done) toast('The shared copy is gone.'); });
+  if (confirm('Erase the shared copy? Sync then ends on all devices. What is on this iPhone and on your computer stays there.')) Promise.resolve(instep?.erase()).then(ok => { if (ok === false) toast('It could not be erased just now. Try again.'); else together.erase(done => { if (done) toast('The shared copy is gone.'); }); });
 });
 
 if ('serviceWorker' in navigator) {
