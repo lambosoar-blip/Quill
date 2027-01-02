@@ -260,11 +260,25 @@ class Maya:
         def shut(*a):   # first what is in it is put aside; if the page does not answer, the second time it goes all the same
             if w.asked and time.monotonic() - w.asked > 6: self.do_windowGone(n)
             w.asked = w.asked or time.monotonic(); self.call('OS.got', 'windowClose', n); return True
-        w.connect('delete-event', shut); return p
+        w.connect('delete-event', shut); w.connect('configure-event', lambda *a: self.room()); w.connect('window-state-event', lambda *a: self.room()); return p
     def do_windowOpen(self, n): self.call('OS.windows.opens', n)
     def do_windowGone(self, n):
         w = self.beside.pop(n, None)
         if w: GLib.idle_add(lambda: w.destroy() and False)
+        self.room()
+    side = ''
+    def room(self):   # a window of ours that lies on one half of the screen: her own page then keeps to the other half
+        GLib.timeout_add(250, self.looks_room)
+    def looks_room(self):
+        s = self.edge.screen(); got = set()
+        for w in self.beside.values():
+            g = w.get_window()
+            if not g or not w.get_visible() or g.get_state() & Gdk.WindowState.ICONIFIED: continue
+            r = g.get_frame_extents(); x = r.x - s.x
+            if abs(r.width - s.width / 2) < 40 and r.height > s.height * .8: got.add('left' if abs(x) < 40 else 'right' if abs(x - s.width / 2) < 40 else '')
+        side = got.pop() if len(got) == 1 else ''
+        if side != self.side and self.loaded: self.side = side; self.call('OS.got', 'room', side)
+        return False
     def do_windowFront(self, n):
         if n in self.beside: self.edge.hide(); self.beside[n].present_with_time(Gdk.CURRENT_TIME)
     def gesture(self, what):   # three fingers on a trackpad (pointer.py)
@@ -276,7 +290,7 @@ class Maya:
     def do_snap(self, which, how): self.background(hands.snap, which, how)
     def open_page(self):
         for n in list(self.beside): self.do_windowGone(n)
-        self.pulse.opens(); self.web.load_uri((HERE / 'web/index.html').as_uri())
+        self.side = ''; self.pulse.opens(); self.web.load_uri((HERE / 'web/index.html').as_uri())
     moving = False
     def do_movePage(self):
         """Moving to another stick has a page of its own, in which nothing of Maya runs that could write while it is copied."""

@@ -13,6 +13,7 @@ OS.windows = {
   out: function (id, done) {
     done = done || function () {}; var a = own[id]; if (!a) return done('Only Quill, Easel and Pli can have a window of their own.'); if (is(id)) { this.front(id); return done(''); }
     if (!P.has(id)) OS.openApp(id); setTimeout(function () {
+      if (!P.has(id)) return done(a.name + ' is not switched on yet.');
       Promise.resolve(a.leave()).then(function (was) {
         if (typeof was === 'string' && was) { OS.post('notify', [a.name, was]); return done(was); }
         function none() { delete out[id]; P.refill(id, function (body) { var x = a.was; a.was = null; a.make(body, x); }); OS.openApp(id); done('The window could not be opened.'); }
@@ -35,4 +36,5 @@ function back(id, quiet) {
   });
 }
 OS.on('windowClose', function (id) { back(id, false); });
+OS.on('room', function (side) { var c = document.body.classList; c.toggle('beside', !!side); c.toggle('from-left', side === 'left'); c.toggle('from-right', side === 'right'); });   // a window of its own lies on that half
 })();

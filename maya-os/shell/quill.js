@@ -35,7 +35,7 @@ function dress(t) {
 }
 tabs.forEach(dress);
 function add() { var k; do { k = Math.random().toString(36).slice(2, 8); } while (tabs.some(function (t) { return t.k === k; })); var t = dress({ k: k, path: '', name: 'Untitled', dirty: false, at: 0 }); tabs.push(t); return t; }
-function blank(t) { if (!t || t.path || t.dirty || t.want) return false; var q = page(t); return q ? !q.text().text : !t.frame; }
+function blank(t) { if (!t || t.path || t.dirty || t.want || t.kept) return false; var q = page(t); return !q || !q.text().text; }
 // A place for one more text: the one in front when it is empty, a new one, or after the user has chosen which of the five may go.
 function free(act) {
   var t = blank(front) ? front : tabs.filter(blank)[0]; if (t || tabs.length < MOST) { t = t || add(); act(t); show(t); return true; }
