@@ -1027,10 +1027,11 @@ async function startTogether() {
   setInterval(() => { if (!document.hidden) remind(); }, 10000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) remind(); });
   setInterval(() => { if (!document.hidden) together.sync(); }, 20000);
-  try {
+  const beginInStep = async () => { try {
     instep = await createInStep({ notes, quill, together: () => together, settings: { get: async key => (await db.get('settings', key))?.value, set: (key, value) => db.put('settings', { key, value }) }, toast, redraw: showSync });
     setTimeout(() => { showSync(); instep.run(); }, 1500);
-  } catch (error) { console.warn('Step:', error); }
+  } catch (error) { console.warn('Step:', error); setTimeout(beginInStep, 20000); } }; // the storage may be back then
+  await beginInStep();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) together.sync(); });
 }
 function showSync() {

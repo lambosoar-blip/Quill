@@ -4,25 +4,15 @@
 // they are the same texts. She never changes a text. When the user switched that on, the texts are kept the same in Maya OS too (step.js, `step` below).
 import { count } from './attach.js';
 import { bareWords } from './together.js';
+import { openStore } from './things.js';
 
 const ADDRESS = new URL('../../', import.meta.url).href;
 export const MOST_TEXT = 120000; // characters: about 20,000 words
 
-function openTexts() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open('quill', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('docs', { keyPath: 'id' }); // as in Quill's app.js
-    request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
-  });
-}
+// Opened for each question and closed again, because Quill's own page has it open too.
 async function texts(mode, act) {
-  const database = await openTexts();
-  try {
-    return await new Promise((done, fail) => {
-      const tx = database.transaction('docs', mode), asked = act(tx.objectStore('docs'));
-      tx.oncomplete = () => done(asked?.result); tx.onerror = tx.onabort = () => fail(tx.error || new Error('The storage refused.'));
-    });
-  } finally { database.close(); }
+  const { open, use } = openStore('quill', database => database.createObjectStore('docs', { keyPath: 'id' })); // as in Quill's app.js
+  try { return await use('docs', mode, act); } finally { open().then(database => database.close(), () => {}); }
 }
 export const allTexts = async () => (await texts('readonly', s => s.getAll())).sort((a, b) => b.updated - a.updated);
 export const eraseTexts = () => texts('readwrite', s => s.clear());

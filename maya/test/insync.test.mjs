@@ -28,7 +28,7 @@ try {
   await p.goto(`${SITE}maya/`); await p.waitForSelector('#app:not(.hidden)'); await until('ready', () => p.isEnabled('#send'));
   await p.fill('#message-input', 'Note: buy milk'); await p.click('#send'); await sleep(300);
   await panel(); await p.click('#sync-begin'); await until('in step', async () => /In step/.test(await p.textContent('#sync-last'))); const code = await p.textContent('#sync-code');
-  const pc = device('pc', { keeps: false }), both = async () => { await pc.go(code); await now(); await pc.go(code); await now(); };
+  const pc = device('pc', { keeps: false }), both = async () => { await pc.go(code); await now(); await pc.go(code); await now(); }, arrives = async test => { for (let n = 0; n < 6 && !await test(); n++) { await both(); await sleep(500); } }; // a busy machine needs another round
   pc.write('s', 'card', '["from the computer",2]'); pc.write('q', 'Novel', `<h1>Novel</h1><p style="text-align:center"><span style="font-family: Georgia; font-size: 14pt">Once <b>upon</b></span></p><p><img src="${PNG}" width="40"></p><p>end</p>`);
   await both(); await both();
   assert.deepEqual(pc.all('s').sort(), ['["buy milk",0]', '["from the computer",2]'].sort()); assert.equal(pc.all('q').length, 1, 'texts stay until ticked'); assert.equal((await docs()).length, 1); ok('notes both ways by themselves; texts only when ticked');
@@ -40,7 +40,7 @@ try {
   await q((w, d) => [...d.querySelectorAll('.doc-card')].find(x => /Novel/.test(x.textContent)).click()); await sleep(600); assert(await q((w, d) => !!d.querySelector('#editor img'))); await shot('3-picture');
   await q((w, d) => { const e = d.getElementById('editor'); e.lastElementChild.textContent = 'the end, said the phone'; e.dispatchEvent(new w.Event('input', { bubbles: true })); }); await sleep(1500);
   // the computer changes it too while it is open here: it waits, with a line that says so
-  const at = [...pc.here.q].find(([, x]) => /upon/.test(x.body)); await q((w, d) => d.getElementById('backBtn').click()); await sleep(900); await both(); assert(/said the phone/.test(pc.here.q.get(at[0]).body), pc.here.q.get(at[0]).body.slice(-200)); assert(/<img/.test(pc.here.q.get(at[0]).body)); ok('changed on the phone: the picture stays in it');
+  const at = [...pc.here.q].find(([, x]) => /upon/.test(x.body)); await q((w, d) => d.getElementById('backBtn').click()); await sleep(900); await both(); await arrives(() => /said the phone/.test(pc.here.q.get(at[0]).body)); assert(/said the phone/.test(pc.here.q.get(at[0]).body), pc.here.q.get(at[0]).body.slice(-200)); assert(/<img/.test(pc.here.q.get(at[0]).body)); ok('changed on the phone: the picture stays in it');
   await q((w, d) => [...d.querySelectorAll('.doc-card')].find(x => /Novel/.test(x.textContent)).click()); await sleep(500); pc.write('q', at[0], pc.here.q.get(at[0]).body.replace('Once', 'Twice')); await both();
   assert(!/Twice/.test(await q((w, d) => d.getElementById('editor').innerHTML))); assert(await p.isVisible('.quill-held')); await shot('4-waits'); await p.click('.quill-held .text-button'); await until('the new one', async () => /Twice/.test(await q((w, d) => d.getElementById('editor').innerHTML)), 9000); ok('changed on the computer while it is open here: waits, then shows');
   // both changed, apart
