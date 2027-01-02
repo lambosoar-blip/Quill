@@ -53,13 +53,19 @@ function toFile(ext, html) {
 var bare = MayaStep.words;
 
 // ---------------------------------------------------------------- the texts
-function open() { var w = OS.quillWindow(), q = w && w.QuillOS; return q && q.path ? { q: q, path: q.path(), dirty: q.dirty(), seen: P.shown() === 'quill' } : null; }
-function atHand(l) { var o = open(), m = marks[l]; return o && m && o.path === m.path ? o : null; }   // this one is open in Quill now
+function opened() { return OS.quills().map(function (q) { return { q: q, path: q.path(), dirty: q.dirty(), seen: q.inFront() }; }); }   // each text that is open in Quill, in a tab or a window of its own
+function atHand(l) { var m = marks[l]; return m && opened().filter(function (o) { return o.path === m.path; })[0] || null; }   // this one is open in Quill now
 // While it is being written and saved again and again, a text goes out in a pause, or every ten minutes: reading a novel takes an old computer a moment.
 var out = {};
 function writing(l) { var o = atHand(l), yes = !!o && !allowed[l] && o.seen && o.q.idle() < 20000 && Date.now() - (out[l] || 0) < 600000; if (!yes) out[l] = Date.now(); return yes; }
 function busy(l) { var o = atHand(l); return !!o && (o.dirty || o.seen) && !allowed[l]; }
-function held() { var o = open(), l = o && Object.keys(waits).filter(function (k) { return marks[k] && marks[k].path === o.path; })[0]; if (o) o.q.waits(l ? waits[l].gone ? 'This text was removed on your iPhone.' : 'This text was changed on your iPhone.' + (o.dirty ? ' Yours has words that are not saved, so both will be kept.' : '') : '', l && (waits[l].gone ? 'Close it here too' : 'Show the new one'), function () { o.q.saved().then(function (ok) { if (!ok) return; allowed[l] = true; run().then(function () { delete allowed[l]; }); }); }); }
+function held() {
+  if (!OS.quills) return; opened().forEach(function (o) {
+    var l = Object.keys(waits).filter(function (k) { return marks[k] && marks[k].path === o.path; })[0];
+    o.q.waits(l ? waits[l].gone ? 'This text was removed on your iPhone.' : 'This text was changed on your iPhone.' + (o.dirty ? ' Yours has words that are not saved, so both will be kept.' : '') : '', l && (waits[l].gone ? 'Close it here too' : 'Show the new one'), function () { o.q.saved().then(function (ok) { if (!ok) return; allowed[l] = true; run().then(function () { delete allowed[l]; }); }); });
+    o.q.phone(sign(o.path));
+  });
+}
 var texts = {
   keeps: true, id: function (l) { return String(l); },
   list: function () { return hand('texts').then(function (r) { marks = {}; r.items.forEach(function (i) { marks[i[0]] = { path: i[1], mark: i[2] }; }); return { items: r.items.map(function (i) { return { l: i[0], m: i[2], busy: writing(i[0]) }; }), gone: r.gone, lost: r.lost }; }); },
@@ -111,37 +117,63 @@ OS.also(function (s) { var was = main; main = { on: !!(s.sync && s.sync.on), cod
 OS.step = {
   run: run, wants: wants, wrote: function () { if (!main.on) return; clearTimeout(soon); soon = setTimeout(run, 2500); }, removed: function (id) { if (step) step.removed('s', id); this.wrote(); }, state: function () { return step && step.state(); }, inside: function () { return step; },
   seen: function (yes) { if (yes && !shown && main.on) { if (step) step.wake(20000); setTimeout(run, 800); } shown = yes; }, erase: function (then) { if (step && step.state().on) step.erase(function (ok) { if (ok === false) OS.post('notify', ['Maya', 'The shared notes and texts could not be erased just now. Please try again.']); else then(); }); else then(); },
-  on: function (k) { return main.on && wants[k]; }, toPage: toPage, toFile: toFile
+  on: function (k) { return main.on && wants[k]; }, toPage: toPage, toFile: toFile, line: line, card: card, want: want, look: function () { held(); }
 };
 
-// ---------------------------------------------------------------- Settings, under the sync of the conversation
-var part = el('div', 'hidden'), last = el('p', 'small'), bad = el('p', 'problem'), ticks = {}, pick = el('div'), happened = el('div'), log = button('What happened lately', 'link', function () { log.open = !log.open; draw(); }); part.id = 'y-step';
-[['s', 'My notes, the same here and on the iPhone'], ['q', 'My texts in Quill, the same here and on the iPhone']].forEach(function (x) { var l = el('label', 'check'), i = el('input'), p = el('p'); i.type = 'checkbox'; i.id = 'y-' + (x[0] === 's' ? 'notes' : 'texts'); ticks[x[0]] = i; i.onchange = function () { want(x[0], i.checked); }; l.appendChild(i); l.appendChild(document.createTextNode(' ' + x[1])); p.appendChild(l); part.appendChild(p); });
-[pick, last, bad, log, happened].forEach(function (n) { part.appendChild(n); }); pick.id = 'y-pick'; (function () { var y = $('y-on'); if (y) y.insertBefore(part, y.lastElementChild); })();
+// ---------------------------------------------------------------- the switches: for notes in Notes, for texts in Quill. Settings keeps the one code, and says where the rest is.
+var part = el('div', 'hidden'), last = el('p', 'small'); part.id = 'y-step'; part.appendChild(last); (function () { var y = $('y-on'); if (y) y.insertBefore(part, y.lastElementChild); })();
+function joined() { return main.on; }
+function toSettings() { Maya.go('settings'); var s = $('s-sync'); if (s) s.scrollIntoView({ block: 'start' }); }
+function tick(k, words) { var l = el('label', 'check'), i = el('input'); i.type = 'checkbox'; i.checked = wants[k]; i.className = 'want-' + k; i.onchange = function () { if (k === 'q' && i.checked && !wants.q) { i.checked = false; return card('q', i.ownerDocument, '', true); } want(k, i.checked); }; l.appendChild(i); l.appendChild(document.createTextNode(' ' + words)); return l; }
+function state(k) {   // how it stands, in a few words
+  if (!main.on || !wants[k]) return ''; var s = step && step.state(), n = step ? step.count(k) : 0, h = step ? step.held(k) : []; if (!s) return 'Looking\u2026'; if (s.problem) return s.problem; if (!s.last) return 'Not there yet; it begins by itself.';
+  return n + (k === 's' ? n === 1 ? ' note' : ' notes' : n === 1 ? ' text' : ' texts') + ' in step, ' + when(s.last).replace('Today', 'today') + '.' + (h.length ? ' Waiting: ' + h.map(function (x) { return '\u201c' + (x.title || 'a note') + '\u201d'; }).join(', ') + '.' : '');
+}
+function line(k, box) {   // one line for the place where the things are
+  if (!main.on) { box.appendChild(document.createTextNode(k === 's' ? 'These notes are only on this computer. ' : 'These texts are only on this computer. ')); box.appendChild(button('Have them on your iPhone too', 'link', toSettings)); return; }
+  box.appendChild(tick(k, 'The same on my iPhone')); box.appendChild(el('span', 'state', ' ' + state(k)));
+}
+// What Quill shows at the right of its bar for the text that is open.
+function member(path) { var l = Object.keys(marks).filter(function (k) { return marks[k].path === path; })[0], of = l && step && step.of('q', l); return l && !(of && of.out) ? { l: l, no: of && of.no } : null; }
+function sign(path) { if (!main.on) return { on: false, words: 'iPhone', tip: 'Have your texts on the iPhone too' }; if (!wants.q) return { on: false, words: 'iPhone: off', tip: 'Your texts are only on this computer' }; var m = path && member(path), bad = step && step.state().problem; return { on: !!m, words: !path ? 'iPhone' : m ? m.no ? 'iPhone: too big' : bad ? 'iPhone: waiting' : 'iPhone: in step' : 'iPhone: not this one', tip: bad || state('q') }; }
+// The card of Quill: the switch, whether the open text goes along, and which others do.
+function card(k, doc, path, first) {
+  doc = doc || document; var old = doc.getElementById('step-card'); if (old) old.remove(); var c = el('div', 'ask-card step-card'), x = button('', 'tool close', shut), bad = el('p', 'problem'); c.id = 'step-card'; x.appendChild(P.icon('close', 16)); x.setAttribute('aria-label', 'Close');
+  function shut() { c.remove(); doc.removeEventListener('keydown', esc, true); } function esc(e) { if (e.key === 'Escape') { e.stopPropagation(); shut(); } } doc.addEventListener('keydown', esc, true);
+  function draw() {
+    c.textContent = ''; c.appendChild(x); c.appendChild(el('h3', '', 'Your texts on the iPhone')); doc.body.appendChild(c);
+    if (!main.on) { c.appendChild(el('p', '', 'The texts that you write in Quill can be the same here and on your iPhone. Once, the two have to be joined with a code; that is in Settings, under Together with the iPhone.')); c.appendChild(button('Open Settings', 'button main', function () { shut(); OS.post('front'); toSettings(); })); return; }
+    if (first && !wants.q) return choose(c, true, draw, shut);
+    c.appendChild(tick('q', 'My texts in Quill are the same here and on my iPhone')); c.lastChild.querySelector('input').onchange = function () { if (this.checked) { first = true; draw(); } else { want('q', false); draw(); } }; c.appendChild(el('p', 'small', wants.q ? state('q') : 'Switched off: what is on the iPhone stays there, what is here stays here.'));
+    if (wants.q) {
+      if (path) { var l = el('label', 'check'), i = el('input'), m = member(path); i.type = 'checkbox'; i.checked = !!m; l.appendChild(i); l.appendChild(document.createTextNode(' \u201c' + path.split('/').pop() + '\u201d goes along')); i.onchange = function () { goes(path, i.checked).then(draw); }; c.appendChild(el('p')).appendChild(l); } else if (path === '') c.appendChild(el('p', 'small', 'The text that is open goes along as soon as it is saved.'));
+      c.appendChild(button('Which texts go along\u2026', 'button', function () { choose(c, false, draw, shut); }));
+      var g = step ? step.log().map(function (x) { return [x.at, said(x)]; }).filter(function (x) { return x[1]; }).slice(0, 6) : []; if (g.length) { c.appendChild(el('h3', 'later', 'What happened lately')); g.forEach(function (x) { c.appendChild(el('p', 'small', when(x[0]) + ': ' + x[1])); }); }
+    }
+  }
+  draw();
+}
+function goes(path, yes) { return begin().then(function () { return step.ready(); }).then(function () { if (yes) return hand('textMember', { paths: [path] }).then(function (ids) { if (ids[0] && step.of('q', ids[0]) && step.of('q', ids[0]).out) step.leaveOut('q', ids[0], false); }); var m = member(path); if (m) step.leaveOut('q', m.l, true); }).then(run).then(function () { return texts.list(); }).then(held).catch(function (e) { OS.post('log', ['step: ' + e]); }); }
 function keep() { OS.ask('write', ['step-wants.json', JSON.stringify({ s: wants.s, q: wants.q })]); }
-function want(k, yes) { if (k === 'q' && yes && !wants.q) { ticks.q.checked = false; return choose(true); } wants[k] = yes; keep(); pick.textContent = ''; draw(); run(); }
+function want(k, yes) { wants[k] = yes; keep(); draw(); run(); }
 // Every text of the computer, with a tick for those that were written in Quill. What has no tick stays as it is, here and there.
-function choose(first) {
-  pick.textContent = ''; pick.appendChild(el('p', 'small', 'Looking for your texts\u2026'));
+function choose(pick, first, back, shut) {
+  pick.textContent = ''; pick.appendChild(el('h3', '', first ? 'Which texts go along?' : 'Which texts go along')); pick.appendChild(el('p', 'small', 'Looking for your texts\u2026'));
   Promise.all([begin().then(function () { return step.ready(); }), hand('textChoices')]).then(function (r) {
-    var l = r[1], box = el('div', 'text-list'); pick.textContent = '';
-    pick.appendChild(el('p', 'small', (first ? 'These texts will be the same on both devices. Ticked are those that were written in Quill. ' : '') + 'A text without a tick stays as it is on each device. They travel locked, and Maya reads one only when you ask her.'));
+    var l = r[1], box = el('div', 'text-list'); pick.removeChild(pick.lastChild);
+    pick.appendChild(el('p', 'small', (first ? 'Ticked are those that were written in Quill. ' : '') + 'A text without a tick stays as it is on each device. They travel locked, and Maya reads one only when you ask her.'));
     l.forEach(function (t) { var a = el('label', 'check'), i = el('input'), of = t.id && step.of('q', t.id); i.type = 'checkbox'; i.checked = of && of.out ? false : first ? t.quill : !!t.id; t.box = i; a.appendChild(i); a.appendChild(el('b', '', t.name)); a.appendChild(el('span', '', t.folder)); box.appendChild(a); });
-    if (!l.length) box.appendChild(el('p', 'small', 'No texts here yet. What you write in Quill from now on goes along.')); pick.appendChild(box); var row = el('p');
+    if (!l.length) box.appendChild(el('p', 'small', 'No texts here yet. What you write in Quill from now on goes along.')); pick.appendChild(box); var row = el('p', 'acts');
     row.appendChild(button(first ? 'Keep these in step' : 'Save', 'button main', function () {
       var yes = l.filter(function (t) { return t.box.checked; }), no = l.filter(function (t) { return !t.box.checked && t.id; });
-      hand('textMember', { paths: yes.map(function (t) { return t.path; }) }).then(function (ids) { ids.forEach(function (i) { if (i) { var of = step.of('q', i); if (of && of.out) step.leaveOut('q', i, false); } }); no.forEach(function (t) { step.leaveOut('q', t.id, true); }); wants.q = true; keep(); pick.textContent = ''; draw(); run(); });
-    })); row.appendChild(document.createTextNode(' ')); row.appendChild(button('Cancel', 'button', function () { pick.textContent = ''; draw(); })); pick.appendChild(row); pick.scrollIntoView({ block: 'nearest' });
+      hand('textMember', { paths: yes.map(function (t) { return t.path; }) }).then(function (ids) { ids.forEach(function (i) { if (i) { var of = step.of('q', i); if (of && of.out) step.leaveOut('q', i, false); } }); no.forEach(function (t) { step.leaveOut('q', t.id, true); }); wants.q = true; keep(); draw(); run().then(held); shut(); });
+    })); row.appendChild(document.createTextNode(' ')); row.appendChild(button('Cancel', 'button', first ? shut : back)); pick.appendChild(row);
   }).catch(function (e) { pick.textContent = 'That did not work just now.'; OS.post('log', ['step: ' + e]); });
 }
 function when(t) { var d = new Date(t), n = new Date(), c = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); return (d.toDateString() === n.toDateString() ? 'Today' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })) + ', ' + c; }
 function draw() {
-  part.classList.toggle('hidden', !main.on); ticks.s.checked = wants.s; if (!pick.childNodes.length) ticks.q.checked = wants.q; if (!step || !main.on) { last.textContent = bad.textContent = ''; log.classList.add('hidden'); return; }
-  var s = step.state(), p = [], n; if (wants.s) { n = step.count('s'); p.push(n + (n === 1 ? ' note' : ' notes')); } if (wants.q) { n = step.count('q'); p.push(n + (n === 1 ? ' text in Quill' : ' texts in Quill')); }
-  last.textContent = p.length && s.last ? p.join(' and ') + ' in step. ' + when(s.last) + '.' : p.length ? 'Not shared yet.' : ''; var h = step.held('q'); if (h.length) last.textContent += ' Waiting, because it is open in Quill: ' + h.map(function (x) { return '\u201c' + x.title + '\u201d'; }).join(', ') + '.';
-  if (wants.q && !pick.childNodes.length) { last.appendChild(document.createTextNode(' ')); last.appendChild(button('Leave some out', 'link', function () { choose(false); })); } bad.textContent = s.problem || '';
-  var l = step.log().map(function (x) { return [x.at, said(x)]; }).filter(function (x) { return x[1]; }).slice(0, 10); log.classList.toggle('hidden', !l.length); happened.textContent = ''; if (log.open) l.forEach(function (x) { happened.appendChild(el('p', 'small', when(x[0]) + ': ' + x[1])); });
-  if (OS.stickies.where) OS.stickies.where();
+  part.classList.toggle('hidden', !main.on); last.textContent = ''; if (OS.stickies.where) OS.stickies.where(); if (!main.on) return;
+  last.appendChild(document.createTextNode((wants.s ? 'Notes: ' + state('s') : 'Your notes stay on this computer.') + ' ')); last.appendChild(button('In Notes', 'link', function () { OS.openApp('notes'); })); last.appendChild(document.createTextNode(' ' + (wants.q ? 'Texts: ' + state('q') : 'Your texts in Quill stay on this computer.') + ' ')); last.appendChild(button('In Quill', 'link', function () { OS.openApp('quill'); card('q', document, null); }));
 }
 main.seen = true;
 })();

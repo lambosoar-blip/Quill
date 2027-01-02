@@ -7,6 +7,7 @@ var $ = function (id) { return document.getElementById(id); };
 function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
 function button(text, cls, act) { var b = el('button', cls, text); b.onclick = act; return b; }
 var ICONS = {
+  out: '<path d="M11 3.500h5.500V9M16.500 3.500l-7 7M8 4.500H3.500v12h12V12"/>', into: '<path d="M15 10.500H9.500V5M9.500 10.500l7-7M8 4.500H3.500v12h12V12"/>', 'half-left': '<path d="M2.500 4h15v12h-15zM10 4v12M4.500 7H8M4.500 10H8M4.500 13H8"/>', 'half-right': '<path d="M2.500 4h15v12h-15zM10 4v12M12 7h3.500M12 10h3.500M12 13h3.500"/>',
   sort: '<path d="M3 5h9M3 10h6.500M3 15h4M15 4.500v11M12.300 12.700L15 15.500l2.700-2.800"/>', sheet: '<path d="M3 3.500h14v13H3zM3 8h14M3 12.300h14M8 3.500v13"/>', zip: '<path d="M5 2.500h10v15H5zM10 2.500v2M10 6.500v2M10 10.500v1.500M8.700 12h2.600v3H8.700z"/>', slides: '<path d="M2.500 4h15v9.500h-15zM10 13.500V16M7 17h6M5.500 10.500l3-3 2 2 3.500-3.500"/>',
   more: '<path d="M5 10h.1M10 10h.1M15 10h.1"/>', bin: '<path d="M4 5.500h12M8 5.500V3.500h4v2M5.500 5.500l.8 11.500h7.400l.8-11.500M8.500 8.500v5.500M11.500 8.500v5.500"/>',
   apps: '<rect x="3" y="3" width="5.6" height="5.6" rx="1.4"/><rect x="11.4" y="3" width="5.6" height="5.6" rx="1.4"/><rect x="3" y="11.4" width="5.6" height="5.6" rx="1.4"/><rect x="11.4" y="11.4" width="5.6" height="5.6" rx="1.4"/>',
@@ -41,26 +42,27 @@ function close(now) { var w = ways[shown]; if (!w) return shut(); delete ways[sh
 function mark() { APPS.forEach(function (a) { tiles[a.id].classList.toggle('on', a.id === shown); }); if (OS.mini) OS.mini(shown); }
 // Gives the pane of an app and shows it. `build` runs once; `strip` puts the title beside the corner, to leave more room.
 function pane(id, title, build, strip) {
-  var p = panes[id];
+  var p = panes[id]; if (OS.windows && OS.windows.is(id)) { OS.windows.front(id); return p; }   // it has a window of its own just now
   if (!p) {
     p = panes[id] = { box: el('div', 'pane' + (strip ? ' strip' : '')), title: el('div', 'title', title), body: el('div', 'body') }; p.box.id = 'pane-' + id;
     var top = el('div', 'top'); top.appendChild(p.title);
-    [['wide', 'Wider', function () { $('main').classList.toggle('wide'); }], ['close', 'Close', function () { close(); }]].forEach(function (x) { var b = button('', 'tool', x[2]); b.title = x[1]; b.setAttribute('aria-label', x[1]); b.appendChild(icon(x[0], 16)); top.appendChild(b); });
+    (OS.windows && OS.windows.movable(id) ? [['out', 'In a window of its own', function () { OS.windows.out(id); }]] : []).concat([['wide', 'Wider', function () { $('main').classList.toggle('wide'); }], ['close', 'Close', function () { close(); }]]).forEach(function (x) { var b = button('', 'tool', x[2]); b.title = x[1]; b.setAttribute('aria-label', x[1]); b.appendChild(icon(x[0], 16)); top.appendChild(b); });
     p.box.appendChild(top); p.box.appendChild(p.body); right.appendChild(p.box); if (build) build(p);
   }
   if (shown !== id) {
     if (shown && panes[shown].hide) panes[shown].hide();
     shown = id; Object.keys(panes).forEach(function (k) { panes[k].box.classList.toggle('hidden', k !== id); }); right.className = 'at-' + id; if (id !== 'quill') $('main').classList.remove('wide'); mark();
-    if (p.show) p.show();
+    if (p.later) { var f = p.later; p.later = null; f(p.body); } if (p.show) p.show();
   }
   return p;
 }
-OS.panes = { icons: ICONS, open: pane, shut: shut, close: close, way: way, shown: function () { return shown; }, el: el, button: button, icon: icon };
+OS.panes = { has: function (id) { return !!panes[id]; }, empty: function (id) { panes[id].body.textContent = ''; }, refill: function (id, f) { if (shown === id) f(panes[id].body); else panes[id].later = f; },   // for an app that goes to a window of its own and comes back
+  icons: ICONS, open: pane, shut: shut, close: close, way: way, shown: function () { return shown; }, el: el, button: button, icon: icon };
 
 // ---------------------------------------------------------------- a small menu, for a right click or a tap with two fingers
 // OS.menu(x, y, [[words, what to do, not now?], '-', 'only words', ...], above): `above` puts it over the place instead of under it.
 var menu = null;
-OS.shutMenu = function () { if (menu) menu.remove(); menu = null; };
+OS.shutMenu = function () { var d = menu && menu.ofDrawer; if (menu) menu.remove(); menu = null; if (d && foot && !foot.matches(':hover')) foot.onmouseleave(); };
 OS.menu = function (x, y, items, above) {
   OS.shutMenu(); var m = menu = el('div', 'menu'), line = false; m.setAttribute('role', 'menu');
   items.forEach(function (i) {
@@ -85,20 +87,74 @@ document.addEventListener('keydown', function (e) {
 var foot = el('div'), launch = el('div'), apps = button('', ''), going; foot.id = 'foot'; launch.id = 'launch'; apps.id = 'apps';
 apps.appendChild(icon('apps', 16)); apps.appendChild(el('span', '', 'Apps')); apps.setAttribute('aria-expanded', 'false');
 $('side').insertBefore(foot, $('mini')); [launch, apps, $('mini'), $('h-mini')].forEach(function (n) { foot.appendChild(n); });
-function drawer(yes) { clearTimeout(going); foot.classList.toggle('open', yes); apps.setAttribute('aria-expanded', String(yes)); }
+function drawer(yes) { clearTimeout(going); if (!yes && (lift && lift.on || menu && menu.ofDrawer)) return; if (yes && !foot.classList.contains('open')) lay(); foot.classList.toggle('open', yes); apps.setAttribute('aria-expanded', String(yes)); }
 foot.onmouseenter = function () { foot.since = Date.now(); drawer(true); }; foot.onmouseleave = function () { clearTimeout(going); going = setTimeout(function () { drawer(false); }, 350); };
 apps.onpointerdown = function (e) { apps.by = e.pointerType; };   // a mouse has opened it already, by being there
 apps.onclick = function (e) { var by = e.detail ? apps.by : ''; apps.by = ''; drawer(by === 'mouse' || by === 'touch' && Date.now() - foot.since < 700 || !foot.classList.contains('open')); };
 document.addEventListener('mousedown', function (e) { if (!foot.contains(e.target)) drawer(false); });
 foot.addEventListener('keydown', function (e) { if (e.key === 'Escape' && foot.classList.contains('open')) { e.stopPropagation(); drawer(false); apps.focus(); } });
 foot.addEventListener('focusout', function (e) { if (e.relatedTarget && !foot.contains(e.relatedTarget) && !foot.matches(':hover')) drawer(false); });
-OS.app = function (a) {   // { id, name, icon, open, outside: a window of its own, after: the app it stands behind }
-  var b = tiles[a.id] = button('', '', function () { if (shown === a.id) close(); else { way(a.id, null); a.open(b); } if (!a.outside) drawer(false); }); b.id = 'app-' + a.id;
-  b.oncontextmenu = function (e) { e.preventDefault(); OS.menu(e.clientX, e.clientY, [['Open', function () { b.click(); }], OS.dock.choice(a)]); };
-  b.appendChild(icon(a.icon, 20)); b.appendChild(el('span', '', a.name)); APPS.push(a); launch.insertBefore(b, a.after && tiles[a.after] ? tiles[a.after].nextSibling : null); if (counts[a.id]) stamp(b, a.id);
+// Pages of fifteen, five rows of three, in the order that the user gave them; what is new comes at the end. An app of Maya OS itself
+// can only be hidden, and comes back from the same menu; one that the user added can be deleted, with what it saved.
+var EACH = 15, sheets = el('div', 'sheets'), strip = el('div', 'apps-strip'), turn_ = el('div', 'turns'), dots = el('span', 'dots'), at = 0, set = { order: [], hidden: [] };
+try { set = Object.assign(set, JSON.parse(OS.ask('read', ['drawer.json'])) || {}); } catch (e) {} if (!Array.isArray(set.order)) set.order = []; if (!Array.isArray(set.hidden)) set.hidden = [];
+function head(name, label, d) { var b = button('', 'head', function () { leaf(at + d); }); b.setAttribute('aria-label', label); b.title = label; b.appendChild(icon('up', 18)); return b; }
+var before = head('up', 'The page before', -1), after = head('up', 'The next page', 1); after.firstChild.style.transform = 'scaleX(-1)';
+sheets.appendChild(strip); launch.appendChild(sheets); launch.appendChild(turn_); [before, dots, after].forEach(function (x) { turn_.appendChild(x); });
+function own(id) { return id.indexOf('app-') === 0; }
+function inOrder() { var l = APPS.filter(function (a) { return set.hidden.indexOf(a.id) < 0; }), k = function (a) { var i = set.order.indexOf(a.id); return i < 0 ? 1e6 + APPS.indexOf(a) : i; }; return l.sort(function (a, b) { return k(a) - k(b); }); }
+function keepSet() { OS.ask('write', ['drawer.json', JSON.stringify(set)]); }
+function lay() {   // puts the buttons on their pages; the buttons themselves stay the same
+  var l = inOrder(), had = document.activeElement, n = Math.max(1, Math.ceil(l.length / EACH)); strip.textContent = '';
+  for (var p = 0; p < n; p++) { var s = el('div', 'apps-page'); l.slice(p * EACH, p * EACH + EACH).forEach(function (a) { s.appendChild(tiles[a.id]); }); strip.appendChild(s); }
+  at = Math.min(at, n - 1); dots.textContent = ''; for (p = 0; p < n; p++) (function (p) { var d = button('', 'dot-page', function () { leaf(p); }); d.setAttribute('aria-label', 'Page ' + (p + 1) + ' of ' + n); dots.appendChild(d); })(p);
+  turn_.classList.toggle('hidden', n < 2); leaf(at, true); if (had && had !== document.activeElement && launch.contains(had)) had.focus({ preventScroll: true });
+}
+function leaf(p, still) { var n = strip.childNodes.length; p = Math.max(0, Math.min(n - 1, p)); at = p; strip.style.transition = still ? 'none' : ''; strip.style.transform = 'translateX(' + -100 * p + '%)'; before.disabled = !p; after.disabled = p >= n - 1; Array.prototype.forEach.call(dots.childNodes, function (d, i) { d.classList.toggle('on', i === p); }); Array.prototype.forEach.call(strip.childNodes, function (s, i) { s.inert = i !== p; }); }
+OS.drawer = {
+  open: function () { return foot.classList.contains('open'); }, turn: function (d) { leaf(at + d); }, page: function () { return [at + 1, strip.childNodes.length]; }, names: function () { return inOrder().map(function (a) { return a.name; }); }, hiddenNames: function () { return APPS.filter(function (a) { return set.hidden.indexOf(a.id) >= 0; }).map(function (a) { return a.name; }); },
+  hide: function (id, yes) { set.hidden = set.hidden.filter(function (x) { return x !== id; }); if (yes && !own(id)) set.hidden.push(id); keepSet(); lay(); }, original: function () { set = { order: [], hidden: [] }; keepSet(); at = 0; lay(); },
+  order: function (ids) { set.order = ids.concat(inOrder().map(function (a) { return a.id; }).filter(function (x) { return ids.indexOf(x) < 0; })); keepSet(); lay(); }
 };
+var sideways = 0, slid = 0; launch.addEventListener('wheel', function (e) {   // two fingers sideways, or the wheel
+  var d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaMode || Math.abs(e.deltaY) >= 50 ? e.deltaY : 0; if (sheets.scrollHeight > sheets.clientHeight + 2 && d === e.deltaY) return; e.preventDefault(); if (Date.now() - slid < 420) return; sideways = d && sideways * d > 0 ? sideways + d : d; if (Math.abs(sideways) > 40) { slid = Date.now(); leaf(at + (sideways > 0 ? 1 : -1)); sideways = 0; } }, { passive: false });
+launch.addEventListener('keydown', function (e) {
+  var l = inOrder().map(function (a) { return tiles[a.id]; }), i = l.indexOf(document.activeElement), to = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + 3, ArrowUp: i - 3 }[e.key]; if (e.key === 'PageDown' || e.key === 'PageUp') { e.preventDefault(); leaf(at + (e.key === 'PageDown' ? 1 : -1)); var f = l[at * EACH]; if (f) f.focus({ preventScroll: true }); return; }
+  if (to == null) return; e.preventDefault(); if (i < 0) to = at * EACH; if (!l[to]) return; leaf(Math.floor(to / EACH)); l[to].focus({ preventScroll: true });
+});
+function bare(e) { e.preventDefault(); var h = APPS.filter(function (a) { return set.hidden.indexOf(a.id) >= 0; }); OS.menu(e.clientX, e.clientY, (h.length ? ['Hidden apps'].concat(h.map(function (a) { return ['Show ' + a.name + ' again', function () { OS.drawer.hide(a.id, false); }]; })) : ['Drag an app to move it']).concat(['-', ['Back to the original order', OS.drawer.original, !set.order.length && !h.length]])); menu.ofDrawer = true; }
+launch.oncontextmenu = bare;
+function away(a) {   // deleting one that the user added: asked once more, because what it saved goes too
+  var c = el('div', 'ask-card'); c.appendChild(el('h3', '', 'Delete \u201c' + a.name + '\u201d?')); c.appendChild(el('p', '', 'What you saved in it goes too. ' + (/^app-gh-/.test(a.id) ? 'The app itself can be installed again from GitHub, without what was in it.' : 'The design stays in Easel, and a new app can be made from it.')));
+  var no = button('Keep it', 'button', function () { c.remove(); }); c.appendChild(button('Delete it', 'button main', function () { c.remove(); OS.designPress({ do: 'app', id: a.id.slice(4) }, function () {}); lay(); })); c.appendChild(document.createTextNode(' ')); c.appendChild(no); c.onkeydown = function (e) { if (e.key === 'Escape') { e.stopPropagation(); c.remove(); } }; document.body.appendChild(c); no.focus();
+}
+// Dragging an app: to another place, over an edge to the next page, or into the dock.
+var lift = null, set_ = 0;
+document.addEventListener('pointermove', function (e) {
+  if (!lift) return; if (!(e.buttons & 1)) return land(null);
+  if (!lift.on) { if (Math.abs(e.clientX - lift.x) + Math.abs(e.clientY - lift.y) < 8) return; lift.on = true; lift.b.classList.add('lifted'); lift.ghost = lift.b.cloneNode(true); lift.ghost.id = ''; lift.ghost.className = 'tile-ghost'; document.body.appendChild(lift.ghost); document.documentElement.classList.add('dragging'); OS.dock.offer(true); }
+  lift.ghost.style.transform = 'translate(' + (e.clientX - 34) + 'px,' + (e.clientY - 30) + 'px)'; lift.to = null; lift.dock = OS.dock.over(e.clientX, e.clientY); var r = sheets.getBoundingClientRect();
+  Array.prototype.forEach.call(launch.querySelectorAll('.goes'), function (x) { x.classList.remove('goes', 'behind'); }); if (e.clientX > r.right + 8 || e.clientY < r.top - 10 || e.clientY > r.bottom + 30) { clearTimeout(lift.flip); lift.flip = 0; return; }
+  var edge = e.clientX > r.right - 16 ? 1 : e.clientX < r.left + 16 ? -1 : 0; if (edge && at + edge >= 0 && at + edge < strip.childNodes.length) { if (!lift.flip) lift.flip = setTimeout(function () { if (lift) { lift.flip = 0; leaf(at + edge); } }, 450); } else { clearTimeout(lift.flip); lift.flip = 0; }
+  var l = Array.prototype.filter.call(strip.childNodes[at].childNodes, function (b) { return b !== lift.b; }), best = null, far = 1e9; l.forEach(function (b) { var q = b.getBoundingClientRect(), d = Math.hypot(e.clientX - q.left - q.width / 2, e.clientY - q.top - q.height / 2); if (d < far) { far = d; best = b; } });
+  if (best) { var q = best.getBoundingClientRect(), behind = e.clientX > q.left + q.width / 2; best.classList.add('goes'); best.classList.toggle('behind', behind); lift.to = [best.id.slice(4), behind]; }
+});
+function land(yes) {
+  var l = lift; lift = null; if (!l || !l.on) return; set_ = Date.now(); clearTimeout(l.flip); l.ghost.remove(); l.b.classList.remove('lifted'); document.documentElement.classList.remove('dragging'); Array.prototype.forEach.call(launch.querySelectorAll('.goes'), function (x) { x.classList.remove('goes', 'behind'); });
+  if (yes && l.dock != null) OS.dock.keep(l.id, true, l.dock); else if (yes && l.to) { var o = inOrder().map(function (a) { return a.id; }).filter(function (x) { return x !== l.id; }), i = o.indexOf(l.to[0]); o.splice(i + (l.to[1] ? 1 : 0), 0, l.id); set.order = o; keepSet(); lay(); } OS.dock.offer(false);
+}
+document.addEventListener('pointerup', function () { land(true); }); document.addEventListener('pointercancel', function () { land(null); });
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && lift && lift.on) { e.preventDefault(); e.stopPropagation(); land(null); } }, true);
+
+OS.app = function (a) {   // { id, name, icon, open, outside: a window of its own, after: the app it stands behind }
+  var b = tiles[a.id] = button('', 'tile', function () { if (Date.now() - set_ < 350) return; if (shown === a.id) close(); else { way(a.id, null); a.open(b); } if (!a.outside) drawer(false); }); b.id = 'app-' + a.id;
+  b.oncontextmenu = function (e) { e.preventDefault(); e.stopPropagation(); OS.menu(e.clientX, e.clientY, [['Open', function () { b.click(); }], OS.dock.choice(a), '-', own(a.id) ? ['Delete\u2026', function () { away(a); }] : ['Hide from the apps', function () { OS.drawer.hide(a.id, true); }]]); menu.ofDrawer = true; };
+  b.onpointerdown = function (e) { if (!e.button && e.pointerType !== 'touch') lift = { id: a.id, b: b, x: e.clientX, y: e.clientY }; };
+  var face = el('span', 'face'); face.appendChild(icon(a.icon, 24)); b.appendChild(face); b.appendChild(el('span', 'name', a.name)); var i = a.after ? APPS.map(function (x) { return x.id; }).indexOf(a.after) : -1; if (i < 0) APPS.push(a); else APPS.splice(i + 1, 0, a); if (counts[a.id]) stamp(b, a.id); if (ready) lay(); return b;
+};
+var ready = false; setTimeout(function () { ready = true; lay(); }, 0);
 OS.appGone = function (id) {   // an app that the user made and took away again
-  if (shown === id) shut(); var p = panes[id]; if (p) { right.removeChild(p.box); delete panes[id]; } if (tiles[id]) launch.removeChild(tiles[id]); delete tiles[id]; APPS = APPS.filter(function (a) { return a.id !== id; });
+  if (shown === id) shut(); var p = panes[id]; if (p) { right.removeChild(p.box); delete panes[id]; } if (tiles[id]) tiles[id].remove(); delete tiles[id]; APPS = APPS.filter(function (a) { return a.id !== id; }); if (ready) lay();
 };
 OS.openApp = function (id) { var n = String(id).toLowerCase(), a = APPS.filter(function (x) { return x.id === id; })[0] || APPS.filter(function (x) { return x.name.toLowerCase() === n; })[0]; if (a) id = a.id; if (a && shown !== id) { way(id, null); a.open(tiles[id]); } return !!a; };
 OS.apps = function () { return APPS; };
@@ -158,7 +214,23 @@ function drawStick(p, s) {
   p.textContent = ''; bar(p, 'Your files', s.files, 'Locked with your start-up password.'); bar(p, 'Maya OS and its programs', s.system, 'Leave about 500 MB free here, for updates.');
   if (s.startup) bar(p, 'Start-up part (EFI)', s.startup, 'The computer starts from here. It hardly ever changes.');
   if (s.whole) p.appendChild(el('p', 'small', 'The stick holds ' + gb(s.whole) + ' in all.'));
+  var what = el('div'), ask = button('What takes the most room', 'button tiny', function () { ask.disabled = true; OS.hand('heavy', {}, function (h) { ask.remove(); if (!h || !what.isConnected) return; what.appendChild(el('h3', '', 'What takes the most room')); function line(name, n, go) { var b = button('', 'net', go || function () {}); b.disabled = !go; b.appendChild(el('span', '', name)); b.appendChild(el('span', '', gb(n))); what.appendChild(b); }
+    h.folders.forEach(function (f) { line(f.name, f.size, f.path && function () { closePop(); OS.openApp('docs'); OS.browse(f.path); }); }); if (h.files.length) what.appendChild(el('p', 'small', 'The largest files:')); h.files.slice(0, 5).forEach(function (f) { line(f.path.split('/').pop(), f.size, function () { closePop(); OS.reveal(f.path); }); }); }); });
+  p.appendChild(ask); p.appendChild(what); p.appendChild(button('Move to a bigger stick\u2026', 'button tiny', function () { closePop(); OS.move(); })); p.appendChild(button('Backup\u2026', 'button tiny', function () { closePop(); OS.backup.open(); }));
 }
+// Everything to a bigger stick: a page of its own (move.html), because Maya must not write while it is copied.
+OS.move = function () { Promise.resolve(OS.beforeLeaving && OS.beforeLeaving()).catch(function () {}).then(function () { if (OS.player && OS.player.on()) OS.player.pause(); if (OS.radio && OS.radio.on()) OS.radio.stop(); OS.post('movePage'); }); };
+OS.on('moveNo', function (l) { OS.say('Close these first, then we can move: ' + l.map(function (t) { return '\u201c' + String(t || 'a window').slice(0, 60) + '\u201d'; }).join(', ') + '. Nothing may write on the stick while it is copied.'); });
+// A word in time, before the part with the files is full. Once at each of two steps, and again only after there was room in between.
+function nearlyFull() {
+  OS.hand('nearlyFull', {}, function (f) {
+    if (!f) return; var told = 0; try { told = +JSON.parse(OS.ask('read', ['full-told.json'])) || 0; } catch (e) {} if (f.step === told) return; OS.ask('write', ['full-told.json', JSON.stringify(f.step)]); if (f.step < told || !f.step) return;
+    var w = 'Your part of the stick is ' + (f.step > 1 ? 'almost full' : 'getting full') + ': ' + gb(f.left) + ' are left. ' + (f.folders.length ? 'The most room is taken by ' + f.folders.join(', ') + '. ' : '') + (f.files.length ? 'The largest file is \u201c' + f.files[0].path.split('/').pop() + '\u201d (' + gb(f.files[0].size) + '). ' : '') + 'You can put what you don\u2019t need in the bin and empty it, or move to a bigger stick: both are under the small picture of a stick at the top right.';
+    OS.say(w); OS.post('notify', ['The stick is ' + (f.step > 1 ? 'almost full' : 'getting full'), gb(f.left) + ' are left for your files. Click here to see what takes the most room.', false, { app: 'docs', stick: true }]);
+  });
+}
+setTimeout(nearlyFull, 45000); setInterval(nearlyFull, 900000);
+OS.showStick = function () { if (open !== 'stick') pop('stick'); };
 setTimeout(lookStick, 20000); setInterval(lookStick, 600000);
 function sign(which) { return $(which === 'clock' ? 'clock' : 'c-' + which); }
 function closePop() { var p = document.querySelector('.pop'); if (p) p.parentNode.removeChild(p); if (open) sign(open).classList.remove('on'); open = ''; }
@@ -292,7 +364,7 @@ var over = '', sent = '', peek = 0;
 function rect(n, r) { var b = n.getBoundingClientRect(); return [b.left, b.top, b.width, b.height, r]; }
 function tellShape() {
   if (!over) return; var p = document.querySelector('.pop'), l = [over === 'dock' ? rect($('dock'), 14) : rect(corner, 12)], a = document.activeElement; if (p) l.push(rect(p, 14)); if (menu) l.push(rect(menu, 11));
-  var hold = !!(p && a && p.contains(a) && a.tagName === 'INPUT' && /^(text|password)$/.test(a.type)), now = JSON.stringify([l, hold]); if (now !== sent) { sent = now; OS.post('shape', [l, hold]); }
+  var hold = !!(p && a && p.contains(a) && a.tagName === 'INPUT' && /^(text|password)$/.test(a.type)) || OS.dock.busy(), now = JSON.stringify([l, hold]); if (now !== sent) { sent = now; OS.post('shape', [l, hold]); }
 }
 setInterval(tellShape, 90);
 OS.over = function (what, home, windows) {   // 'top', 'dock' or ''
@@ -312,8 +384,8 @@ OS.on('mend', function (r) {
   if (r.words) { OS.say(r.words); if (r.folder) OS.browse(r.folder); }
 });
 OS.on('again', function (why) {
-  var q = {}; try { q = JSON.parse(OS.ask('read', ['.quill-kept.json'])) || {}; } catch (e) {}
-  OS.say((why === 'asked' ? 'I am back. ' : 'I had stopped answering, so I was started again. Nothing else was closed. ') + (q.name ? 'The text you had in Quill, \u201c' + q.name + '\u201d, was kept: open Quill, and it is there. ' : '') + (OS.env && OS.env.still ? 'It happened more than once, so my films rest until the next start, and you see only my picture.' : ''));
+  var q = {}, l = OS.quillTabs().filter(function (t) { return t.dirty; }); if (l.length) q.name = l.map(function (t) { return t.name; }).join('\u201d and \u201c');
+  OS.say((why === 'asked' ? 'I am back. ' : 'I had stopped answering, so I was started again. Nothing else was closed. ') + (q.name ? 'What you had not saved in Quill, \u201c' + q.name + '\u201d, was kept: open Quill, and it is there. ' : '') + (OS.env && OS.env.still ? 'It happened more than once, so my films rest until the next start, and you see only my picture.' : ''));
 });
 clock(); setInterval(clock, 5000); OS.post('net');
 })();

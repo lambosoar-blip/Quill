@@ -14,7 +14,7 @@ TEXTS = {'.docx', '.doc', '.odt', '.rtf', '.txt', '.md', '.markdown', '.tex'}
 LARGE, MOST = 40_000_000, 200_000_000        # a text, and a single file that the user chose
 DAYS, DAY = 7, 86400
 # Left out: what is only of this stick or this moment. The link with the iPhone too: two sticks that say they are the same device would mix up both.
-NOT = re.compile(r'(sync|attached|update-told|bin|slides)\.json|step-.*|problems\.txt|\.first\.json|\.new-.*|.*\.damaged|backup\.json')
+NOT = re.compile(r'(sync|attached|update-told|full-told|bin|slides)\.json|step-.*|problems\.txt|\.first\.json|\.new-.*|.*\.damaged|backup\.json')
 HEAD = b'MAYA\1'
 READ = ('This folder is the backup of Maya OS. What is in it is locked, and only the backup password opens it.\n\nMaya adds to it and tidies it by herself, and touches nothing else in this Drive. '
         'If you delete this folder, the backup is gone, and Maya makes a new one the next time.\nTo bring things back: on a new stick at the first start, or in Maya under Settings, Backup.\n')

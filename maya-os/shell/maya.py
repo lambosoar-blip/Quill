@@ -9,7 +9,7 @@ from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk, WebKit2
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import backup, bluetooth, desk, drive, ear, edge, github, hands, mail, keyboards, media, papers, pictures, power, screen, size, step, studio, updates
+import backup, bluetooth, desk, drive, ear, edge, github, hands, mail, keyboards, media, move, papers, pictures, power, screen, size, step, studio, updates
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path(os.environ.get('MAYA_FILES') or pathlib.Path.home()).resolve()
@@ -209,7 +209,7 @@ class Pulse:
 
 class Maya:
     def __init__(self):
-        hands.m = bluetooth.m = ear.m = pictures.m = media.m = drive.m = mail.m = papers.m = desk.m = step.m = backup.m = sys.modules[__name__]; bluetooth.tell = ear.tell = media.tell = drive.tell = backup.tell = self.later
+        hands.m = bluetooth.m = ear.m = pictures.m = media.m = drive.m = mail.m = papers.m = desk.m = step.m = backup.m = move.m = sys.modules[__name__]; bluetooth.tell = ear.tell = media.tell = drive.tell = backup.tell = self.later
         self.http = threading.BoundedSemaphore(8)
         self.voice = self.warm = None; self.speaking = ''; self.loaded = False; self.active = True; self.net = self.cell = None; self.crashes = 0
         HERS.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -225,10 +225,11 @@ class Maya:
         self.word = secrets.token_hex(16); self.odd = 0
         c.add_script(WebKit2.UserScript.new(f'window.MAYA_WORD = "{self.word}";', WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.START, None, None))
         s = WebKit2.Settings(allow_file_access_from_file_urls=True, media_playback_requires_user_gesture=False, enable_developer_extras=False,
-                             enable_back_forward_navigation_gestures=False, enable_write_console_messages_to_stdout=bool(os.environ.get('MAYA_TEST')))
+                             enable_back_forward_navigation_gestures=False, javascript_can_open_windows_automatically=True, enable_write_console_messages_to_stdout=bool(os.environ.get('MAYA_TEST')))
         x = WebKit2.WebContext.get_default(); x.set_spell_checking_languages(['en_GB', 'fr_FR']); x.set_spell_checking_enabled(True); self.printing = None
         self.web = v = WebKit2.WebView(user_content_manager=c, settings=s)
         v.set_background_color(Gdk.RGBA(20/255, 25/255, 27/255, 1))
+        v.connect('create', self.create); self.beside = {}
         v.connect('script-dialog', self.dialog); v.connect('decide-policy', self.policy); v.connect('context-menu', self.menu)
         v.connect('load-changed', lambda w, e: setattr(self, 'closed', False) if e == WebKit2.LoadEvent.COMMITTED else None); v.connect('web-process-terminated', self.stopped); self.running = ''; self.unheard = 0; self.beating = False; self.dropped = set()
         if AGAIN.exists() and len(run('wmctrl', '-l', wait=5).stdout.splitlines()) > 0: w.set_focus_on_map(False)      # started again behind the browser: the keys stay there
@@ -240,13 +241,42 @@ class Maya:
 
     def fit(self, n=None):
         """Draws the page at the size for this screen. The dots of WebKit's own letters follow the page, not Xft.dpi."""
-        self.web.set_zoom_level((n or size.now())['size'] / 100)
+        for v in [self.web, *(w.get_child() for w in self.beside.values())]: v.set_zoom_level((n or size.now())['size'] / 100)
     def resize(self, want):
         n = size.keep(want); GLib.idle_add(lambda: self.fit(n) and False); return n
-    def open_page(self): self.pulse.opens(); self.web.load_uri((HERE / 'web/index.html').as_uri())
+    # ---- Quill, Easel and Pli in a window of their own (windows.js). It is a page of the same program, opened by hers, and nothing else can open one.
+    def create(self, v, action):
+        u = action.get_request().get_uri() or ''; n = u.rpartition('#')[2]
+        if u.partition('#')[0] != (HERE / 'web/window.html').as_uri() or n not in ('quill', 'easel', 'pli') or n in self.beside: return None
+        t = {'quill': 'Quill', 'easel': 'Easel', 'pli': 'Pli'}[n]; w = self.beside[n] = Gtk.Window(title=t); w.set_wmclass('maya-' + n, 'Maya-' + n); s = self.edge.screen(); w.set_default_size(max(640, round(s.width * .62)), max(480, round(s.height * .86)))
+        w.override_background_color(Gtk.StateFlags.NORMAL, Gdk.RGBA(16/255, 21/255, 23/255, 1)); p = WebKit2.WebView(related_view=v, settings=v.get_settings(), user_content_manager=WebKit2.UserContentManager()); p.set_background_color(Gdk.RGBA(16/255, 21/255, 23/255, 1)); p.set_zoom_level(v.get_zoom_level())
+        p.connect('decide-policy', self.policy); p.connect('context-menu', self.menu); p.connect('ready-to-show', lambda *a: w.show_all()); p.connect('close', lambda *a: self.do_windowGone(n)); w.add(p); w.asked = 0
+        def shut(*a):   # first what is in it is put aside; if the page does not answer, the second time it goes all the same
+            if w.asked and time.monotonic() - w.asked > 6: self.do_windowGone(n)
+            w.asked = w.asked or time.monotonic(); self.call('OS.got', 'windowClose', n); return True
+        w.connect('delete-event', shut); return p
+    def do_windowOpen(self, n): self.call('OS.windows.opens', n)
+    def do_windowGone(self, n):
+        w = self.beside.pop(n, None)
+        if w: GLib.idle_add(lambda: w.destroy() and False)
+    def do_windowFront(self, n):
+        if n in self.beside: self.edge.hide(); self.beside[n].present_with_time(Gdk.CURRENT_TIME)
+    def do_snap(self, which, how): self.background(hands.snap, which, how)
+    def open_page(self):
+        for n in list(self.beside): self.do_windowGone(n)
+        self.pulse.opens(); self.web.load_uri((HERE / 'web/index.html').as_uri())
+    moving = False
+    def do_movePage(self):
+        """Moving to another stick has a page of its own, in which nothing of Maya runs that could write while it is copied."""
+        others = [w['title'] for w in hands.open_windows()]
+        if others: return self.call('OS.got', 'moveNo', others)
+        self.do_hush(); ear.stop(); backup.halt.set(); self.loaded = False; self.moving = True; self.web.load_uri((HERE / 'web/move.html').as_uri())
+    def do_moveOpen(self): self.loaded = True      # the page is there: keeper.py hears that it answers
+    def do_moveBack(self): move.halt(); self.moving = False; self.loaded = False; self.open_page()
     def do_reopen(self):   # her page anew, with what the backup brought
         self.loaded = False; self.open_page()
     def stopped(self, *a):
+        if self.moving: move.halt(); self.moving = False
         self.crashes += 1; self.loaded = False; self.running = ''; self.pulse.opens(); self.do_log('window: the page stopped and was opened again')
         GLib.timeout_add_seconds(min(30, self.crashes), lambda: self.open_page() and False)
     def beat(self):
@@ -272,6 +302,7 @@ class Maya:
         if kind == WebKit2.PolicyDecisionType.RESPONSE: return False
         u = d.get_navigation_action().get_request().get_uri()
         if kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION and (u.startswith(('file:///', 'blob:', 'webkit-pdfjs-viewer:')) or u in ('about:blank', 'about:srcdoc')): return False
+        if kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION and u.startswith((HERE / 'web/window.html').as_uri() + '#'): return False   # see create
         if re.match('https?://', u): self.do_web(u)
         d.ignore(); return True
     def menu(self, v, m, *a):   # copy and paste, but not "reload" and "back"
@@ -301,11 +332,11 @@ class Maya:
     def later(self, f, *args): GLib.idle_add(lambda: self.call(f, *args) and False)
     def background(self, f, *args): threading.Thread(target=f, args=args, daemon=True).start()
     def tick(self):
-        if self.loaded: self.js('Brain.tick();0'); self.background(lambda: backup.daily(bool(self.net and self.net.get('online'))))
+        if self.loaded and not self.moving: self.js('Brain.tick();0'); self.background(lambda: backup.daily(bool(self.net and self.net.get('online'))))
         return True
     def focus(self, *a):
         self.active = self.window.is_active() and not (getattr(self, 'edge', None) and self.edge.on and self.edge.over)   # with only the corner in view she is not being read
-        if self.loaded: self.call('OS.seen', self.active)
+        if self.loaded and not self.moving: self.call('OS.seen', self.active)
     def watch(self, now=False):
         def look():
             n = net_state(); self.hurt()
@@ -314,7 +345,7 @@ class Maya:
             if b != self.cell or now: self.cell = b; self.later('OS.got', 'battery', b)
             w = power.low(b)
             if w: self.do_notify('Battery', w)
-        if self.loaded: self.background(look)
+        if self.loaded and not self.moving: self.background(look)
         return True
 
     # ---- questions that need their answer at once
@@ -413,7 +444,7 @@ class Maya:
             except (OSError, ValueError, TypeError) as e: self.do_log(f'{p.name}: {e}')
         return sorted(out, key=lambda d: -(d.get('at') or 0))
     def ask_discard(self, name):
-        if re.fullmatch(r'(easel|app|kept)-[\w-]+\.json|pli\.json', name): self.path(name).unlink(missing_ok=True)
+        if re.fullmatch(r'(easel|app|kept)-[\w-]+\.json|pli\.json|\.quill-kept[\w-]*(\.json)?', name): self.path(name).unlink(missing_ok=True)
     def ask_media(self): return recordings()
 
     # ---- messages
@@ -533,7 +564,7 @@ class Maya:
             self.later('OS.got', 'quill', [ident, r])
         self.background(go)
     HANDS = {'stepGet': lambda name: step.get(name), 'stepPut': lambda name, value: step.put(name, value), 'stepClear': step.clear, 'stepSend': step.send, 'texts': step.texts, 'textRead': step.read, 'textWrite': step.write, 'textRemove': step.remove, 'textChoices': step.choices, 'textMember': step.member,
-             'arriving': arriving, 'files': hands.find, 'seek': hands.seek, 'latest': hands.latest, 'stopCopy': hands.stop_copy, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'battery': power.battery_words, 'stick': power.stick, 'stickWords': power.stick_words, 'windows': hands.windows, 'closeWindows': lambda ids: [hands.close_windows(ids), GLib.idle_add(Maya.me.edge.closed)][0], 'elsewhere': hands.elsewhere, 'stations': hands.stations,
+             'arriving': arriving, 'files': hands.find, 'seek': hands.seek, 'latest': hands.latest, 'stopCopy': hands.stop_copy, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'battery': power.battery_words, 'stick': power.stick, 'stickWords': power.stick_words, 'heavy': power.heavy, 'nearlyFull': power.full, 'moveLast': move.last, 'moveLook': move.disks, 'moveNeed': lambda: move.need(HOME), 'moveBegin': move.begin, 'moveStop': move.halt, 'windows': hands.windows, 'openNow': hands.now_open, 'closeWindows': lambda ids: [hands.close_windows(ids), GLib.idle_add(Maya.me.edge.closed)][0], 'elsewhere': hands.elsewhere, 'stations': hands.stations,
              'screen': screen.change, 'screenNow': screen.now, 'sizeNow': size.now, 'size': lambda size=None: Maya.me.resize(size), 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.leave, 'btForget': bluetooth.forget, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose, 'letters': studio.letters,
              'driveState': drive.state, 'driveKey': drive.key, 'driveDropKey': drive.forget_key, 'driveConnect': drive.connect, 'driveStop': drive.stop, 'driveForget': drive.forget, 'driveLook': drive.look, 'driveFetch': drive.fetch, 'driveSend': drive.send,
              'sheet': papers.sheet, 'zipLook': papers.look_in, 'unpack': papers.unpack, 'script': papers.write_script, 'slides': drive.slides, 'slidesKnown': drive.slides_known,

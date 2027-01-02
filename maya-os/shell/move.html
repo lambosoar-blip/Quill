@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Maya</title>
+<link rel="stylesheet" href="ui.css"><link rel="stylesheet" href="os.css">
+<style>body{overflow:auto}#room{width:560px;max-width:92%;margin:0 auto;padding:54px 0 40px}#room .setup-face{width:112px;height:112px;background-size:164px auto}#room h1{text-align:center}#room .lead,#room p{max-width:none}
+.choice{display:block;width:100%;text-align:left;border:1px solid #3d5257;background:#1b2427;border-radius:12px;padding:14px 18px;margin:12px 0}.choice b{display:block;font-size:16px}.choice p{margin:4px 0 10px}.acts{text-align:center;margin:20px 0}.acts .button{margin:0 5px}
+.warnbox{border:1px solid #8a5a45;background:#2c211d;border-radius:12px;padding:14px 18px;margin:14px 0}#room .bar{height:10px;border-radius:5px;margin:22px 0 10px}#room .bar i{height:10px;transition:width .6s}ol{padding-left:22px}li{margin:6px 0}</style></head>
+<body><div id="room"></div>
+<script>
+// Everything to a bigger stick (move.py). Nothing of Maya runs while this page is open, so nothing is written on the stick that is copied.
+(function () {
+'use strict';
+var word = window.MAYA_WORD || '', waiting = {}, count = 0, room = document.getElementById('room'), since = null, chosen = null, look = 0, need = null, busy = false;
+function post(name, args) { window.webkit.messageHandlers.maya.postMessage(JSON.stringify({ name: name, args: args || [], word: word })); }
+function hand(name, args, done) { waiting[++count] = done || function () {}; post('hand', [count, name, args || {}]); }
+window.OS = { got: function (name, v) { if (name === 'hand') { var f = waiting[v[0]]; delete waiting[v[0]]; if (f) f(v[1]); } else if (name === 'move' && window.onmove) window.onmove(v); }, seen: function () {}, done: function () {}, over: function () {}, home: function () {} };
+window.Brain = { tick: function () {}, spoke: function () {} };
+function el(t, c, x) { var n = document.createElement(t); if (c) n.className = c; if (x != null) n.textContent = x; return n; }
+function button(x, c, f) { var b = el('button', c, x); b.onclick = f; return b; }
+function gb(n) { return n < 1e9 ? Math.round(n / 1e6) + ' MB' : (n / 1e9).toFixed(n < 2e10 ? 1 : 0) + ' GB'; }
+function page(title) { clearTimeout(look); room.textContent = ''; room.appendChild(el('div', 'setup-face')); room.appendChild(el('h1', '', title)); for (var i = 1; i < arguments.length; i++) if (arguments[i]) room.appendChild(el('p', '', arguments[i])); }
+function acts() { var d = el('div', 'acts'); for (var i = 0; i < arguments.length; i++) d.appendChild(arguments[i]); room.appendChild(d); return d; }
+function back() { return button('Go back to Maya', 'button', function () { post('moveBack'); }); }
+function begin() {
+  page('Move to a bigger stick', 'A new stick gets everything that is on this one: Maya OS, all your files, me and what I know, your settings and your start-up password. The rest of its room is for your files. This stick is only read and stays as it is.');
+  var l = el('ol'); ['Have a new USB stick at hand, but don\u2019t plug it in yet. What is on it will be erased.', 'It takes ten minutes to an hour. Meanwhile the computer can\u2019t be used for anything else, and no internet is needed.', 'A laptop should be plugged in.'].forEach(function (t) { l.appendChild(el('li', '', t)); }); room.appendChild(l); var bad = el('p', 'problem'); room.appendChild(bad);
+  var go = button('I have a new stick', 'button main', function () { go.disabled = true; hand('moveLast', {}, function (n) { if (n == null) { go.disabled = false; bad.textContent = 'That did not work. Try again.'; return; } since = n; hand('moveNeed', {}, function (x) { need = x; plug(); }); }); }); acts(go, back());
+}
+function plug(note) {
+  chosen = null; page('Plug the new stick in now', 'I only ever offer a stick that you plug in from now on. The disks of this computer, and whatever was plugged in before, can\u2019t be chosen here.'); if (note) room.appendChild(el('p', 'problem', note)); if (need) room.appendChild(el('p', 'small', 'It has to hold at least ' + gb(need.all) + '.'));
+  var box = el('div'), was = ''; room.appendChild(box); room.appendChild(el('p', 'small', 'Is it plugged in already? Take it out, wait a moment, and plug it in again.')); acts(back());
+  (function peek() { hand('moveLook', { since: since }, function (l) { if (!box.isConnected) return; l = l || []; var now = JSON.stringify(l); if (now !== was) { was = now; box.textContent = ''; l.forEach(function (d) { box.appendChild(card(d)); }); if (l.length > 1) box.appendChild(el('p', 'problem', 'More than one was plugged in. Take out what you don\u2019t want to erase.')); } look = setTimeout(peek, 1300); }); })();
+}
+function inside(d) { var p = d.parts.filter(function (x) { return x.size > 50e6; }); return !p.length ? 'Nothing is on it that I can see.' : 'On it now: ' + p.map(function (x) { return (x.name ? '\u201c' + x.name + '\u201d' : 'a part without a name') + ', ' + gb(x.size); }).join('; ') + '.'; }
+function card(d) {
+  var c = el('div', 'choice'); c.appendChild(el('b', '', d.name + ', ' + gb(d.size))); c.appendChild(el('p', 'small', (d.stick ? '' : 'This says that it is a hard disk, not a stick. ') + inside(d))); var small = need && d.size < need.all;
+  if (small) c.appendChild(el('p', 'problem', 'It is too small.')); else c.appendChild(button('Use this one', 'button main', function () { sure(d); })); return c;
+}
+function sure(d) {
+  chosen = d; page('Erase this stick?'); var w = el('div', 'warnbox'); w.appendChild(el('b', '', d.name + ', ' + gb(d.size))); w.appendChild(el('p', '', inside(d) + (/^Nothing/.test(inside(d)) ? '' : ' All of it will be gone for good.'))); room.appendChild(w);
+  room.appendChild(el('p', '', 'If that is right, type your start-up password. The new stick gets the same one.')); var i = el('input', 'field'); i.type = 'password'; i.placeholder = 'Your start-up password'; i.setAttribute('aria-label', 'Your start-up password'); i.autocomplete = 'off'; room.appendChild(i); var bad = el('p', 'problem'); bad.id = 'bad'; room.appendChild(bad);
+  var go = button('Erase it, and move everything there', 'button main', function () { if (!i.value) { bad.textContent = 'The password comes first.'; i.focus(); return; } var v = i.value; i.value = ''; work(d, v); }); i.onkeydown = function (e) { if (e.key === 'Enter') e.preventDefault(); }; acts(go, button('No, another one', 'button', function () { plug(); })); i.focus();
+}
+function work(d, v) {
+  busy = true; page('Moving', 'Leave both sticks in, and the computer on.'); var bar = el('div', 'bar'), fill = el('i'), w = el('p', 'lead', 'Looking at the new stick\u2026'), t0 = Date.now(), last = el('p', 'small', ''); fill.style.width = '0'; bar.appendChild(fill); room.appendChild(bar); room.appendChild(w); room.appendChild(last);
+  var st = button('Stop', 'button', function () { if (!st.sure) { st.sure = true; st.textContent = 'Really stop? The new stick is not usable then'; return; } st.disabled = true; st.textContent = 'Stopping\u2026'; hand('moveStop'); }); acts(st);
+  window.onmove = function (m) {
+    if (m.part != null) { fill.style.width = Math.round(1000 * m.part) / 10 + '%'; } if (m.words) w.textContent = m.words + ', ' + Math.floor(100 * (m.part || 0)) + ' %.';
+    var gone = (Date.now() - t0) / 60000; if (m.part > .08 && gone > 1) last.textContent = 'About ' + Math.max(1, Math.round(gone * (1 - m.part) / m.part)) + ' minutes more.';
+    if (m.problem) { busy = false; window.onmove = null; if (/password/.test(m.problem)) { sure(d); document.getElementById('bad').textContent = m.problem; } else plug(m.problem); }
+    if (m.stopped) { busy = false; window.onmove = null; plug(m.words); } if (m.done) { busy = false; window.onmove = null; done(d, m); }
+  };
+  hand('moveBegin', { d: { dev: d.dev, seq: d.seq, size: d.size, since: since }, word_: v }, function (r) { if (r) window.onmove({ problem: r }); });
+}
+function done(d, m) {
+  page('The new stick is ready', 'Everything was copied, read back and compared.'); if (m.lost && m.lost.length) { var w = el('div', 'warnbox'); w.appendChild(el('p', '', m.lost.length === 1 ? 'One file could not be read from this stick any more, so it is not on the new one:' : m.lost.length + ' files could not be read from this stick any more, so they are not on the new one:')); m.lost.slice(0, 12).forEach(function (x) { w.appendChild(el('p', 'small', x)); }); room.appendChild(w); }
+  var l = el('ol'); ['Press Switch off, and wait until the screen is black.', 'Take this old stick out, and leave only the new one in. With both in, the computer may start from the old one.', 'Switch on, and start from the new stick as you always do.', 'Keep the old stick as it is for a week or two. What you do from now on is only on the new one.'].forEach(function (t) { l.appendChild(el('li', '', t)); }); room.appendChild(l);
+  acts(button('Switch off', 'button main', function () { page('Good night', 'Wait until the screen is black, then take the old stick out.'); post('off', ['poweroff']); }), back());
+}
+window.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+post('moveOpen'); begin();
+})();
+</script></body></html>

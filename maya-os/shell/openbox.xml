@@ -8,6 +8,9 @@
     <!-- Command is Ctrl here, see keyboards.py -->
     <keybind key="C-Tab"><action name="NextWindow"><allDesktops>yes</allDesktops></action></keybind>
     <keybind key="A-Tab"><action name="NextWindow"/></keybind>
+    <keybind key="W-Left"><action name="If"><query target="default"><title type="exact">Maya</title></query><else><action name="UnmaximizeFull"/><action name="MoveResizeTo"><x>0</x><y>0</y><width>50%</width><height>100%</height></action></else></action></keybind>
+    <keybind key="W-Right"><action name="If"><query target="default"><title type="exact">Maya</title></query><else><action name="UnmaximizeFull"/><action name="MoveResizeTo"><x>-0</x><y>0</y><width>50%</width><height>100%</height></action></else></action></keybind>
+    <keybind key="W-Up"><action name="If"><query target="default"><title type="exact">Maya</title></query><else><action name="MaximizeFull"/></else></action></keybind>
     <keybind key="C-q"><action name="Close"/></keybind><keybind key="A-F4"><action name="Close"/></keybind>
     <!-- works when Maya does not: see rescue.py -->
     <keybind key="C-A-Delete"><action name="Execute"><command>sh -c '[ "$(id -u)" = 0 ] || exec /usr/lib/maya/rescue.py'</command></action></keybind><keybind key="C-A-BackSpace"><action name="Execute"><command>sh -c '[ "$(id -u)" = 0 ] || exec /usr/lib/maya/rescue.py'</command></action></keybind>

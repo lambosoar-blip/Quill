@@ -301,7 +301,7 @@ def busy():
             + (f'Processor temperature {max(warm):.0f} degrees Celsius. ' if warm else '') + f'Room left on the stick for files: {size(d.free)} of {size(d.total)}. On for {int(up // 60)} h {int(up % 60)} min.')
 
 # ------------------------------------------------------------ windows
-NAMES = [('Navigator.Spotify', 'Spotify'), ('Navigator.firefox', 'Web'), ('firefox', 'Web'), ('pulse', 'Pulse'), ('maya-terminal', 'Terminal'), ('maya-run', 'Script')]
+NAMES = [('Navigator.Spotify', 'Spotify'), ('Navigator.firefox', 'Web'), ('firefox', 'Web'), ('pulse', 'Pulse'), ('maya-terminal', 'Terminal'), ('maya-run', 'Script'), ('maya-quill', 'Quill'), ('maya-easel', 'Easel'), ('maya-pli', 'Pli')]
 def open_windows():
     out = []
     for l in m.run('wmctrl', '-lx', wait=5).stdout.splitlines():
@@ -313,6 +313,23 @@ def now_open():
     """For the dock: every window, and which one is in front."""
     front = m.run('xdotool', 'getactivewindow', wait=5).stdout.strip(); front = int(front) if front.isdigit() else 0
     return [{**w, 'title': w['title'][:200], 'front': int(w['id'], 16) == front} for w in open_windows()]
+SNAP = {'left_half': 'left', 'right_half': 'right', 'whole': 'whole', 'left': 'left', 'right': 'right'}
+def snap(which, how):
+    """A window on the left or right half of the screen, or on all of it. `which`: its number, or the class that one of ours has."""
+    from gi.repository import Gdk, GdkX11, GLib
+    hit = [l.split(None, 3) for l in m.run('wmctrl', '-lx', wait=5).stdout.splitlines()]; hit = [f[0] for f in hit if len(f) > 2 and 'maya.Maya' not in f[2] and (f[0] == which or f[2].split('.')[0] == which)]
+    if not hit: return False
+    i = hit[0]; m.run('wmctrl', '-i', '-a', i, wait=5); m.run('wmctrl', '-i', '-r', i, '-b', 'remove,fullscreen', wait=5)
+    if how == 'whole': m.run('wmctrl', '-i', '-r', i, '-b', 'add,maximized_vert,maximized_horz', wait=5); return True
+    m.run('wmctrl', '-i', '-r', i, '-b', 'remove,maximized_vert,maximized_horz', wait=5); time.sleep(.15); done = threading.Event()
+    def place():
+        try:
+            d = Gdk.Display.get_default(); d.error_trap_push(); w = GdkX11.X11Window.foreign_new_for_display(d, int(i, 16)); s = d.get_primary_monitor() or d.get_monitor(0); s = s.get_geometry()
+            if w: f = w.get_frame_extents(); half = s.width // 2; w.move_resize(s.x + (half if how == 'right' else 0), s.y, (s.width - half if how == 'right' else half) - (f.width - w.get_width()), s.height - (f.height - w.get_height()))
+            d.sync(); d.error_trap_pop_ignored()
+        finally: done.set()
+        return False
+    GLib.idle_add(place); done.wait(5); return True
 def bring(window):
     if any(w['id'] == window for w in open_windows()): m.run('wmctrl', '-i', '-a', window, wait=5)
 def close_windows(ids):
@@ -331,8 +348,9 @@ def windows(do='list', name=''):
     hit = now if do == 'show_maya' or n in ('all', 'everything') else [w for w in now if n and (n == w['app'].lower() or n in w['title'].lower())]
     if do == 'show_maya' and not hit: return 'Maya is in front already.'
     if not hit: return f'There is no window called "{name}". ' + windows()
-    for w in hit if do != 'show' else hit[:1]:
-        if do == 'close': m.run('wmctrl', '-i', '-c', w['id'], wait=5)
+    for w in hit if do != 'show' and do not in SNAP else hit[:1]:
+        if do in SNAP: snap(w['id'], SNAP[do])
+        elif do == 'close': m.run('wmctrl', '-i', '-c', w['id'], wait=5)
         elif do == 'show': m.run('wmctrl', '-i', '-a', w['id'], wait=5)
         else: m.run('xdotool', 'windowminimize', w['id'], wait=5)
     names = ', '.join(dict.fromkeys(w['app'] for w in hit))
@@ -342,6 +360,7 @@ def windows(do='list', name=''):
             if not left: return f'Closed: {names}.'
             time.sleep(.5)
         return f'{names} was asked to close but is still open. It may be asking the user something.'
+    if do in SNAP: return f'{names} fills the screen.' if do == 'whole' else f'{names} is on the {SNAP[do]} half of the screen.'
     return f'{names} is in front.' if do == 'show' else f'{names} is put aside and still running. Maya is in front.'
 
 # ------------------------------------------------------------ what plays in other windows (Spotify, the browser)

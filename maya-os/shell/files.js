@@ -215,7 +215,7 @@ OS.on('arrived', function (a) {   // what was fetched in the browser: music and 
   OS.post('notify', ['In ' + a.where, (names.length === 1 ? names[0] + ' has arrived.' : names.length + ' files have arrived: ' + names.slice(0, 3).join(', ') + (names.length > 3 ? '\u2026' : '')) + ' Click here to ' + (names.length === 1 ? 'open it.' : 'see them.'), true, { file: names.length === 1 ? a.where + '/' + names[0] : a.where, how: 'open' }]);
 });
 OS.on('show', function (w) {   // another program asks for it, or a message was clicked
-  if (document.body.classList.contains('cinema')) OS.player.full(false); if (w.app) return OS.openApp(w.app); if (w.file == null) return;
+  if (document.body.classList.contains('cinema')) OS.player.full(false); if (w.backup) return OS.backup.open(); if (w.stick) return OS.showStick(); if (w.app) return OS.openApp(w.app); if (w.file == null) return;
   if (w.how === 'show') return OS.reveal(w.file); var f = OS.ask('about', [w.file]); if (!f || f.kind === 'folder') browse(f ? w.file : ''); else OS.openFile(f);
 });
 OS.on('documents', function (w) {

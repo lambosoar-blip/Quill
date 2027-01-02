@@ -59,6 +59,23 @@ def stick():
     try: out['startup'] = json.loads(STARTUP.read_text())
     except (OSError, ValueError): pass
     return out
+def heavy(most=8):
+    """What takes the most room among the files of the user: folders at the top, and the largest single files."""
+    tops, files = {}, []
+    for base, dirs, names in os.walk(HOME):
+        r = os.path.relpath(base, HOME); top = '' if r == '.' else r.split('/')[0]
+        for n in names:
+            try: s = os.lstat(os.path.join(base, n)).st_blocks * 512
+            except OSError: continue
+            k = 'What programs keep' if top.startswith('.') or not top and n.startswith('.') else top or 'My files'; tops[k] = tops.get(k, 0) + s
+            if s > 5_000_000 and not top.startswith('.') and top != 'Maya': files.append((s, os.path.normpath(os.path.join(r, n))))
+    return {'folders': [{'name': k, 'size': v, 'path': k if (HOME / k).is_dir() else None} for k, v in sorted(tops.items(), key=lambda x: -x[1])[:most] if v > 2_000_000], 'files': [{'path': p, 'size': s} for s, p in sorted(files, reverse=True)[:most]]}
+def full():
+    """How near the part with the files is to its end: 0, 1 (nearly), 2 (very nearly). And what to say."""
+    r = room(HOME); left = r['total'] - r['used']; part = r['used'] / max(1, r['total'])
+    step = 2 if left < 120e6 or part > .97 else 1 if part > .9 and left < 1.5e9 or left < 400e6 else 0
+    if not step: return {'step': 0}
+    h = heavy(4); return {'step': step, 'left': left, 'folders': [f'{f["name"]} ({size(f["size"])})' for f in h['folders'][:3]], 'files': h['files'][:3]}
 def size(n): return f'{n / 1e6:.0f} MB' if n < 1e9 else f'{n / 1e9:.1f} GB'
 def stick_words():
     s = stick()
