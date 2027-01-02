@@ -4,7 +4,7 @@
 import { openDB } from './src/storage.js';
 import { unlock } from '../mahai/src/locks.js';
 
-const VERSION = 'maya-v20';
+const VERSION = 'maya-v21';
 const FILES = ['./', 'index.html', 'src/main.js', 'src/storage.js', 'src/portrait.js', 'src/haiku.js', 'src/tidy.js', 'src/together.js', 'src/sync.js', 'src/step.js', 'src/instep.js', 'src/tasks.js', 'src/reminders.js', 'src/things.js', 'src/attach.js', 'src/notes.js', 'src/quill.js', 'src/look.css', 'face/portrait.webp', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png',
   '../elena/src/style.css', '../elena/src/gemini.js',
   '../mahai/src/schedule.js', '../mahai/src/words.js', '../mahai/src/locks.js'];
