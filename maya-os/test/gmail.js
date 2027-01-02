@@ -1,5 +1,6 @@
 // A pretend Gmail for google.js. Everybody in it is invented; nothing is ever sent. /set?mailoff=1: the Gmail API is not switched on,
 // ?mailcut=1: no answer after a letter was taken, ?mailbusy=1: refuses for now, ?mailnew=1: one more letter arrives,
+// ?markoff=1: refuses to mark a letter,
 // ?mailpost=1: five arrive, among them a newsletter, one with a date, one that is urgent and one that wants to be obeyed.
 const b = s => Buffer.from(s).toString('base64url'), ME = 'sam@example.com', DOT = 'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FAAhKDveksOjmAAAAAElFTkSuQmCC';
 const H = 36e5, now = Date.now(), all = []; let n = 0;
@@ -34,10 +35,11 @@ module.exports = (p, u, q, body, send, bad, set, sent) => {
     for (const t of s.split(/\s+/).filter(Boolean)) l = l.filter(e => /^is:unread$/.test(t) ? e.labelIds.includes('UNREAD') : /^in:inbox$/.test(t) ? e.labelIds.includes('INBOX') : /^from:/.test(t) ? e.payload.headers.find(h => h.name === 'From').value.toLowerCase().includes(t.slice(5)) : JSON.stringify(e.payload.headers).toLowerCase().includes(t) || Buffer.from((e.payload.body.data || ''), 'base64url').toString().toLowerCase().includes(t));
     l.sort((a, c) => c.internalDate - a.internalDate); const at = +g('pageToken') || 0, most = +g('maxResults') || 100; return send({ messages: l.slice(at, at + most).map(e => ({ id: e.id, threadId: e.threadId })), nextPageToken: at + most < l.length ? String(at + most) : undefined, resultSizeEstimate: l.length }), true;
   }
+  if (w === '/messages/batchModify') { const o = JSON.parse(body); if (set.markoff) return bad(403, 'forbidden'), true; for (const e of all.filter(e => o.ids.includes(e.id))) e.labelIds = e.labelIds.filter(l => !(o.removeLabelIds || []).includes(l) && !(o.addLabelIds || []).includes(l)).concat(o.addLabelIds || []); return send({}), true; }
   if (w === '/messages/send') { if (set.mailbusy) return bad(429, 'rateLimitExceeded'), true; const o = JSON.parse(body); sent({ sent: Buffer.from(o.raw, 'base64url').toString(), thread: o.threadId }); if (set.mailcut) return q.socket.destroy(), true; return send({ id: '19' + ++n, threadId: o.threadId, labelIds: ['SENT'] }), true; }
   if ((x = /^\/messages\/(\w+)\/attachments\/(\w+)$/.exec(w))) { const go = p => p.body.attachmentId === x[2] ? p : (p.parts || []).map(go).find(Boolean), e = all.find(e => e.id === x[1]), f = e && go(e.payload); return f ? send({ size: f.data.length, data: f.data.toString('base64url') }) : bad(404, 'notFound'), true; }
   if ((x = /^\/messages\/(\w+)(?:\/(modify|trash|untrash))?$/.exec(w))) { const e = all.find(e => e.id === x[1]); if (!e) return bad(404, 'notFound'), true; if (q.method === 'DELETE') return bad(403, 'insufficientPermissions'), true;
-    if (x[2] === 'modify') { const o = JSON.parse(body); e.labelIds = e.labelIds.filter(l => !(o.removeLabelIds || []).includes(l)).concat(o.addLabelIds || []); } if (x[2] === 'trash') e.labelIds.push('TRASH'); if (x[2] === 'untrash') e.labelIds = e.labelIds.filter(l => l !== 'TRASH'); return send(show(e, g('format'), u.searchParams.getAll('metadataHeaders'))), true; }
+    if (x[2] === 'modify' && set.markoff) return bad(403, 'forbidden'), true; if (x[2] === 'modify') { const o = JSON.parse(body); e.labelIds = e.labelIds.filter(l => !(o.removeLabelIds || []).includes(l)).concat(o.addLabelIds || []); } if (x[2] === 'trash') e.labelIds.push('TRASH'); if (x[2] === 'untrash') e.labelIds = e.labelIds.filter(l => l !== 'TRASH'); return send(show(e, g('format'), u.searchParams.getAll('metadataHeaders'))), true; }
   bad(404, 'notFound'); return true;
 };
 module.exports.PIC = Buffer.from(DOT, 'base64');

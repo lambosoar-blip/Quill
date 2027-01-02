@@ -21,7 +21,7 @@ var ICONS = {
   quill: '<path d="M16.8 3.2C11 3 6.4 6.6 5.4 13.6c5.6.3 10.6-3 11.4-10.4zM3.2 17l5.6-6.4"/>', play: '<circle cx="10" cy="10" r="7.5"/><path d="M8.3 6.900v6.200l5-3.100z"/>', calc: '<rect x="4" y="2.5" width="12" height="15" rx="2"/><path d="M7 6h6M7 10h.1M10 10h.1M13 10h.1M7 13.500h.1M10 13.500h.1M13 13.500h.1"/>',
   notes: '<path d="M3.5 3.500h13v8.500l-4.5 4.500h-8.500zM12 16.500V12h4.500M6.5 7h7M6.5 10h4"/>', calendar: '<rect x="3" y="4.5" width="14" height="12.5" rx="2"/><path d="M3 8.500h14M7 2.500v3.500M13 2.500v3.5"/>', pulse: '<path d="M2 10.500h3.500l2-5.5 4 10.5 2.5-5h4"/>', update: '<path d="M10 3v9M6.3 8.500L10 12.200l3.7-3.700M3.5 16.500h13"/>',
   spotify: '<circle cx="10" cy="10" r="7.5"/><path d="M6 7.800c2.900-.8 5.900-.5 8.300.9M6.500 10.500c2.400-.6 4.700-.4 6.800.8M7 13c1.900-.4 3.700-.3 5.200.6"/>',
-  radio: '<rect x="2.500" y="7" width="15" height="10" rx="2"/><circle cx="7" cy="12" r="2.400"/><path d="M12.500 10.500h2.500M12.500 13.500h2.500M5 7l9.500-4"/>', bt: '<path d="M5.500 6l9 8-4.500 3.500v-15L14.500 6l-9 8"/>', lamp: '<circle cx="10" cy="10" r="3.300"/><path d="M10 2.500v1.500M10 16v1.500M2.500 10H4M16 10h1.500M4.700 4.700l1 1M14.300 14.300l1 1M15.300 4.700l-1 1M5.700 14.300l-1 1"/>',
+  pencil: '<path d="M12.800 4.200l3 3L7.500 15.500l-3.800.8.8-3.800z"/>', radio: '<rect x="2.500" y="7" width="15" height="10" rx="2"/><circle cx="7" cy="12" r="2.400"/><path d="M12.500 10.500h2.500M12.500 13.500h2.500M5 7l9.500-4"/>', bt: '<path d="M5.500 6l9 8-4.500 3.500v-15L14.500 6l-9 8"/>', lamp: '<circle cx="10" cy="10" r="3.300"/><path d="M10 2.500v1.500M10 16v1.500M2.500 10H4M16 10h1.500M4.700 4.700l1 1M14.300 14.300l1 1M15.300 4.700l-1 1M5.700 14.300l-1 1"/>',
   looks: '<path d="M10 2.500a7.500 7.500 0 1 0 0 15c1.600 0 1.900-1 1.400-2-.6-1.300.2-2.500 1.700-2.500h1.900c1.500 0 2.500-1.200 2.500-3C17.500 5.800 14.200 2.500 10 2.500z"/><path d="M6.300 9v.1M8.500 6v.1M12 6v.1M14.300 8.700v.1"/>',
   terminal: '<rect x="2.500" y="3.500" width="15" height="13" rx="2"/><path d="M5.500 7.500l3 2.500-3 2.500M10.500 13h4"/>', stick: '<rect x="5.500" y="7" width="9" height="10.500" rx="1.800"/><path d="M7.500 7V2.500h5V7M9.300 4.700v.1M10.900 4.700v.1"/>', battery: '',
   easel: '<path d="M4 3.500h12v8.500H4zM10 12v2.500M6.500 12L4.500 17.500M13.500 12l2 5.500M6.500 9.500l2.500-3 2 2 1.500-1.500 1.500 2.500"/>', back: '<path d="M15 4.500v11L7 10zM5 4.500v11"/>', next: '<path d="M5 4.500v11L13 10zM15 4.500v11"/>', go: '<path d="M6 4v12l10-6z"/>', hold: '<path d="M6.5 4.500v11M13.5 4.500v11"/>'
@@ -163,10 +163,10 @@ var counts = {};   // a number on an app, among the apps and in the dock: what w
 OS.badge = function (id, n) { if (arguments.length > 1) { n = n > 99 ? '99+' : n ? String(n) : ''; if ((counts[id] || '') === n) return n; if (n) counts[id] = n; else delete counts[id]; stamp(tiles[id], id); if (OS.dock) stamp($('dock-' + id), id); } return counts[id] || ''; };
 function stamp(b, id) { if (!b) return; if (counts[id]) b.setAttribute('data-n', counts[id]); else b.removeAttribute('data-n'); var a = APPS.filter(function (x) { return x.id === id; })[0]; if (a) b.setAttribute('aria-label', a.name + (counts[id] ? ', ' + counts[id] + ' unread' : '')); }
 OS.stamp = stamp;
-OS.outside = function (name, start) { return function (b) {   // an app with a window of its own
+OS.ownWindow = function (name, start) { return function (b) {   // an app with a window of its own
   start(); var w = b.lastChild; w.textContent = 'Opening\u2026'; var back = function () { w.textContent = name; }; window.addEventListener('blur', back, { once: true }); setTimeout(back, 30000);
 }; };
-OS.app({ id: 'web', name: 'Web', icon: 'web', outside: true, open: OS.outside('Web', function () { OS.post('web', ['']); }) });
+OS.app({ id: 'web', name: 'Web', icon: 'web', outside: true, open: OS.ownWindow('Web', function () { OS.post('web', ['']); }) });
 
 // ---------------------------------------------------------------- greeting and clock
 var hello = el('div'), helloIn = el('div'), greeting = el('h1'), today = el('p'), name = '';
