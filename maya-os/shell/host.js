@@ -46,6 +46,7 @@ return {
     if (name === 'syncErase' && OS.step) return OS.step.erase(function () { Brain.command(name, json); });
     Brain.command(name, json);
   },
+  seenNow: function () { return seen; },
   seen: function (yes) { seen = yes; if (OS.step) OS.step.seen(yes); Brain.setVisible(yes); Maya.awake(yes); if (yes) draw(); }
 };
 })();

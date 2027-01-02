@@ -4,10 +4,12 @@
 (function () {
 'use strict';
 var $ = function (id) { return document.getElementById(id); }, el = OS.panes.el, button = OS.panes.button;
-var key = $('setup-key'), box = el('div'), note = el('p', 'small'), net = null, far = { state: OS.env.noWeb ? 'waiting' : 'here' }, shown = '', setUp = false, skip = { net: false, web: false }, ui = {}, wants = '', since = 0, told = 0, leave = null, before = false;
+var key = $('setup-key'), box = el('div'), note = el('p', 'small'), net = null, far = { state: OS.env.noWeb ? 'waiting' : 'here' }, shown = '', setUp = false, skip = { net: false, web: false }, ui = {}, wants = '', since = 0, told = 0, leave = null, before = false, again = false;
 box.id = 'setup-begin'; box.className = 'hidden'; key.parentNode.insertBefore(box, key); note.id = 'setup-note'; key.insertBefore(note, $('key'));
+key.insertBefore(button('I have a backup from another stick', 'link', function () { again = true; draw(); }), key.lastElementChild);
 function here() { return far.state === 'here'; }
 function step() {
+  if (again) return 'back';      // a new stick that begins from a backup
   if (shown === 'key') return 'key';      // whoever is typing is not taken away from it
   if (leave !== null && net && net.online && net.words !== leave) leave = null;      // another network was chosen
   if (leave !== null || shown !== 'web' && !skip.net && (!net || !net.online)) return 'net';      // a download that waits for the internet says so itself
@@ -21,6 +23,7 @@ function draw() {
   if (s === 'web') bar(); if (s === 'net' && ui.words) ui.words.textContent = net ? net.words : '';
 }
 var PAGES = {
+  back: function () { OS.backup.begin(box, function () { again = false; draw(); }); },
   key: function () { if (before) key.querySelector('h1').textContent = 'Now the key.'; note.textContent = OS.env.noWeb && here() ? 'Firefox is here. The button opens Google\u2019s page in it: sign in there, make a key and copy it. To come back to me, rest the mouse at the top of the screen, in the middle, and click the M.' : ''; },
   net: function () {
     box.appendChild(el('h1', '', leave === null ? 'Hello, I\u2019m Maya.' : 'Another network')); box.appendChild(el('p', '', (leave === null ? 'First I need the internet. ' : '') + 'Choose your Wi-Fi here, or plug in a network cable. I notice by myself when it works.'));

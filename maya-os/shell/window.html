@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Maya OS</title>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="os.css">
+<style>html,body{height:100%;margin:0;overflow:hidden;background:#101517}body{display:flex;flex-direction:column}#bar{flex:none;display:flex;justify-content:flex-end;gap:2px;height:30px;padding:0 8px;align-items:center}#bar .tool{padding:4px 9px}#place{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}#place>iframe{flex:1;border:0;width:100%;min-height:0}</style>
+</head>
+<body class="own-window">
+<div id="bar"></div><div id="place"></div>
+<script>
+'use strict';
+var id = location.hash.slice(1), OS = window.opener && window.opener.OS;
+if (OS) {
+  document.title = { quill: 'Quill', easel: 'Easel', pli: 'Pli' }[id] || 'Maya OS';
+  [['half-left', 'Left half of the screen', function () { OS.windows.snap(id, 'left'); }], ['half-right', 'Right half of the screen', function () { OS.windows.snap(id, 'right'); }], ['wide', 'The whole screen', function () { OS.windows.snap(id, 'whole'); }], ['into', 'Back beside Maya', function () { OS.windows.back(id).then(function () { OS.openApp(id); OS.post('front'); }); }]].forEach(function (x) {
+    var b = document.createElement('button'); b.className = 'tool'; b.type = 'button'; b.title = x[1]; b.setAttribute('aria-label', x[1]); b.onclick = x[2]; b.appendChild(OS.panes.icon(x[0], 16)); document.getElementById('bar').appendChild(b);
+  });
+  OS.windows.ready(id, window, document.getElementById('place'));
+}
+</script>
+</body>
+</html>

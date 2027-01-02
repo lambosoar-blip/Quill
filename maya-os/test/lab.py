@@ -1,11 +1,11 @@
 """A Maya OS on this machine: Lab(home, payload, env). js(words) runs in her page (await allowed, return what you want), click(selector) is a real mouse."""
-import json, os, pathlib, queue, subprocess, threading, time
+import atexit, json, os, pathlib, queue, subprocess, threading, time
 ROOT = pathlib.Path.home() / 'w'; N = [90 + os.getpid() % 300]
 class Lab:
     def __init__(s, home, payload=None, size='1280x800', key=True, **env):
         N[0] += 1; s.d = f':{N[0]}'; s.home = pathlib.Path(home); (s.home / 'Maya').mkdir(parents=True, exist_ok=True); s.log = open(f'{home}.log', 'a')
         if key and not (s.home / 'Maya/settings.json').exists(): (s.home / 'Maya/settings.json').write_text(json.dumps({'key': 'AIzaTEST', 'keyOk': True, 'ready': True, 'name': 'Lam', 'life': False, **(key if isinstance(key, dict) else {})}))
-        s.x = subprocess.Popen(['Xvfb', s.d, '-screen', '0', size + 'x24'], stderr=subprocess.DEVNULL); time.sleep(1)
+        s.x = subprocess.Popen(['Xvfb', s.d, '-screen', '0', size + 'x24'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); atexit.register(s.close); time.sleep(1)
         e = {**os.environ, 'DISPLAY': s.d, 'MAYA_FILES': str(home), 'XDG_CONFIG_HOME': str(s.home / '.config'), 'XDG_RUNTIME_DIR': f'/tmp/run{s.d[1:]}', 'GDK_BACKEND': 'x11', 'MAYA_TEST': '1', 'LAB_SIZE': size, 'NO_AT_BRIDGE': '1', 'TZ': 'Indian/Antananarivo', 'WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS': '1', **env}
         for k in ('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY'): e.pop(k, None)
         os.makedirs(e['XDG_RUNTIME_DIR'], exist_ok=True); s.env = e; s.n = 0; s.got = {}; s.webs = []
@@ -30,6 +30,8 @@ class Lab:
                 if r: return r
             except Exception as e: why = repr(e)
             time.sleep(.15)
+        try: s.shot('/tmp/lab-fail.png')
+        except Exception: pass
         raise AssertionError(f'waited in vain: {what} {why}')
     def shot(s, p): time.sleep(.5); s.ask(shot=str(p))
     def x_(s, *c): subprocess.run(['xdotool', *map(str, c)], env=s.env, check=True)

@@ -22,6 +22,7 @@ function folder(p) { return p.split('/').slice(0, -1).join('/'); }
 function called(p) { return p ? name(p) : 'My files'; }
 function names(l) { return l.length === 1 ? '\u201c' + name(l[0]) + '\u201d' : l.length + ' items'; }
 OS.drivePane = function () { watched = ''; at = ''; P.way('docs', null); return shelfPane(); };
+OS.fileNote = function (t, back) { note(t, back); };
 OS.browse = function (p, said) { browse(p); if (said) note(said); }; OS.show = function (p, text, said) { show(p, text, said); };
 // An empty page for one file, with its trail above: for the kinds that opens.js draws.
 OS.leaf = function (path) { var d = shelfPane(), page = el('div'); page.id = 'page'; watched = path; at = folder(path); trail(path); d.appendChild(page); return page; };
@@ -164,7 +165,7 @@ function menu(e, f) {
   if (!l.length) return OS.menu(e.clientX, e.clientY, [fresh, glue, '-', ['Select all', all, !list.length], ['Sort by\u2026', function () { sorts(e.clientX, e.clientY); }]]);
   OS.menu(e.clientX, e.clientY, [l.length > 1 && l.length + ' selected', one && ['Open', function () { open(one); }], l.some(OS.attach.good) && ['Ask Maya about ' + (one ? 'it' : 'them'), function () { OS.attach.add(l); }], one && OS.canChoose(one) && ['Open with\u2026', function () { OS.openWith(one, e.clientX, e.clientY, open); }], one && words && ['Show in its folder', function () { var p = one.path; browse(folder(p)); again([p]); }], '-',
     one && ['Rename', function () { rename(one); }, stay], ['Duplicate', function () { change({ do: 'copy', paths: l.map(function (x) { return x.path; }) }); }, stay || !words && closed], '-',
-    ['Copy', function () { take('copy', l); }], ['Cut', function () { take('move', l); }, stay], glue, '-', fresh, ['Send to Google Drive', function () { toDrive(l); }, dirs], '-', ['Put in the bin', function () { toBin(l); }, stay]]);
+    ['Copy', function () { take('copy', l); }], ['Cut', function () { take('move', l); }, stay], glue, '-', fresh, ['Send to Google Drive', function () { toDrive(l); }, dirs], OS.backup.menu(l), '-', ['Put in the bin', function () { toBin(l); }, stay]]);
 }
 function all() { pick(list.map(function (f) { return f.path; })); }
 document.addEventListener('keydown', function (e) {   // the keys of a Mac, while the list is in use
@@ -214,7 +215,7 @@ OS.on('arrived', function (a) {   // what was fetched in the browser: music and 
   OS.post('notify', ['In ' + a.where, (names.length === 1 ? names[0] + ' has arrived.' : names.length + ' files have arrived: ' + names.slice(0, 3).join(', ') + (names.length > 3 ? '\u2026' : '')) + ' Click here to ' + (names.length === 1 ? 'open it.' : 'see them.'), true, { file: names.length === 1 ? a.where + '/' + names[0] : a.where, how: 'open' }]);
 });
 OS.on('show', function (w) {   // another program asks for it, or a message was clicked
-  if (document.body.classList.contains('cinema')) OS.player.full(false); if (w.app) return OS.openApp(w.app); if (w.file == null) return;
+  if (document.body.classList.contains('cinema')) OS.player.full(false); if (w.backup) return OS.backup.open(); if (w.stick) return OS.showStick(); if (w.app) return OS.openApp(w.app); if (w.file == null) return;
   if (w.how === 'show') return OS.reveal(w.file); var f = OS.ask('about', [w.file]); if (!f || f.kind === 'folder') browse(f ? w.file : ''); else OS.openFile(f);
 });
 OS.on('documents', function (w) {

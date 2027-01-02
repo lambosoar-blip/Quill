@@ -17,7 +17,7 @@ def act(m):
                 try: x = v.call_async_javascript_function_finish(r); tell(n=n, value=None if x.is_undefined() or x.is_null() else json.loads(x.to_string()))
                 except Exception as e: tell(n=n, error=str(e))
             M.web.call_async_javascript_function('return JSON.stringify((await (async () => {' + m['js'] + '})()) ?? null)', -1, None, None, None, None, done)
-        elif 'shot' in m: g = M.window.get_window(); Gdk.pixbuf_get_from_window(g, 0, 0, g.get_width(), g.get_height()).savev(m['shot'], 'png', [], []); tell(n=n)
+        elif 'shot' in m: threading.Thread(target=lambda: (__import__('subprocess').run(['import', '-window', 'root', m['shot']]), tell(n=n))).start()   # what is on the screen; asking the window itself shows half-drawn pictures
         elif 'active' in m: M.active = m['active']; M.call('OS.seen', m['active']); tell(n=n)
     except Exception as e: tell(n=n, error=repr(e))
     return False

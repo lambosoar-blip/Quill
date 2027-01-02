@@ -83,6 +83,18 @@ A small Linux on a USB stick that starts straight into Maya. Made for a mid-2007
 - The number on an app, among the apps and in the dock, is `OS.badge(id, n)`. Pli's is asked from Gmail by `mail.unread`, without any AI.
 - What Haiku has cost (`ledger` in `shell/haiku.js`): twelve months are kept one by one in `usage.json`; an older one moves into `claudeBefore`, so the total never loses anything. `claudeCredit` is what the user said of their credit: bought in all, or what Anthropic's page showed at that moment.
 
+## New in 1.8
+
+- **Backup** (`shell/backup.py`, `backup.js`): texts in Documents and Maya's own data go to a folder of their own in the user's Google Drive, each locked with a key made from the backup password (scrypt, ChaCha20-Poly1305). One list a day, seven days; only what changed is sent. She touches only files that carry her mark. Files marked with "Keep in the backup" go along too. Restoring is possible on a new stick or file by file.
+- **Move to a bigger stick** (`move.html`, `shell/move.py`): only a USB disk that was plugged in while the page waits is ever offered. The start file is written last, so a stick that is not finished does not start.
+- **Windows of their own** (`shell/windows.js`, `window.html`): a second view of the same process, for Quill, Easel and Pli only. A page that changes its frame loads again, so a text is kept first (`.quill-kept-*`) and opened with its place.
+- **Quill**: one frame for each text, five at most; what is open is in `quill-open.json`.
+- **Dock and Apps**: `dock.json` (order), `dock-look.json` (size, always shown), `drawer.json` (order, hidden). Maya's own apps can be hidden, never deleted.
+- **Pinned notes** are a matter of this computer (`pins.json`; the notes themselves are the same cards); they are never shown over her face.
+- **Another chatbot** (`shell/chatbot.js`): the question and the text go to the clipboard, the site opens in the browser, and the user pastes and sends. What is brought back counts as text from outside.
+- **Trackpad and mouse** (`shell/pointer.py`, `pointer.js`): libinput's settings, put into the X server by way of ctypes, for each device, in `pointer.json`.
+- **Gestures**: `pointer.py` asks the X server itself (XInput 2.4) for swipes with three fingers, so no new part is needed. The browser gets `MOZ_USE_XINPUT2=1` only where there is a trackpad, because afterwards the wheel of a mouse waits until the mouse has moved once. A Mac from 2007 passes a Bluetooth trackpad on as a plain mouse, so there are no gestures there.
+
 ## When something hangs (since 1.7.6)
 
 - `shell/session` starts `shell/keeper.py`, and that starts `maya.py`. `Pulse` in `maya.py` writes a letter into a pipe every two seconds: `l`, her program runs; `p`, her page answered; `u`, a page is being opened. Without an answer for 40 seconds while she does nothing, 120 while she works, 240 while she waits for the stick or for memory, and 420 at the start, the guard writes a line in `problems.txt` and where every thread stood in `Maya/stuck.txt`, and ends what hangs: first her page alone, then her program. Nothing else is touched. The second time within half an hour her films are left out until the next start (`maya-still`), the fourth time `shell/rescue.py` asks the user. `MAYA_PATIENCE=0.3` makes every wait shorter, for tests.

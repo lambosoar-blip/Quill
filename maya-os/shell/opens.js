@@ -23,7 +23,7 @@ var DO = {
   here: function (f) { OS.show(f.path); }, text: function (f) { OS.show(f.path, true); }, sheet: sheet, code: code, zip: zip, slides: slides, none: none
 };
 // way: how to come back to the list from which the user opened it, see P.way in os.js. Without one, closing just closes.
-OS.openFile = function (f, how, way) { var a = how || usual(f); DO[a](f); if (a !== 'web') P.way(P.shown(), way || null); return true; };
+OS.openFile = function (f, how, way) { var a = how || usual(f); DO[a](f); if (a !== 'web' && !OS.windows.is(a)) P.way(P.shown(), way || null); return true; };
 OS.openWith = function (f, x, y, open, keep) {   // the second menu, for one file
   var e = end(f.name), now = usual(f), l = choices(f.name).map(function (a) { return [(a === now ? '\u2713 ' : '') + NAMES[a], function () { if (keep) { if (a === (KINDS[e] || {}).app) delete always[e]; else always[e] = a; OS.ask('write', ['opens.json', JSON.stringify(always)]); } open(f, a); }]; });
   OS.menu(x, y, ['Open \u201c' + (f.name.length > 30 ? f.name.slice(0, 28) + '\u2026' : f.name) + '\u201d with'].concat(l, e && l.length > 1 ? ['-', [(keep ? '\u2611' : '\u2610') + '  Always for .' + e + ' files', function () { OS.openWith(f, x, y, open, !keep); }]] : []));
