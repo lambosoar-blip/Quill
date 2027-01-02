@@ -9,5 +9,6 @@
     "dom.ipc.processCount": {"Value": 2, "Status": "default"},
     "browser.tabs.inTitlebar": {"Value": 1, "Status": "default"},
     "browser.tabs.unloadOnLowMemory": {"Value": true, "Status": "default"},
-    "media.av1.enabled": {"Value": false, "Status": "default"}
+    "media.av1.enabled": {"Value": false, "Status": "default"},
+    "widget.disable-swipe-tracker": {"Value": false, "Status": "default"}
   }}}

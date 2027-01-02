@@ -229,7 +229,7 @@ class Maya:
         x = WebKit2.WebContext.get_default(); x.set_spell_checking_languages(['en_GB', 'fr_FR']); x.set_spell_checking_enabled(True); self.printing = None
         self.web = v = WebKit2.WebView(user_content_manager=c, settings=s)
         v.set_background_color(Gdk.RGBA(20/255, 25/255, 27/255, 1))
-        v.connect('create', self.create); self.beside = {}
+        self.steady(v); v.connect('create', self.create); self.beside = {}
         v.connect('script-dialog', self.dialog); v.connect('decide-policy', self.policy); v.connect('context-menu', self.menu)
         v.connect('load-changed', lambda w, e: setattr(self, 'closed', False) if e == WebKit2.LoadEvent.COMMITTED else None); v.connect('web-process-terminated', self.stopped); self.running = ''; self.unheard = 0; self.beating = False; self.dropped = set()
         if AGAIN.exists() and len(run('wmctrl', '-l', wait=5).stdout.splitlines()) > 0: w.set_focus_on_map(False)      # started again behind the browser: the keys stay there
@@ -245,12 +245,18 @@ class Maya:
     def resize(self, want):
         n = size.keep(want); GLib.idle_add(lambda: self.fit(n) and False); return n
     # ---- Quill, Easel and Pli in a window of their own (windows.js). It is a page of the same program, opened by hers, and nothing else can open one.
+    def steady(self, v):
+        """Two fingers apart on a trackpad would make all of her page larger, her face out of view, and hard to bring back. So these pages don't hear it."""
+        def deaf(w, *a):
+            for x in (w.get_window(), w.get_toplevel().get_window()):
+                if x: x.set_events(x.get_events() & ~Gdk.EventMask.TOUCHPAD_GESTURE_MASK)
+        v.connect_after('realize', deaf); v.connect_after('map', deaf)
     def create(self, v, action):
         u = action.get_request().get_uri() or ''; n = u.rpartition('#')[2]
         if u.partition('#')[0] != (HERE / 'web/window.html').as_uri() or n not in ('quill', 'easel', 'pli') or n in self.beside: return None
         t = {'quill': 'Quill', 'easel': 'Easel', 'pli': 'Pli'}[n]; w = self.beside[n] = Gtk.Window(title=t); w.set_wmclass('maya-' + n, 'Maya-' + n); s = self.edge.screen(); w.set_default_size(max(640, round(s.width * .62)), max(480, round(s.height * .86)))
         w.override_background_color(Gtk.StateFlags.NORMAL, Gdk.RGBA(16/255, 21/255, 23/255, 1)); p = WebKit2.WebView(related_view=v, settings=v.get_settings(), user_content_manager=WebKit2.UserContentManager()); p.set_background_color(Gdk.RGBA(16/255, 21/255, 23/255, 1)); p.set_zoom_level(v.get_zoom_level())
-        p.connect('decide-policy', self.policy); p.connect('context-menu', self.menu); p.connect('ready-to-show', lambda *a: w.show_all()); p.connect('close', lambda *a: self.do_windowGone(n)); w.add(p); w.asked = 0
+        self.steady(p); p.connect('decide-policy', self.policy); p.connect('context-menu', self.menu); p.connect('ready-to-show', lambda *a: w.show_all()); p.connect('close', lambda *a: self.do_windowGone(n)); w.add(p); w.asked = 0
         def shut(*a):   # first what is in it is put aside; if the page does not answer, the second time it goes all the same
             if w.asked and time.monotonic() - w.asked > 6: self.do_windowGone(n)
             w.asked = w.asked or time.monotonic(); self.call('OS.got', 'windowClose', n); return True

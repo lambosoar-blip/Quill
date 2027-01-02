@@ -21,6 +21,7 @@ for s in system user; do printf '[Manager]\nDefaultTimeoutStopSec=15s\n' > "$T/e
 # end 1.7.6
 # 1.8: moving to another stick is one thing more that may run with full rights; it asks for the start-up password itself
 mkdir -p "$T/etc/sudoers.d"; echo 'maya ALL=(root) NOPASSWD: /usr/lib/maya/new-password "", /usr/lib/maya/update "", /usr/lib/maya/bluetooth-switch, /usr/lib/maya/admin, /usr/lib/maya/move.py ""' > "$T/etc/sudoers.d/maya"
+mkdir -p "$T/etc/firefox/policies"; cp "$SRC/system/firefox-policies.json" "$T/etc/firefox/policies/policies.json"
 if [ -n "$LAST" ]; then   # the system's own small files of this folder may have changed; from here on: what didn't
   cp "$LAST/maya/face.png" "$M/"; cp "$SRC/system/apply.py" "$P/"; cp "$SRC"/system/maya-*.service "$T/etc/systemd/system/"; install -m 755 "$SRC/system/maya-guard" "$T/usr/lib/maya-guard"; exit; fi
 python3 -c "

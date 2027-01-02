@@ -24,7 +24,7 @@ function draw() {
     if (d.tap != null) b.appendChild(el('p')).appendChild(tick(d, 'tap', 'A tap is a click'));
     if (d.right) b.appendChild(choice(d, 'right', 'Right click', [['fingers', 'press with two fingers'], ['corner', 'press the lower right corner']])); if (d.pad && d.tap) b.appendChild(el('p', 'small', 'A tap with two fingers is a right click too.'));
     if (d.pause != null) b.appendChild(el('p')).appendChild(tick(d, 'pause', 'It rests while you type')); if (d.left != null) b.appendChild(el('p')).appendChild(tick(d, 'left', 'For the left hand: the two buttons change places')); if (d.quick != null) b.appendChild(el('p')).appendChild(tick(d, 'quick', 'A quick move goes further than a slow one'));
-    if (d.pad && st.gestures != null && d === pads[0]) { b.appendChild(el('p')).appendChild(tick(st, 'gestures', 'Three fingers')); b.appendChild(el('p', 'small', 'Up shows the dock with what is open, down goes home to Maya, left and right go to the next and the last window.')); }
+    if (d.pad && st.gestures != null && d === pads[0]) { b.appendChild(el('p')).appendChild(tick(st, 'gestures', 'Gestures with three fingers')); b.appendChild(el('p', 'small', 'Up shows the dock with what is open, down goes home to Maya, left and right go to the next window and the one before. In the browser two fingers sideways go back and forward, and two fingers apart zoom, from the next time it is opened.')); }
     b.appendChild(button('Back to the original', 'link', function () { change(d, 'original', true); })); part.appendChild(b);
   });
   if (!pads.length) part.appendChild(el('p', 'small', 'A trackpad has more to choose here. One that is connected by Bluetooth can be passed on as an ordinary mouse, as on an older iMac; then it has only these.'));
