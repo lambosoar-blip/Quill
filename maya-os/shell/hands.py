@@ -1,6 +1,6 @@
 """What Maya may do on the computer when the user asks her in the chat. The page (hands.js) decides which of these run
 at once and which first show a button. Every function answers with a sentence for her: what was done, or why not."""
-import json, os, pathlib, re, secrets, shutil, socket, subprocess, threading, time, unicodedata, urllib.parse, urllib.request
+import html, http.client, json, os, pathlib, re, secrets, shutil, socket, subprocess, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request
 import drive, media, papers, pictures
 m = None   # maya.py itself, for its files and small helpers
 def shifted(p, q):
@@ -414,6 +414,46 @@ def stations(words, tag=''):
             with urllib.request.urlopen(r, timeout=10) as a: return {'list': sift(json.loads(a.read(5_000_000)))}
         except Exception as e: print('radio:', h, e)
     return {'list': [], 'problem': 'The list of stations could not be reached.'}
+LISTS = re.compile(r'mpegurl|scpls|pls\+xml|xspf|x-ms-asf|x-ms-wax', re.I); PAGE = re.compile(rb'\s*(<!doctype html|<html|<head|<body)', re.I)
+ONLINE = urllib.request.OpenerDirector()   # http and https, and nothing else, wherever an address leads
+for _h in (urllib.request.ProxyHandler, urllib.request.UnknownHandler, urllib.request.HTTPHandler, urllib.request.HTTPSHandler, urllib.request.HTTPDefaultErrorHandler, urllib.request.HTTPRedirectHandler, urllib.request.HTTPErrorProcessor): ONLINE.add_handler(_h())
+def stream(url, deep=0):
+    """What is behind an address: {'urls', 'name'} to listen to, also when it is a playlist, or {'problem'}, with 'page' when it is a page for reading."""
+    url = str(url).strip(); asked = urllib.parse.urlsplit(url)
+    if asked.scheme.lower() not in ('http', 'https') or not asked.hostname: return {'problem': 'That is not the address of a station. It begins with http:// or https://.'}
+    try: url = urllib.parse.quote(url, safe="%/:=&?~#+!$,;'@()*[]"); a = ONLINE.open(urllib.request.Request(url, headers={'User-Agent': 'MayaOS/1.8', 'Accept': '*/*'}), timeout=12)
+    except http.client.BadStatusLine as e: return {'urls': [url], 'name': ''} if 'ICY 200' in str(e) else {'problem': 'What is at that address is not a station.'}   # old stations answer in a way of their own
+    except urllib.error.HTTPError as e: e.close(); return {'problem': 'There is nothing at that address.' if e.code in (404, 410) else f'The address refuses to answer (number {e.code}).'}
+    except (OSError, ValueError, http.client.HTTPException) as e: print('radio:', asked.hostname, e); return {'problem': 'Nobody answers at that address. Look for a typing mistake in it, and whether this computer is online.'}
+    with a:
+        kind = a.headers.get_content_type() if a.headers.get('Content-Type') else ''; name = re.sub(r'\s+', ' ', a.headers.get('icy-name') or '').strip()[:80]
+        try: name = name.encode('latin-1').decode('utf-8')
+        except UnicodeError: pass
+        try: d = a.read1(8192)
+        except (OSError, http.client.HTTPException): d = b''
+        path = asked.path.lower(); lists = LISTS.search(kind) or path.endswith(('.m3u', '.m3u8', '.pls', '.xspf', '.asx')) or re.match(rb'\s*(#EXTM3U|\[playlist\]|<asx|<\?xml[^>]*>\s*<playlist)', d, re.I)
+        if lists and not PAGE.match(d) and b'\0' not in d[:400]:
+            try:
+                while len(d) < 200_000 and (x := a.read1(8192)): d += x
+            except (OSError, http.client.HTTPException): pass
+            t = d.decode('utf-8', 'replace')
+            if '#EXT-X-' in t: return {'urls': [url], 'name': name}   # a stream in pieces; the player takes it as it is
+            found = re.findall(r'^\s*File\d+\s*=\s*(\S.*?)\s*$', t, re.M | re.I) or [html.unescape(x) for x in re.findall(r'<location>\s*(.*?)\s*</location>|<ref[^>]*href\s*=\s*["\']([^"\']+)', t, re.I) for x in x if x] or [x.strip() for x in t.splitlines() if x.strip() and x.strip()[0] not in '#<[']
+            found = [x for x in dict.fromkeys(urllib.parse.urljoin(a.url, x) for x in found) if re.match(r'https?://', x, re.I)][:5]
+            if not found or deep > 1: return {'problem': 'That is a playlist, but there is no address of a station in it.'}
+            r = {}
+            for x in found:   # the first that is a station; the others stay as its other addresses
+                r = stream(x, deep + 1)
+                if r.get('urls'): return {'urls': list(dict.fromkeys(r['urls'] + [y for y in found if y != x and not re.search(r'\.(m3u8?|pls|xspf|asx)$', urllib.parse.urlsplit(y).path, re.I)]))[:5], 'name': r['name'] or name}
+            return r
+        if kind in ('text/html', 'application/xhtml+xml') or PAGE.match(d):
+            if asked.path in ('', '/') and not asked.query and not deep:   # an old station shows a page to a browser, and plays at /;
+                r = stream(f'{asked.scheme}://{asked.netloc}/;', 2)
+                if r.get('urls'): return r
+            return {'page': True, 'problem': 'That is a web page, not the stream itself. The address of a stream often ends in .mp3, .aac, .m3u or .pls; the station may give it on its page, under \u201clisten\u201d or \u201chelp\u201d.'}
+        if kind and not re.match(r'audio/|video/|application/(ogg|octet-stream)|binary/', kind) and b'\0' not in d[:400]: return {'problem': 'What is at that address is not sound.'}
+        if re.match(r'image/|font/|application/(pdf|zip|json)', kind): return {'problem': 'What is at that address is not sound.'}
+        return {'urls': [url], 'name': name}
 def sift(found):
     out, seen = [], set()
     for s in found:

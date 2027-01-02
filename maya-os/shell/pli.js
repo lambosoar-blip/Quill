@@ -149,7 +149,7 @@ function to(w) {   // a person from Carnet, or an address
 }
 OS.mailUse = function (a, x, done, offer) {
   if (!st.on) { if (a.do !== 'state') OS.mailSetup(); return done('Mail is not switched on, so there is nothing to look at. The user can switch it on in Settings, under Mail, with the same Google key as for Google Drive.' + (a.do !== 'state' ? ' That page is open now.' : '')); }
-  function secret() { x.people = x.papers = true; OS.quiet(x, 'm'); OS.outside(x); }
+  function secret() { x.people = x.papers = true; OS.hush(x, 'm'); OS.outside(x); }
   if (a.do === 'state') return done('Mail is on, for ' + st.who + '. Pli shows it. ' + (mayTell() ? 'You may read a letter when the user asks for it.' + (kept().reads ? ' New letters are read as they come, and notes are in Pli.' : ' Reading new letters as they come is off; the user can switch it on in Pli, under Maya and your mail.') : NEEDS));
   if (a.do === 'find') {
     var w = String(a.which || '').trim(); if (/^(new|unread|new letters)$/i.test(w)) w = 'is:unread in:inbox';
@@ -190,7 +190,7 @@ OS.mailPress = function (a, done) { if (a.do === 'bin') return OS.mail.bin(a.id,
 var now = OS.easelNow; OS.easelNow = function () { return now() + (OS.windows.near('pli') ? '\n\nPLI IS OPEN BESIDE YOU\nThe user\u2019s mail' + (page() && page().now() ? '. A letter is open; when they say \u201cthis\u201d or \u201cthe letter\u201d, use the tool mail with which: \u201cthis\u201d' : '') + (page() && page().draft() ? '. A letter that waits for Send is open; to change it, look at it with do: draft, then give the whole new text with do: change' : '') + '.' : ''); };
 
 // ---------------------------------------------------------------- what she said from a letter or a card stays out of a free Gemini's sight later on, too
-OS.quiet = function (x, kind) { x.quiet = (x.quiet || '') + kind; };
+OS.hush = function (x, kind) { x.quiet = (x.quiet || '') + kind; };
 OS.heard = function (m, always) {   // brain.js asks this for every message that it hands on
   if (!m.quiet || !always && (OS.haiku.on() || (m.quiet.indexOf('m') < 0 || kept().google) && (m.quiet.indexOf('p') < 0 || OS.contacts.setting('google')))) return m.text;
   return '(Here you told the user something from a letter or from Carnet. It is not shown to you again.)';
