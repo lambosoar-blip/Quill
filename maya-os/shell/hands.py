@@ -8,6 +8,7 @@ def shifted(p, q):
     try:
         drive.moved(p, q)
         if hasattr(m, 'step'): m.step.shifted(rel(p), rel(q))
+        if hasattr(m, 'backup'): m.backup.shifted(rel(p), rel(q))
         f = m.HERS / 'quill-recent.json'; l = json.loads(f.read_text()); a, b = rel(p), rel(q)
         new = [b + x[len(a):] if x == a or x.startswith(a + '/') else x for x in l]
         if new != l: m.keep(f, json.dumps(new))

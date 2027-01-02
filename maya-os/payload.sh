@@ -12,7 +12,7 @@ rm -rf "$P"; mkdir -p "$M" "$T"/{etc/{systemd/system,polkit-1/rules.d,firefox/po
 fi
 [ -d "$W/node/node_modules/marked" ] || { mkdir -p "$W/node"; (cd "$W/node" && npm i --silent esbuild@0.28.2 marked@18.4.2 jszip@3.10.2); }
 python3 "$SRC/shell/patch.py" "$REPO" "$M/web" "$W/node/node_modules/.bin/esbuild"
-cp "$SRC"/shell/{maya,gate,disk,keyboards,voice,updates,hands,media,edge,drive,github,mail,studio,screen,size,bluetooth,ear,pictures,power,power-key,terminal,drawing,papers,sheet,step,box,desk,mend,keeper,rescue,arrivals}.py "$SRC"/shell/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session,admin,show,terminal.bashrc,openbox.xml,update.pub} "$M/"; cp -r "$SRC/shell/terminal-bin" "$M/"; cp "$SRC/VERSION" "$M/version"; cp "$SRC/logo/signature.png" "$M/logo.png"
+cp "$SRC"/shell/{maya,gate,disk,keyboards,voice,updates,hands,media,edge,drive,github,mail,studio,screen,size,bluetooth,ear,pictures,power,power-key,terminal,drawing,papers,sheet,step,box,desk,mend,keeper,rescue,arrivals,backup}.py "$SRC"/shell/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session,admin,show,terminal.bashrc,openbox.xml,update.pub} "$M/"; cp -r "$SRC/shell/terminal-bin" "$M/"; cp "$SRC/VERSION" "$M/version"; cp "$SRC/logo/signature.png" "$M/logo.png"
 chmod 755 "$M"/{maya,gate,screen,terminal,drawing,sheet,box,power-key,keeper,rescue,arrivals}.py "$M"/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session,admin,show,terminal-bin/sudo}
 # 1.7.6: when the computer is switched off, nothing that hangs holds it up for long
 mkdir -p "$T"/etc/systemd/system/user@.service.d "$T"/etc/systemd/{system,user}.conf.d

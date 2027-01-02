@@ -24,6 +24,11 @@ def keep_born(p, new):
         try: os.setxattr(new, MADE, repr(born(p)).encode())
         except OSError: pass
 
+def set_born(p, t):
+    """A file that comes back from the backup was made when it was made."""
+    try: os.setxattr(p, MADE, repr(float(t)).encode())
+    except (OSError, ValueError): pass
+
 # ------------------------------------------------------------ spreadsheets
 def sheet(path):
     p = m.inside(path)

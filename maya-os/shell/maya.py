@@ -9,7 +9,7 @@ from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk, WebKit2
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bluetooth, desk, drive, ear, edge, github, hands, mail, keyboards, media, papers, pictures, power, screen, size, step, studio, updates
+import backup, bluetooth, desk, drive, ear, edge, github, hands, mail, keyboards, media, papers, pictures, power, screen, size, step, studio, updates
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path(os.environ.get('MAYA_FILES') or pathlib.Path.home()).resolve()
@@ -209,7 +209,7 @@ class Pulse:
 
 class Maya:
     def __init__(self):
-        hands.m = bluetooth.m = ear.m = pictures.m = media.m = drive.m = mail.m = papers.m = desk.m = step.m = sys.modules[__name__]; bluetooth.tell = ear.tell = media.tell = drive.tell = self.later
+        hands.m = bluetooth.m = ear.m = pictures.m = media.m = drive.m = mail.m = papers.m = desk.m = step.m = backup.m = sys.modules[__name__]; bluetooth.tell = ear.tell = media.tell = drive.tell = backup.tell = self.later
         self.http = threading.BoundedSemaphore(8)
         self.voice = self.warm = None; self.speaking = ''; self.loaded = False; self.active = True; self.net = self.cell = None; self.crashes = 0
         HERS.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -230,7 +230,7 @@ class Maya:
         self.web = v = WebKit2.WebView(user_content_manager=c, settings=s)
         v.set_background_color(Gdk.RGBA(20/255, 25/255, 27/255, 1))
         v.connect('script-dialog', self.dialog); v.connect('decide-policy', self.policy); v.connect('context-menu', self.menu)
-        v.connect('web-process-terminated', self.stopped); self.running = ''; self.unheard = 0; self.beating = False; self.dropped = set()
+        v.connect('load-changed', lambda w, e: setattr(self, 'closed', False) if e == WebKit2.LoadEvent.COMMITTED else None); v.connect('web-process-terminated', self.stopped); self.running = ''; self.unheard = 0; self.beating = False; self.dropped = set()
         if AGAIN.exists() and len(run('wmctrl', '-l', wait=5).stdout.splitlines()) > 0: w.set_focus_on_map(False)      # started again behind the browser: the keys stay there
         self.pulse = Pulse(self)
         w.add(v); w.connect('notify::is-active', self.focus); w.connect('delete-event', lambda *a: True)
@@ -244,6 +244,8 @@ class Maya:
     def resize(self, want):
         n = size.keep(want); GLib.idle_add(lambda: self.fit(n) and False); return n
     def open_page(self): self.pulse.opens(); self.web.load_uri((HERE / 'web/index.html').as_uri())
+    def do_reopen(self):   # her page anew, with what the backup brought
+        self.loaded = False; self.open_page()
     def stopped(self, *a):
         self.crashes += 1; self.loaded = False; self.running = ''; self.pulse.opens(); self.do_log('window: the page stopped and was opened again')
         GLib.timeout_add_seconds(min(30, self.crashes), lambda: self.open_page() and False)
@@ -299,7 +301,7 @@ class Maya:
     def later(self, f, *args): GLib.idle_add(lambda: self.call(f, *args) and False)
     def background(self, f, *args): threading.Thread(target=f, args=args, daemon=True).start()
     def tick(self):
-        if self.loaded: self.js('Brain.tick();0')
+        if self.loaded: self.js('Brain.tick();0'); self.background(lambda: backup.daily(bool(self.net and self.net.get('online'))))
         return True
     def focus(self, *a):
         self.active = self.window.is_active() and not (getattr(self, 'edge', None) and self.edge.on and self.edge.over)   # with only the corner in view she is not being read
@@ -330,9 +332,11 @@ class Maya:
     def ask_read(self, name):
         p = self.path(name)
         return read_text_all(p) if p.is_file() else None
-    def ask_write(self, name, text): keep(self.path(name), text)
+    closed = False   # while a backup takes the place of what is here, the page that is about to go writes nothing any more
+    def ask_write(self, name, text): self.closed or keep(self.path(name), text)
     def ask_save(self, name, text):
         """The same, for what must not be lost: '' when it is on the stick, or why not."""
+        if self.closed: return ''
         try: keep(self.path(name), text); return ''
         except OSError as e: return 'the stick is full.' if e.errno in (28, 122) else f'{e.strerror}.'
     def ask_copy(self, text): c = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD); c.set_text(str(text)[:2000], -1); return True
@@ -533,6 +537,7 @@ class Maya:
              'screen': screen.change, 'screenNow': screen.now, 'sizeNow': size.now, 'size': lambda size=None: Maya.me.resize(size), 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.leave, 'btForget': bluetooth.forget, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose, 'letters': studio.letters,
              'driveState': drive.state, 'driveKey': drive.key, 'driveDropKey': drive.forget_key, 'driveConnect': drive.connect, 'driveStop': drive.stop, 'driveForget': drive.forget, 'driveLook': drive.look, 'driveFetch': drive.fetch, 'driveSend': drive.send,
              'sheet': papers.sheet, 'zipLook': papers.look_in, 'unpack': papers.unpack, 'script': papers.write_script, 'slides': drive.slides, 'slidesKnown': drive.slides_known,
+             'backupState': backup.state, 'backupOn': backup.switch_on, 'backupOff': backup.switch_off, 'backupAway': backup.away, 'backupPassword': backup.password, 'backupNow': lambda: backup.start(True), 'backupSets': backup.sets, 'backupUnlock': backup.unlock, 'backupLook': backup.look, 'backupBring': backup.bring, 'backupOld': backup.old, 'backupChoose': backup.choose, 'backupWords': backup.words,
              'appsLook': github.look, 'appsFetch': github.fetch, 'appWeather': github.weather,
              'mailState': mail.state, 'mailConnect': mail.connect, 'mailForget': mail.forget, 'mailLook': lambda words='', page='': mail.look(words, page), 'mailUnread': mail.unread, 'mailLetter': mail.letter, 'mailOpened': mail.opened, 'mailBin': mail.put_away, 'mailFile': mail.file, 'mailFar': mail.far, 'mailSend': mail.send}
     def do_hand(self, ident, name, args):   # slow things for hands.js; the answer comes back as OS.got('hand', …)
