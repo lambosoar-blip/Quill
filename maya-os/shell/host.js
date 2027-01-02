@@ -12,7 +12,7 @@ function draw() {
   pending = true;
   setTimeout(function () {
     pending = false;
-    if (!loaded || !seen) return;
+    if (!loaded || !seen) return; if (!OS.attach) return setTimeout(draw, 40);   // the rest of the page is still on its way
     var s = JSON.parse(Brain.state());
     Maya.show(s); firstSteps(s);
     if (hears.state) hears.state(s);
@@ -43,9 +43,11 @@ return {
   done: function (id, status, text, location, error) { Brain.httpDone(id, status, text, location, error); },
   tell: function (name, json) {
     if (name === 'loaded') { first = ask('first'); Brain.start(); loaded = true; window.addEventListener('load', function () { post('loaded'); }); return draw(); }   // the rest of the page may still be on its way from a slow stick
+    if (name === 'syncErase' && OS.step) return OS.step.erase(function () { Brain.command(name, json); });
     Brain.command(name, json);
   },
-  seen: function (yes) { seen = yes; Brain.setVisible(yes); Maya.awake(yes); if (yes) draw(); }
+  seenNow: function () { return seen; },
+  seen: function (yes) { seen = yes; if (OS.step) OS.step.seen(yes); Brain.setVisible(yes); Maya.awake(yes); if (yes) draw(); }
 };
 })();
 var host = {

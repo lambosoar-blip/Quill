@@ -56,8 +56,14 @@ class Edge:
         """Is another program where the corner would be? At home it is there already."""
         r = self.top(x, y); return r not in (True, None) and r.x + r.width >= s.x + s.width - 40 and r.y <= s.y + 40
     # ---- coming and going
+    def call(self):
+        """The dock, asked for with three fingers: wherever the mouse is, so it waits for it a while."""
+        if self.on and self.kind == 'dock': self.called = time.monotonic(); return
+        if self.on: self.hide()
+        if self.maya.loaded: s = self.screen(); self.show('dock', self.top(s.x + s.width // 2, s.y + s.height - 2) is True); self.called = time.monotonic()
+    called = 0
     def show(self, kind, home=False):
-        self.on = True; self.over = not home; self.kind = kind; self.up = False; self.rects = []; self.hold = False; self.last = time.monotonic(); self.since = 0
+        self.called = 0; self.on = True; self.over = not home; self.kind = kind; self.up = False; self.rects = []; self.hold = False; self.last = time.monotonic(); self.since = 0
         self.before = self.w.get_screen().get_active_window()
         if kind == 'top': self.maya.call('OS.over', 'top')
         else: self.maya.background(lambda: self.maya.later('OS.over', 'dock', home, hands.now_open()))
@@ -93,7 +99,8 @@ class Edge:
         if self.on and self.rects and self.top(self.rects[0][0] + 20, self.rects[0][1] + 8) is not True: self.w.present_with_time(Gdk.CURRENT_TIME)
         return False
     def stay(self, x, y, now):
-        if self.hold or not self.up or any(a - NEAR <= x < a + w + NEAR and b - NEAR <= y < b + h + NEAR for a, b, w, h, r in self.rects): self.last = now
+        if self.hold or not self.up or any(a - NEAR <= x < a + w + NEAR and b - NEAR <= y < b + h + NEAR for a, b, w, h, r in self.rects): self.last = now; self.called = 0 if self.up else self.called
+        elif self.called and now - self.called < 6: self.last = now
         elif now - self.last >= GONE: self.hide()
     def focus(self, *a):
         if self.on and self.over and self.up and self.hold and not self.w.is_active(): self.hide()   # the user went on in the other program

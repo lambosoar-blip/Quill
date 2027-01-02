@@ -1,12 +1,15 @@
 """What Maya may do on the computer when the user asks her in the chat. The page (hands.js) decides which of these run
 at once and which first show a button. Every function answers with a sentence for her: what was done, or why not."""
-import json, os, pathlib, re, secrets, shutil, socket, subprocess, threading, time, unicodedata, urllib.parse, urllib.request
+import html, http.client, json, os, pathlib, re, secrets, shutil, socket, subprocess, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request
 import drive, media, papers, pictures
 m = None   # maya.py itself, for its files and small helpers
 def shifted(p, q):
     """A file or folder has another place: what points to it follows (the texts under Open recent, the copies from the Drive)."""
     try:
-        drive.moved(p, q); f = m.HERS / 'quill-recent.json'; l = json.loads(f.read_text()); a, b = rel(p), rel(q)
+        drive.moved(p, q)
+        if hasattr(m, 'step'): m.step.shifted(rel(p), rel(q))
+        if hasattr(m, 'backup'): m.backup.shifted(rel(p), rel(q))
+        f = m.HERS / 'quill-recent.json'; l = json.loads(f.read_text()); a, b = rel(p), rel(q)
         new = [b + x[len(a):] if x == a or x.startswith(a + '/') else x for x in l]
         if new != l: m.keep(f, json.dumps(new))
     except (OSError, ValueError, TypeError): pass
@@ -67,6 +70,14 @@ def seek(words, most=200):
     if len(hits) > 1500: hits = sorted(hits, key=lambda h: h[:2])[:1500]
     found = sorted(((late, e) for late, _, p in hits for e in [m.entry(p)] if e), key=lambda h: (h[0], -h[1]['at']))
     return {'list': [e for _, e in found[:most]], 'more': len(found) > most}
+def latest(most=14):
+    """For the + beside the message box: what Maya can look at, the newest first."""
+    hits = []
+    for p in walk(m.HOME):
+        try:
+            if m.kind_of(p) in ('picture', 'pdf', 'words', 'text', 'code', 'web', 'sheet'): hits.append((-p.stat().st_mtime, str(p), p))
+        except OSError: pass
+    return [e for e in (m.entry(p) for _, _, p in sorted(hits)[:most]) if e]
 def size(n): return f'{n} B' if n < 1000 else f'{n / 1000:.0f} KB' if n < 1e6 else f'{n / 1e6:.1f} MB' if n < 1e9 else f'{n / 1e9:.1f} GB'
 def look_at(p, first=1, last=1, total=0):
     """Pictures for the page to ask about; words alone when there is nothing to look at."""
@@ -290,7 +301,7 @@ def busy():
             + (f'Processor temperature {max(warm):.0f} degrees Celsius. ' if warm else '') + f'Room left on the stick for files: {size(d.free)} of {size(d.total)}. On for {int(up // 60)} h {int(up % 60)} min.')
 
 # ------------------------------------------------------------ windows
-NAMES = [('Navigator.Spotify', 'Spotify'), ('Navigator.firefox', 'Web'), ('firefox', 'Web'), ('pulse', 'Pulse'), ('maya-terminal', 'Terminal'), ('maya-run', 'Script')]
+NAMES = [('Navigator.Spotify', 'Spotify'), ('Navigator.firefox', 'Web'), ('firefox', 'Web'), ('pulse', 'Pulse'), ('maya-terminal', 'Terminal'), ('maya-run', 'Script'), ('maya-quill', 'Quill'), ('maya-easel', 'Easel'), ('maya-pli', 'Pli')]
 def open_windows():
     out = []
     for l in m.run('wmctrl', '-lx', wait=5).stdout.splitlines():
@@ -302,8 +313,32 @@ def now_open():
     """For the dock: every window, and which one is in front."""
     front = m.run('xdotool', 'getactivewindow', wait=5).stdout.strip(); front = int(front) if front.isdigit() else 0
     return [{**w, 'title': w['title'][:200], 'front': int(w['id'], 16) == front} for w in open_windows()]
+SNAP = {'left_half': 'left', 'right_half': 'right', 'whole': 'whole', 'left': 'left', 'right': 'right'}
+def snap(which, how):
+    """A window on the left or right half of the screen, or on all of it. `which`: its number, or the class that one of ours has."""
+    from gi.repository import Gdk, GdkX11, GLib
+    hit = [l.split(None, 3) for l in m.run('wmctrl', '-lx', wait=5).stdout.splitlines()]; hit = [f[0] for f in hit if len(f) > 2 and 'maya.Maya' not in f[2] and (f[0] == which or f[2].split('.')[0] == which)]
+    if not hit: return False
+    i = hit[0]; m.run('wmctrl', '-i', '-a', i, wait=5); m.run('wmctrl', '-i', '-r', i, '-b', 'remove,fullscreen', wait=5)
+    if how == 'whole': m.run('wmctrl', '-i', '-r', i, '-b', 'add,maximized_vert,maximized_horz', wait=5); return True
+    m.run('wmctrl', '-i', '-r', i, '-b', 'remove,maximized_vert,maximized_horz', wait=5); time.sleep(.15); done = threading.Event()
+    def place():
+        try:
+            d = Gdk.Display.get_default(); d.error_trap_push(); w = GdkX11.X11Window.foreign_new_for_display(d, int(i, 16)); s = d.get_primary_monitor() or d.get_monitor(0); s = s.get_geometry()
+            if w: f = w.get_frame_extents(); half = s.width // 2; w.move_resize(s.x + (half if how == 'right' else 0), s.y, (s.width - half if how == 'right' else half) - (f.width - w.get_width()), s.height - (f.height - w.get_height()))
+            d.sync(); d.error_trap_pop_ignored()
+        finally: done.set()
+        return False
+    GLib.idle_add(place); done.wait(5); return True
 def bring(window):
     if any(w['id'] == window for w in open_windows()): m.run('wmctrl', '-i', '-a', window, wait=5)
+def other_window(d):
+    """The next window, or the last one: Maya and the others in the order in which they were opened, round and round."""
+    l = [w['id'] for w in open_windows()]; front = m.run('xdotool', 'getactivewindow', wait=5).stdout.strip(); front = int(front) if front.isdigit() else 0
+    if not l: return
+    at = next((n + 1 for n, i in enumerate(l) if int(i, 16) == front), 0); to = (at + d) % (len(l) + 1)
+    if to: bring(l[to - 1])
+    else: m.GLib.idle_add(lambda: m.Maya.me.edge.home() and False)
 def close_windows(ids):
     """Asks them to close. One that stays, because it wants to know something, is brought to the front. Returns what is open then."""
     ids = {w['id'] for w in open_windows()} & set(map(str, ids))
@@ -320,8 +355,9 @@ def windows(do='list', name=''):
     hit = now if do == 'show_maya' or n in ('all', 'everything') else [w for w in now if n and (n == w['app'].lower() or n in w['title'].lower())]
     if do == 'show_maya' and not hit: return 'Maya is in front already.'
     if not hit: return f'There is no window called "{name}". ' + windows()
-    for w in hit if do != 'show' else hit[:1]:
-        if do == 'close': m.run('wmctrl', '-i', '-c', w['id'], wait=5)
+    for w in hit if do != 'show' and do not in SNAP else hit[:1]:
+        if do in SNAP: snap(w['id'], SNAP[do])
+        elif do == 'close': m.run('wmctrl', '-i', '-c', w['id'], wait=5)
         elif do == 'show': m.run('wmctrl', '-i', '-a', w['id'], wait=5)
         else: m.run('xdotool', 'windowminimize', w['id'], wait=5)
     names = ', '.join(dict.fromkeys(w['app'] for w in hit))
@@ -331,6 +367,7 @@ def windows(do='list', name=''):
             if not left: return f'Closed: {names}.'
             time.sleep(.5)
         return f'{names} was asked to close but is still open. It may be asking the user something.'
+    if do in SNAP: return f'{names} fills the screen.' if do == 'whole' else f'{names} is on the {SNAP[do]} half of the screen.'
     return f'{names} is in front.' if do == 'show' else f'{names} is put aside and still running. Maya is in front.'
 
 # ------------------------------------------------------------ what plays in other windows (Spotify, the browser)
@@ -377,6 +414,46 @@ def stations(words, tag=''):
             with urllib.request.urlopen(r, timeout=10) as a: return {'list': sift(json.loads(a.read(5_000_000)))}
         except Exception as e: print('radio:', h, e)
     return {'list': [], 'problem': 'The list of stations could not be reached.'}
+LISTS = re.compile(r'mpegurl|scpls|pls\+xml|xspf|x-ms-asf|x-ms-wax', re.I); PAGE = re.compile(rb'\s*(<!doctype html|<html|<head|<body)', re.I)
+ONLINE = urllib.request.OpenerDirector()   # http and https, and nothing else, wherever an address leads
+for _h in (urllib.request.ProxyHandler, urllib.request.UnknownHandler, urllib.request.HTTPHandler, urllib.request.HTTPSHandler, urllib.request.HTTPDefaultErrorHandler, urllib.request.HTTPRedirectHandler, urllib.request.HTTPErrorProcessor): ONLINE.add_handler(_h())
+def stream(url, deep=0):
+    """What is behind an address: {'urls', 'name'} to listen to, also when it is a playlist, or {'problem'}, with 'page' when it is a page for reading."""
+    url = str(url).strip(); asked = urllib.parse.urlsplit(url)
+    if asked.scheme.lower() not in ('http', 'https') or not asked.hostname: return {'problem': 'That is not the address of a station. It begins with http:// or https://.'}
+    try: url = urllib.parse.quote(url, safe="%/:=&?~#+!$,;'@()*[]"); a = ONLINE.open(urllib.request.Request(url, headers={'User-Agent': 'MayaOS/1.8', 'Accept': '*/*'}), timeout=12)
+    except http.client.BadStatusLine as e: return {'urls': [url], 'name': ''} if 'ICY 200' in str(e) else {'problem': 'What is at that address is not a station.'}   # old stations answer in a way of their own
+    except urllib.error.HTTPError as e: e.close(); return {'problem': 'There is nothing at that address.' if e.code in (404, 410) else f'The address refuses to answer (number {e.code}).'}
+    except (OSError, ValueError, http.client.HTTPException) as e: print('radio:', asked.hostname, e); return {'problem': 'Nobody answers at that address. Look for a typing mistake in it, and whether this computer is online.'}
+    with a:
+        kind = a.headers.get_content_type() if a.headers.get('Content-Type') else ''; name = re.sub(r'\s+', ' ', a.headers.get('icy-name') or '').strip()[:80]
+        try: name = name.encode('latin-1').decode('utf-8')
+        except UnicodeError: pass
+        try: d = a.read1(8192)
+        except (OSError, http.client.HTTPException): d = b''
+        path = asked.path.lower(); lists = LISTS.search(kind) or path.endswith(('.m3u', '.m3u8', '.pls', '.xspf', '.asx')) or re.match(rb'\s*(#EXTM3U|\[playlist\]|<asx|<\?xml[^>]*>\s*<playlist)', d, re.I)
+        if lists and not PAGE.match(d) and b'\0' not in d[:400]:
+            try:
+                while len(d) < 200_000 and (x := a.read1(8192)): d += x
+            except (OSError, http.client.HTTPException): pass
+            t = d.decode('utf-8', 'replace')
+            if '#EXT-X-' in t: return {'urls': [url], 'name': name}   # a stream in pieces; the player takes it as it is
+            found = re.findall(r'^\s*File\d+\s*=\s*(\S.*?)\s*$', t, re.M | re.I) or [html.unescape(x) for x in re.findall(r'<location>\s*(.*?)\s*</location>|<ref[^>]*href\s*=\s*["\']([^"\']+)', t, re.I) for x in x if x] or [x.strip() for x in t.splitlines() if x.strip() and x.strip()[0] not in '#<[']
+            found = [x for x in dict.fromkeys(urllib.parse.urljoin(a.url, x) for x in found) if re.match(r'https?://', x, re.I)][:5]
+            if not found or deep > 1: return {'problem': 'That is a playlist, but there is no address of a station in it.'}
+            r = {}
+            for x in found:   # the first that is a station; the others stay as its other addresses
+                r = stream(x, deep + 1)
+                if r.get('urls'): return {'urls': list(dict.fromkeys(r['urls'] + [y for y in found if y != x and not re.search(r'\.(m3u8?|pls|xspf|asx)$', urllib.parse.urlsplit(y).path, re.I)]))[:5], 'name': r['name'] or name}
+            return r
+        if kind in ('text/html', 'application/xhtml+xml') or PAGE.match(d):
+            if asked.path in ('', '/') and not asked.query and not deep:   # an old station shows a page to a browser, and plays at /;
+                r = stream(f'{asked.scheme}://{asked.netloc}/;', 2)
+                if r.get('urls'): return r
+            return {'page': True, 'problem': 'That is a web page, not the stream itself. The address of a stream often ends in .mp3, .aac, .m3u or .pls; the station may give it on its page, under \u201clisten\u201d or \u201chelp\u201d.'}
+        if kind and not re.match(r'audio/|video/|application/(ogg|octet-stream)|binary/', kind) and b'\0' not in d[:400]: return {'problem': 'What is at that address is not sound.'}
+        if re.match(r'image/|font/|application/(pdf|zip|json)', kind): return {'problem': 'What is at that address is not sound.'}
+        return {'urls': [url], 'name': name}
 def sift(found):
     out, seen = [], set()
     for s in found:

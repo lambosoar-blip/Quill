@@ -279,10 +279,18 @@ def letter(id):
         except OSError: pass
         return r
     except No as e: return {'problem': str(e)}
-def mark(id, labels, add=False):
-    try: api(f'/messages/{id}/modify', {'addLabelIds' if add else 'removeLabelIds': labels}); return ''
+def opened(ids, no=False):
+    """These letters count as opened, here and in Gmail; no: as not opened yet. '' or what went wrong."""
+    ids = list(dict.fromkeys(i for i in ids if ok(i)))
+    if not ids: return 'There is no such letter.'
+    try:
+        if len(ids) == 1: api(f'/messages/{ids[0]}/modify', {'addLabelIds' if no else 'removeLabelIds': ['UNREAD']})
+        else:
+            for n in range(0, len(ids), 500): api('/messages/batchModify', {'ids': ids[n:n + 500], 'addLabelIds' if no else 'removeLabelIds': ['UNREAD']})
+        for i in ids:
+            if i in rows: rows[i]['fresh'] = bool(no)
+        return ''
     except No as e: return str(e)
-def opened(id): return mark(id, ['UNREAD']) if ok(id) else ''
 def put_away(id, back=False):
     """In Gmail's bin, where it stays for thirty days, or out of it again."""
     if not ok(id): return 'There is no such letter.'

@@ -3,4 +3,7 @@
 if [ -z "$1" ] && wmctrl -xa Navigator.firefox-esr 2>/dev/null; then exit; fi
 # its own window buttons, in the line with the tabs
 export MOZ_GTK_TITLEBAR_DECORATION=client
+# With a trackpad: two fingers sideways go back and forward, and two fingers apart zoom. Firefox needs its newer way of hearing the
+# trackpad for that, in which the wheel of a mouse sometimes waits for the mouse to move first; so only where there is a trackpad.
+if grep -qs ID_INPUT_TOUCHPAD=1 /run/udev/data/c13:* && ! grep -qs '"gestures": false' "$HOME/Maya/pointer.json"; then export MOZ_USE_XINPUT2=1; fi
 exec firefox-esr ${1:+"$1"}

@@ -12,13 +12,16 @@ rm -rf "$P"; mkdir -p "$M" "$T"/{etc/{systemd/system,polkit-1/rules.d,firefox/po
 fi
 [ -d "$W/node/node_modules/marked" ] || { mkdir -p "$W/node"; (cd "$W/node" && npm i --silent esbuild@0.28.2 marked@18.4.2 jszip@3.10.2); }
 python3 "$SRC/shell/patch.py" "$REPO" "$M/web" "$W/node/node_modules/.bin/esbuild"
-cp "$SRC"/shell/{maya,gate,disk,keyboards,voice,updates,hands,media,edge,drive,github,mail,studio,screen,size,bluetooth,ear,pictures,power,power-key,terminal,drawing,papers,sheet,box,desk,mend,keeper,rescue,arrivals}.py "$SRC"/shell/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session,admin,show,terminal.bashrc,openbox.xml,update.pub} "$M/"; cp -r "$SRC/shell/terminal-bin" "$M/"; cp "$SRC/VERSION" "$M/version"; cp "$SRC/logo/signature.png" "$M/logo.png"
-chmod 755 "$M"/{maya,gate,screen,terminal,drawing,sheet,box,power-key,keeper,rescue,arrivals}.py "$M"/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session,admin,show,terminal-bin/sudo}
+cp "$SRC"/shell/{maya,gate,disk,keyboards,voice,updates,hands,media,edge,drive,github,mail,studio,screen,size,bluetooth,ear,pictures,power,power-key,terminal,drawing,papers,sheet,step,box,desk,mend,keeper,rescue,arrivals,backup,move,pointer}.py "$SRC"/shell/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session,admin,show,terminal.bashrc,openbox.xml,update.pub} "$M/"; cp -r "$SRC/shell/terminal-bin" "$M/"; cp "$SRC/VERSION" "$M/version"; cp "$SRC/logo/signature.png" "$M/logo.png"
+chmod 755 "$M"/{maya,gate,screen,terminal,drawing,sheet,box,power-key,keeper,rescue,arrivals,move}.py "$M"/{new-password,update,web-browser,spotify,bluetooth-switch,speak,session,admin,show,terminal-bin/sudo}
 # 1.7.6: when the computer is switched off, nothing that hangs holds it up for long
 mkdir -p "$T"/etc/systemd/system/user@.service.d "$T"/etc/systemd/{system,user}.conf.d
 printf '[Service]\nTimeoutStopSec=12\n' > "$T/etc/systemd/system/user@.service.d/maya.conf"
 for s in system user; do printf '[Manager]\nDefaultTimeoutStopSec=15s\n' > "$T/etc/systemd/$s.conf.d/maya.conf"; done
 # end 1.7.6
+# 1.8: moving to another stick is one thing more that may run with full rights; it asks for the start-up password itself
+mkdir -p "$T/etc/sudoers.d"; echo 'maya ALL=(root) NOPASSWD: /usr/lib/maya/new-password "", /usr/lib/maya/update "", /usr/lib/maya/bluetooth-switch, /usr/lib/maya/admin, /usr/lib/maya/move.py ""' > "$T/etc/sudoers.d/maya"
+mkdir -p "$T/etc/firefox/policies"; cp "$SRC/system/firefox-policies.json" "$T/etc/firefox/policies/policies.json"
 if [ -n "$LAST" ]; then   # the system's own small files of this folder may have changed; from here on: what didn't
   cp "$LAST/maya/face.png" "$M/"; cp "$SRC/system/apply.py" "$P/"; cp "$SRC"/system/maya-*.service "$T/etc/systemd/system/"; install -m 755 "$SRC/system/maya-guard" "$T/usr/lib/maya-guard"; exit; fi
 python3 -c "
@@ -27,7 +30,6 @@ i = Image.open('$REPO/mac/Maya/web/face/portrait.jpg').convert('RGB'); s = 640; 
 i = i.crop((x, y, x + s, y + s)).resize((200, 200), Image.LANCZOS); m = Image.new('L', (800, 800)); ImageDraw.Draw(m).ellipse((4, 4, 796, 796), fill=255)
 i.putalpha(m.resize((200, 200), Image.LANCZOS)); i.save('$M/face.png')"
 cp "$SRC"/system/maya-*.service "$T/etc/systemd/system/"; cp "$SRC/system/maya.rules" "$T/etc/polkit-1/rules.d/50-maya.rules"; cp "$SRC/system/firefox-policies.json" "$T/etc/firefox/policies/policies.json"
-echo 'maya ALL=(root) NOPASSWD: /usr/lib/maya/new-password "", /usr/lib/maya/update "", /usr/lib/maya/bluetooth-switch, /usr/lib/maya/admin' > "$T/etc/sudoers.d/maya"
 mkdir -p "$T/usr/share/themes/Maya/openbox-3" "$T/etc/gtk-3.0"; cp "$SRC/system/themerc" "$T/usr/share/themes/Maya/openbox-3/"; printf '[Settings]\ngtk-theme-name = Adwaita\ngtk-icon-theme-name = Adwaita\ngtk-application-prefer-dark-theme = 1\n' > "$T/etc/gtk-3.0/settings.ini"
 # 1.7.3: other programs show and open files in Maya's own files; a click on a message does what it says
 mkdir -p "$T"/etc/xdg/dunst "$T/usr/share/applications"; cp "$SRC/system/mimeapps.list" "$T/etc/xdg/"; cp "$SRC/system/maya-files.desktop" "$T/usr/share/applications/"; cp "$SRC/system/dunstrc" "$T/etc/xdg/dunst/"

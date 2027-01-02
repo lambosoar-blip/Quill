@@ -4,6 +4,9 @@
 // her personality and her world. Each has a time; the newest wins, and a removed one stays as a mark, so that it does not
 // come back. Records are locked on the device with keys made from the sync code. The service never gets the code.
 //
+// A second one of these can run beside the first, with a locker of its own from the same code: step.js does that for the coloured notes
+// and Quill's texts. `label` gives it other keys, `makes` lets whoever comes first make the locker, and `most` is the size of a parcel.
+//
 // The app gives: load/save (what this device has already shared), collect (what there is now), owns (which kinds this app
 // can change), apply (take over changes), send (network), and four functions for locking.
 /* global globalThis */
@@ -55,7 +58,7 @@ function create(app) {
   function compare() {
     var now = app.now(), have = app.collect(), k, r, h;
     for (k in have) {
-      r = S.rec[k]; h = print(steady(have[k].v));
+      r = S.rec[k]; h = have[k].p || print(steady(have[k].v)); // p: worked out before
       if (r && r.h === h && !r.x) { delete r.o; continue; }
       // On a device that joins, what has no time of its own is older than what is in the locker.
       S.rec[k] = { t: r ? Math.max(now, r.t + 1) : have[k].t || (S.joined ? 1 : now), h: h, d: 1 };
@@ -83,14 +86,14 @@ function create(app) {
     have = app.collect();
     changes.forEach(function (c) {
       var r = S.rec[c.k];
-      if (have[c.k]) { r.h = print(steady(have[c.k].v)); delete r.x; } else if (!r.x && app.owns(c.k)) r.o = 1;
+      if (have[c.k]) { r.h = have[c.k].p || print(steady(have[c.k].v)); delete r.x; } else if (!r.x && app.owns(c.k)) r.o = 1;
     });
   }
   function fail(text, off) { busy = false; again = false; problem = text; if (off) { S = null; keys = null; } if (S || off) save(); app.changed(); }
   function withKeys(go) {
     if (keys) return go();
     var out = {}, names = ['room', 'auth', 'enc', 'mac', 'name'], left = names.length, code = S.code.slice(0, 24);
-    names.forEach(function (n) { app.hmac(null, code, 'maya ' + n, function (h) { out[n] = h; if (--left === 0) { keys = out; go(); } }); });
+    names.forEach(function (n) { app.hmac(null, code, (app.label || 'maya ') + n, function (h) { out[n] = h; if (--left === 0) { keys = out; go(); } }); });
   }
   function each(list, act, done) { // one after the other, without growing the stack
     var i = 0, inside = false, waiting = false;
@@ -111,7 +114,7 @@ function create(app) {
     function round(put) {
       if (S !== mine) { busy = false; return; }
       var body = { room: keys.room.slice(0, 32), device: S.device, since: S.since, put: put.map(function (p) { return { id: p.id, blob: p.blob }; }) };
-      if (!S.made && !S.joined) body.create = true;
+      if (!S.made && (!S.joined || app.makes)) body.create = true;
       app.send(address() + '/sync', JSON.stringify(body), keys.auth, function (status, text) {
         if (S !== mine) { busy = false; return; }
         var data = null;
@@ -149,7 +152,7 @@ function create(app) {
         if (!r.x && !have[k]) { delete r.d; continue; }
         var words = JSON.stringify({ k: k, t: r.t, v: r.x ? null : have[k].v });
         if (words.length > 60000) { delete r.d; app.log('sync: too long to share: ' + k.slice(0, 20)); continue; }
-        if (lot.length >= MOST || (lot.length && size + words.length > MOST_SIZE)) break;
+        if (lot.length >= MOST || (lot.length && size + words.length > (app.most || MOST_SIZE))) break;
         size += words.length; lot.push({ k: k, t: r.t, words: words });
       }
       each(lot, function (p, next) {

@@ -16,7 +16,13 @@ def fit(source, target, changes):
 
 fit(mac / 'web/ui.js', 'ui.js', [
     ("window.webkit.messageHandlers.maya.postMessage({ name: name, args: JSON.stringify(args || {}) });", "OS.tell(name, JSON.stringify(args || {}));"),
-    ('  go: go, awake:', '  go: go, edit: edit, awake:'),
+    ('  go: go, awake:', '  go: go, edit: edit, grow: grow, awake:'),
+    # what is shown with a message (attach.js)
+    ("  if (!t || !S || S.thinking) return;\n  tell('send'", "  if (!t && !(OS.attach && OS.attach.any()) || !S || S.thinking) return;\n  tell('send'"),
+    ("$('send').disabled = S.thinking || !$('say').value.trim();", "$('send').disabled = S.thinking || !$('say').value.trim() && !(OS.attach && OS.attach.any());"),
+    ("$('send').disabled = !t.value.trim() || (S && S.thinking);", "$('send').disabled = !t.value.trim() && !(OS.attach && OS.attach.any()) || (S && S.thinking);"),
+    ("b.innerHTML = rich(m.text, m.sources); row.appendChild(b);", "b.innerHTML = rich(OS.attach.bare(m), m.sources); if (OS.attach.bare(m)) row.appendChild(b);"),
+    ("  if (m.from === 'maya') {\n    var under", "  if (m.with) row.appendChild(OS.attach.chips(m));\n  if (m.from === 'maya') {\n    var under"),
     # she had to be started again more than once (keeper.py), and her films may be why: only her picture then, until the next start
     ("      if (idle || (!always", "      if (idle || OS.env.still || (!always"),
     # When the talking film is broken off it never says that it ended, and her picture stood still until the next start.
@@ -26,9 +32,10 @@ fit(mac / 'web/ui.js', 'ui.js', [
      "        was = t; if (++still < 2 || tried > 8) return;\n        still = 0; tried++; window.stood = (window.stood || 0) + 1;\n        if (tried > 1) { idle.load(); talk.load(); }\n        rest();\n      }, 2500);\n"),
     ('Stop on this Mac', 'Stop on this computer')])
 fit(mac / 'web/index.html', 'index.html', [
+    ('then Sync with your Mac, and', 'then Sync with your computer, and'),
     ("window.webkit.messageHandlers.maya.postMessage({ name: 'oops', args: what + ', line ' + line });", "window.webkit.messageHandlers.maya.postMessage(JSON.stringify({ name: 'log', args: ['page: ' + what + ', line ' + line], word: window.MAYA_WORD }));"),
     ('<link rel="stylesheet" href="ui.css">', '<link rel="stylesheet" href="ui.css">\n<link rel="stylesheet" href="os.css">\n<link rel="stylesheet" href="looks.css">'),
-    ('<script src="ui.js"></script>', ''.join(f'<script src="{n}.js"></script>\n' for n in ('host', 'tester', 'haiku', 'sync', 'brain', 'ui', 'os', 'begin', 'dock', 'opens', 'files', 'apps', 'easel', 'carnet', 'github', 'radio', 'drive', 'hands', 'pli', 'looks', 'talk'))),
+    ('<script src="ui.js"></script>', ''.join(f'<script src="{n}.js"></script>\n' for n in ('host', 'tester', 'haiku', 'sync', 'brain', 'ui', 'os', 'windows', 'begin', 'dock', 'opens', 'files', 'quill', 'apps', 'easel', 'carnet', 'github', 'radio', 'drive', 'hands', 'backup', 'attach', 'pli', 'chatbot', 'pointer', 'looks', 'talk', 'mayastep', 'step'))),
     # Claude Haiku beside Gemini (haiku.js)
     (' title="Google usage today"></button>\n', '></button>\n    <div id="h-mini" class="hidden"></div>\n'),
     ('role="tab">Google usage</button>', 'role="tab">Usage</button>'), ('<h1>Google usage</h1>\n', '<h1>Usage</h1>\n      <h3>Claude Haiku</h3>\n      <p id="h-spent" class="lead"></p>\n      <p id="h-months"></p>\n      <p id="h-left"></p>\n'
@@ -61,7 +68,7 @@ fit(mac / 'app/brain.js', 'brain.js', [
     ("Never write such brackets yourself.' +\n", "Never write such brackets yourself.' + OS.easelNow() +\n"),
     ("function explain(kind) {\n", "function explain(kind) {\n  if (OS.haiku.explain(kind)) return OS.haiku.explain(kind);\n"),
     ("function search(question, opt, done) {\n", "function search(question, opt, done) {\n  if (OS.haiku.on()) return opt.place ? weather(opt.place, function (error, sky) { if (error) OS.haiku.search(question, done); else done(null, sky); }) : OS.haiku.search(question, done);\n"),
-    ("  var extra = { sources: [], queries: [], actions: [] };\n", "  var extra = { sources: [], queries: [], actions: [] }, kept = '';\n"),
+    ("  var extra = { sources: [], queries: [], actions: [] };\n", "  var extra = { sources: [], queries: [], actions: [] }, kept = '';\n  if (OS.attach.here(list)) { OS.outside(extra); extra.papers = true; }\n"),
     ("      if (error) return finish(error);\n", "      if (error) return finish(error);\n      if (answer.sources) { // Haiku, which searches while it answers\n        var shift = extra.sources.length;\n        if (answer.sources.length) answer.text = answer.text.replace(/\\[(\\d+)\\]/g, function (all, n) { return '[' + (+n + shift) + ']'; });\n"
      "        extra.sources = extra.sources.concat(answer.sources); extra.queries = extra.queries.concat(answer.queries).slice(0, 6);\n        if (answer.web) OS.outside(extra);\n        if (answer.calls.length && (answer.sources.length || answer.text.length > 200)) kept += answer.text + '\\n\\n';\n      }\n"),
     ("finish(answer.text ? null : 'other', answer.text)", "finish(kept || answer.text ? null : answer.sources ? 'c-other' : 'other', trim(kept + answer.text))"),
@@ -77,6 +84,11 @@ fit(mac / 'app/brain.js', 'brain.js', [
     # what she said from a letter or a card is not handed to a free Gemini later on (pli.js)
     ("var text = m.text.replace(/\\[\\d+\\]/g, '');", "var text = OS.heard(m).replace(/\\[\\d+\\]/g, '');"), ("'Maya: ') + clip(m.text, 900)", "'Maya: ') + clip(OS.heard(m, true), 900)"),
     ("  chat.messages.forEach(function (m) {\n    var v = {", "  chat.messages.forEach(function (m) {\n    if (m.quiet) return;\n    var v = {"),
+    # what is shown with a message is read first, and goes along with that question and the next two (attach.js)
+    ("    if (!text || thinking) return;\n    chat.messages.push({ id: newId(), from: 'me', text: text, at: now() });", "    if (!text && !OS.attach.any() || thinking) return;\n    chat.messages.push(OS.attach.take({ id: newId(), from: 'me', text: text, at: now() }));"),
+    ("  thinking = true; doing = ''; notice = null; changed();\n  var system", "  thinking = true; doing = ''; notice = null; changed();\n  if (OS.attach.waits(last)) return OS.attach.look(last, function (t) { doing = t; changed(); }, function (bad) { thinking = false; doing = ''; if (!bad) return reply(); notice = { text: bad, retry: true }; changed(); });\n  var system"),
+    ("    if (m.from === 'me') text = '[' + longDate(m.at) + ']\\n' + text;", "    if (m.from === 'me') text = '[' + longDate(m.at) + ']\\n' + text + OS.attach.words(m, list);"),
+    ("  clearChat: function () { chat =", "  clearChat: function () { OS.attach.forget(); chat ="),
     # longer answers, as the user likes them; short ones when she has only done something
     ('answer in two to six natural sentences, in the language', 'answer in five to twelve natural sentences, with details, reasons and your own view, in the language'),
     ('no stock chatbot phrases, no headings. ', 'no stock chatbot phrases, no headings. A greeting, a yes-or-no question or something you did on the computer needs only a sentence or two. '),
@@ -103,8 +115,10 @@ fit(mac / 'app/brain.js', 'brain.js', [
     ("  if (name === 'offer_page') {", "  if (name === 'show_documents') return done(host.documents(trim(a.folder), trim(a.file), trim(a.sort), a.other_way === true));\n"
      "  if (name === 'open_browser') {\n    if (a.url && !webAddress(a.url)) return done('That is not a web address.');\n    host.open(a.url || ''); return done('The browser is opening.');\n  }\n  if (name === 'open_app') return done(host.app(a.app === 'calculator' ? 'calc' : String(a.app)));\n"
      "  if (name === 'read_draft') return done(host.draft());\n  if (name === 'offer_page') {")])
-shutil.copy(repo / 'maya/src/sync.js', out)
-for name in ('host.js', 'tester.js', 'haiku.js', 'os.js', 'begin.js', 'dock.js', 'opens.js', 'files.js', 'apps.js', 'easel.js', 'carnet.js', 'pli.js', 'github.js', 'radio.js', 'drive.js', 'hands.js', 'looks.js', 'talk.js', 'os.css', 'looks.css'): shutil.copy(repo / 'maya-os/shell' / name, out)
+shutil.copy(repo / 'maya/src/sync.js', out); shutil.copy(repo / 'maya/src/step.js', out / 'mayastep.js')   # the same on the iPhone
+for name in ('host.js', 'tester.js', 'haiku.js', 'os.js', 'windows.js', 'window.html', 'begin.js', 'dock.js', 'opens.js', 'files.js', 'quill.js', 'apps.js', 'easel.js', 'carnet.js', 'pli.js', 'github.js', 'radio.js', 'drive.js', 'hands.js', 'backup.js', 'attach.js', 'chatbot.js', 'pointer.js', 'looks.js', 'talk.js', 'step.js', 'os.css', 'looks.css'): shutil.copy(repo / 'maya-os/shell' / name, out)
+
+shutil.copy(repo / 'maya-os/shell/move.html', out)
 
 # Easel, and the page that apps made in it run in
 shutil.copytree(repo / 'maya-os/apps/easel', out / 'easel')
@@ -115,5 +129,9 @@ win = repo / 'windows'; own = repo / 'maya-os/apps/quill'
 fit(win / 'app/index.html', 'quill/index.html', [
     ('<link rel="stylesheet" href="style.css">', '<link rel="stylesheet" href="style.css">\n<link rel="stylesheet" href="os.css">'),
     ('<div id="toolbar"', '<div id="os-bar"><span id="os-name"></span></div>\n<div id="toolbar"')])
+# the same page without its own way to files, unseen: it turns texts into pages and back for step.js
+page = (out / 'quill/index.html').read_text('utf-8')
+if page.count('<script src="bridge.js"></script>') != 1: sys.exit('quill/index.html: no bridge.js')
+(out / 'quill/convert.html').write_text(page.replace('<script src="bridge.js"></script>', '<script>window.quill = new Proxy({ shell: "maya-os", ready: function () { return Promise.resolve({ settings: { spell: false, aiAuto: false, styleOn: false, hasKey: false, toolbarAlways: true }, name: "", pageFormat: "none", zoom: 1, doc: null, geminiUrl: null }); } }, { get: function (o, k) { return o[k] || function () { return Promise.resolve(null); }; } });</script>'), 'utf-8')
 shutil.copy(win / 'app/style.css', out / 'quill'); shutil.copy(own / 'bridge.js', out / 'quill'); shutil.copy(own / 'os.css', out / 'quill')
 subprocess.run([esbuild, win / 'src/index.js', '--bundle', '--format=iife', '--target=safari16', '--legal-comments=none', '--log-level=warning', f"--outfile={out / 'quill/renderer.js'}"], check=True, env={**os.environ, "NODE_PATH": str(esbuild.parents[1])})

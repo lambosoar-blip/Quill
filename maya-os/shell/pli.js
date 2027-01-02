@@ -26,9 +26,9 @@ function page() { return frame && frame.contentWindow && frame.contentWindow.Pli
 function hand(name, args, done) { OS.hand(name, args, function (r) { done(r == null ? { problem: 'It did not work.' } : r); }); }
 OS.mail = {
   on: function () { return st.on; }, state: function () { return st; }, kept: kept, save: save, mayTell: mayTell, isMail: isMail,
-  look: function (words, more, done) { hand('mailLook', { words: words, page: more || '' }, function (r) { if (r.list) { r.list.forEach(friend); if (!words && !more) { seen(r.list); readNew(r.list); count(); } } done(r); }); },
+  look: function (words, more, done) { var t = Date.now(); hand('mailLook', { words: words, page: more || '' }, function (r) { if (r.list) { r.list.forEach(function (x) { friend(x); asMarked(x, t); }); if (!words && !more) { seen(r.list); readNew(r.list); count(); } } done(r); }); },
   letter: function (id, done) { hand('mailLetter', { id: id }, function (r) { if (!r.problem) friend(r); done(r); }); },
-  opened: function (id) { OS.hand('mailOpened', { id: id }, function () { count(); }); }, bin: function (id, back, done) { hand('mailBin', { id: id, back: !!back }, function (r) { count(); done(r); }); },
+  opened: function (id) { mark([id], false); }, mark: mark, bin: function (id, back, done) { hand('mailBin', { id: id, back: !!back }, function (r) { count(); done(r); }); },
   count: function () { count(); }, reads: function (yes) { var k = kept(); k.reads = !!yes && mayTell(); if (k.reads) k.since = k.last || Date.now(); return save(); },   // by Gmail's clock, because the one of an old computer can be wrong
  
   far: function (id, done) { hand('mailFar', { id: id }, done); },
@@ -43,6 +43,21 @@ OS.mail = {
   read: function (id, why, done) { readOut(id, why, done); }, off: function (done) { hand('mailForget', {}, function () { box = null; OS.ask('discard', [FILE]); know(done); }); },
   knows: function (a) { return who(a); }, write: function (to, subject) { fresh({ to: to, subject: subject || '', by: '' }); }
 };
+// Read or unread, here and in Gmail, for one letter or several. One press after the other goes to Google, so that the last one counts, and a
+// list that was fetched before Google knew does not turn it around again.
+var marks = {}, line_ = [], marking = false;
+function asMarked(r, t) { var m = marks[r.id]; if (m && (!m.at || t < m.at + 8000)) r.fresh = m.fresh; }
+function mark(ids, fresh, done) {
+  ids.forEach(function (i) { marks[i] = { fresh: !!fresh, at: 0 }; }); if (page()) page().marked(ids, !!fresh); line_.push({ ids: ids, fresh: !!fresh, mine: ids.map(function (i) { return marks[i]; }), done: done }); onward();
+}
+function onward() {
+  var j = line_[0]; if (!j || marking) return; marking = true;
+  hand('mailOpened', { ids: j.ids, no: j.fresh }, function (r) {
+    marking = false; line_.shift(); var bad = typeof r === 'string' ? r : r && r.problem || '';
+    j.ids.forEach(function (i, n) { if (marks[i] !== j.mine[n]) return; if (bad) delete marks[i]; else marks[i].at = Date.now(); });
+    if (bad && page()) page().again(); count(); if (j.done) j.done(bad); onward();
+  });
+}
 function who(a) { a = str(a).toLowerCase(); return a && OS.contacts.list().filter(function (c) { return c.emails.some(function (e) { return e.toLowerCase() === a; }); })[0] || null; }
 // The name that the user knows this person by. Somebody else who writes under a name from Carnet is told apart.
 function friend(r) {
@@ -53,20 +68,22 @@ function friend(r) {
 // ---------------------------------------------------------------- the app, there only while mail is on
 P.icons.pli = '<path d="M2.500 5h15v11h-15z"/><path d="M2.500 5.500 10 11.500l7.500-6"/>';
 function open(then) {
-  P.open('pli', 'Pli', function (p) { frame = el('iframe'); frame.title = 'Pli'; frame.src = 'pli/index.html'; p.body.appendChild(frame); p.show = function () { if (page()) page().shown(); }; }, true);
+  P.open('pli', 'Pli', function (p) { make(p.body); p.show = function () { if (page()) page().shown(); }; }, true);
   var n = 0; (function wait() { if (page()) { if (then) then(page()); } else if (++n < 200) setTimeout(wait, 50); })();
 }
+function make(body, was) { frame = el('iframe'); frame.title = 'Pli'; frame.src = 'pli/index.html'; body.appendChild(frame); if (!was) return; var n = 0, f = frame; (function wait() { var g = frame === f && page(); if (g) { if (/^n:/.test(was.draft) && kept().drafts[was.draft]) g.write(was.draft); else if (was.now) g.open(was.now, !!was.draft, was.still); } else if (frame === f && ++n < 200) setTimeout(wait, 50); })(); }
+OS.windows.can('pli', 'Pli', { make: make, leave: function () { var g = page(), was = g ? { now: g.now(), draft: g.draft(), still: g.still() } : null; if (g) g.leave(); if (frame) frame.remove(); frame = null; return was; } });
 function know(done) {
   OS.hand('mailState', {}, function (s) {
     var was = st.on; st = s || { on: false }; if (st.on && !was) OS.app({ id: 'pli', name: 'Pli', icon: 'pli', after: 'carnet', open: function () { open(function (p) { try { frame.contentWindow.focus(); } catch (e) {} p.shown(); }); } });
-    if (!st.on && was) { frame = null; OS.badge('pli', 0); OS.appGone('app-pli'); OS.appGone('pli'); } draw(); if (done) done(st);
+    if (!st.on && was) { if (OS.windows.is('pli')) OS.windows.back('pli', true); frame = null; OS.badge('pli', 0); OS.appGone('app-pli'); OS.appGone('pli'); } draw(); if (done) done(st);
   });
 }
 var leaving = OS.beforeLeaving; OS.beforeLeaving = function () { if (page()) page().leave(); return leaving && leaving(); };
 var looked = 0; setInterval(function () { var k = st.on && kept(); if (k && k.every && navigator.onLine !== false && Date.now() - (looked) > k.every * 60000 - 5000) { looked = Date.now(); OS.mail.look('', '', function (r) { if (page() && r.list) page().came(r); }); } }, 60000);
 function seen(l) {   // a word about each new letter, once: who it is from, which is all that is known without reading it
   var k = kept(), first = !k.last, n = l.filter(function (r) { return r.at > k.last && r.fresh && !r.sent; }), top = Math.max.apply(null, [k.last].concat(l.map(function (r) { return r.at; }))); if (top > k.last) { k.last = top; save(); }
-  if (first || !k.tell || !n.length || P.shown() === 'pli' && document.hasFocus()) return; var names = n.map(function (r) { return r.name || r.addr; });
+  if (first || !k.tell || !n.length || P.shown() === 'pli' && document.hasFocus() || OS.windows.is('pli') && frame && frame.ownerDocument.hasFocus()) return; var names = n.map(function (r) { return r.name || r.addr; });
   OS.post('notify', ['Pli', n.length === 1 ? 'A letter from ' + names[0].slice(0, 60) : n.length + ' letters: ' + names.slice(0, 3).join(', ').slice(0, 120), true, { app: 'pli' }]);
 }
 
@@ -134,8 +151,16 @@ function readOut(id, why, done) {
 // ---------------------------------------------------------------- what Maya can do with it (the tool is in hands.js)
 function asked() { var m = JSON.parse(Brain.state()).messages.filter(function (x) { return x.from === 'me'; }).pop(); return m ? m.text.replace(/\s+/g, ' ').slice(0, 140) + (m.text.length > 140 ? '\u2026' : '') : ''; }
 function line(r, n) { return (n + 1) + '. ' + (r.sent ? 'to ' + r.to.map(function (p) { return p.name || p.addr; }).slice(0, 3).join(', ') : 'from ' + (r.name || r.addr)) + ', ' + new Date(r.at).toString().slice(0, 21) + ', \u201c' + r.subject + '\u201d' + (r.fresh ? ', not opened yet' : ''); }
+function several(a, done) {   // for marking: the letters that are meant, or why not. “1, 3 and 4” or “all” are those of the last list.
+  var w = String(a.which || '').trim(), n = w.match(/\d+/g); if (/^(all|all of them|them|these)$/i.test(w)) return listed.length ? done(listed.slice(0, 20)) : done(null, 'Which letters? List them first with find.');
+  if (n && n.length > 1 && /^#?\d{1,2}\.?(\s*(,|and|et|&|;)+\s*(and\s+)?#?\d{1,2}\.?)+$/i.test(w)) { var l = n.map(function (i) { return listed[i - 1]; }); return l.every(Boolean) ? done(l) : done(null, 'The last list has only ' + listed.length + ' letters.'); }
+  find(a, function (r, n, bad) {
+    if (bad) return done(null, bad); if (!r) return done(null, w ? 'No letter fits “' + w + '”.' : 'Which letter? Ask, or look for it with find.'); if (n < 2) return done([r]);
+    open(function (p) { p.find(w); }); done(null, n + ' letters fit; they are listed in Pli. Ask the user which of them they mean, or whether all of them.');
+  });
+}
 function find(a, done) {   // done(letter or null, how many)
-  var w = String(a.which || '').trim(), at = page() && P.shown() === 'pli' && page().now(); if (!w || /^(this|this one|this letter|it|the letter|that|that one)$/i.test(w)) return done(at ? { id: at } : null, 0);
+  var w = String(a.which || '').trim(), at = page() && OS.windows.near('pli') && page().now(); if (!w || /^(this|this one|this letter|it|the letter|that|that one)$/i.test(w)) return done(at ? { id: at } : null, 0);
   if (/^#?\d{1,2}\.?$/.test(w)) return done(listed[parseInt(w.replace('#', ''), 10) - 1] || null, 0);
   if (/^(the )?(last|latest|newest)( one| letter)?$/i.test(w)) return OS.mail.look('', '', function (r) { done((r.list || [])[0] || null, 0, r.problem); });
   OS.mail.look(w, '', function (r) { listed = r.list || []; done(listed[0] || null, listed.length, r.problem); });
@@ -147,7 +172,7 @@ function to(w) {   // a person from Carnet, or an address
 }
 OS.mailUse = function (a, x, done, offer) {
   if (!st.on) { if (a.do !== 'state') OS.mailSetup(); return done('Mail is not switched on, so there is nothing to look at. The user can switch it on in Settings, under Mail, with the same Google key as for Google Drive.' + (a.do !== 'state' ? ' That page is open now.' : '')); }
-  function secret() { x.people = x.papers = true; OS.quiet(x, 'm'); OS.outside(x); }
+  function secret() { x.people = x.papers = true; OS.hush(x, 'm'); OS.outside(x); }
   if (a.do === 'state') return done('Mail is on, for ' + st.who + '. Pli shows it. ' + (mayTell() ? 'You may read a letter when the user asks for it.' + (kept().reads ? ' New letters are read as they come, and notes are in Pli.' : ' Reading new letters as they come is off; the user can switch it on in Pli, under Maya and your mail.') : NEEDS));
   if (a.do === 'find') {
     var w = String(a.which || '').trim(); if (/^(new|unread|new letters)$/i.test(w)) w = 'is:unread in:inbox';
@@ -164,10 +189,15 @@ OS.mailUse = function (a, x, done, offer) {
     return done('The letter is written and open in Pli, beside you. It is NOT sent: only the user can, with the button Send.' + (odd ? ' Tell them to look at the address, which is not in Carnet and not from their own words.' : ''));
   }
   if (a.do === 'change') {
-    var key = page() && P.shown() === 'pli' && page().draft(), d = key && kept().drafts[key]; if (!d) return done('No letter that waits for Send is open in Pli.'); if (!a.text && !a.subject) return done('What should be different? Give the whole new text.');
+    var key = page() && OS.windows.near('pli') && page().draft(), d = key && kept().drafts[key]; if (!d) return done('No letter that waits for Send is open in Pli.'); if (!a.text && !a.subject) return done('What should be different? Give the whole new text.');
     if (a.text) d.text = String(a.text); if (a.subject) d.subject = String(a.subject); d.by = 'Maya changed this because you said \u201c' + asked() + '\u201d'; d.at = Date.now(); save(); page().renew(key); return done('The letter in Pli is changed. It is not sent.');
   }
-  if (a.do === 'draft') { var k = page() && P.shown() === 'pli' && page().draft(), q = k && kept().drafts[k]; if (!q) return done('No letter that waits for Send is open in Pli.'); if (!mayTell()) return done(NEEDS); secret(); return done('It is to ' + q.to.join(', ') + ', subject \u201c' + q.subject + '\u201d:\n' + q.text.slice(0, 12000)); }
+  if (a.do === 'draft') { var k = page() && OS.windows.near('pli') && page().draft(), q = k && kept().drafts[k]; if (!q) return done('No letter that waits for Send is open in Pli.'); if (!mayTell()) return done(NEEDS); secret(); return done('It is to ' + q.to.join(', ') + ', subject \u201c' + q.subject + '\u201d:\n' + q.text.slice(0, 12000)); }
+  if (a.do === 'mark_read' || a.do === 'mark_unread') return several(a, function (l, bad) {
+    if (bad) return done(bad); var no = a.do === 'mark_unread', ids = l.map(function (r) { return r.id; }), w = l.length === 1 ? 'this letter' : l.length + ' letters'; listed.forEach(function (r) { if (ids.indexOf(r.id) >= 0) r.fresh = no; });
+    if (x.outside || x.before) { offer('Mark ' + w + ' as ' + (no ? 'unread' : 'read'), { do: 'mark', ids: ids, no: no }, 'No'); return done('Not done yet: the user sees a button and has to press it, because words from outside are in the conversation.'); }
+    mark(ids, no, function (bad) { done(bad || (l.length === 1 ? 'The letter is marked' : l.length + ' letters are marked') + ' as ' + (no ? 'unread' : 'read') + ', in Pli and in Gmail.' + (no ? ' It stays so until the user opens it again.' : '')); });
+  });
   if (a.do === 'answer' && !a.text) return done('What should the answer say? Give the whole text of it.');
   find(a, function (r, n, bad) {
     if (bad) return done(bad); if (!r) return done(a.which ? 'No letter fits \u201c' + a.which + '\u201d.' : 'Which letter? Ask, or look for it with find.');
@@ -184,11 +214,11 @@ OS.mailUse = function (a, x, done, offer) {
     });
   });
 };
-OS.mailPress = function (a, done) { if (a.do === 'bin') return OS.mail.bin(a.id, false, function (r) { if (page()) page().gone(a.id); done(typeof r === 'string' && r ? r : r && r.problem ? r.problem : 'The letter is in Gmail\u2019s bin.'); }); done('That did not work.'); };
-var now = OS.easelNow; OS.easelNow = function () { return now() + (P.shown() === 'pli' ? '\n\nPLI IS OPEN BESIDE YOU\nThe user\u2019s mail' + (page() && page().now() ? '. A letter is open; when they say \u201cthis\u201d or \u201cthe letter\u201d, use the tool mail with which: \u201cthis\u201d' : '') + (page() && page().draft() ? '. A letter that waits for Send is open; to change it, look at it with do: draft, then give the whole new text with do: change' : '') + '.' : ''); };
+OS.mailPress = function (a, done) { if (a.do === 'mark') return mark([].concat(a.ids || []), !!a.no, function (bad) { done(bad || (a.ids.length === 1 ? 'The letter is marked as ' : a.ids.length + ' letters are marked as ') + (a.no ? 'unread.' : 'read.')); }); if (a.do === 'bin') return OS.mail.bin(a.id, false, function (r) { if (page()) page().gone(a.id); done(typeof r === 'string' && r ? r : r && r.problem ? r.problem : 'The letter is in Gmail\u2019s bin.'); }); done('That did not work.'); };
+var now = OS.easelNow; OS.easelNow = function () { return now() + (OS.windows.near('pli') ? '\n\nPLI IS OPEN BESIDE YOU\nThe user\u2019s mail' + (page() && page().now() ? '. A letter is open; when they say \u201cthis\u201d or \u201cthe letter\u201d, use the tool mail with which: \u201cthis\u201d' : '') + (page() && page().draft() ? '. A letter that waits for Send is open; to change it, look at it with do: draft, then give the whole new text with do: change' : '') + '.' : ''); };
 
 // ---------------------------------------------------------------- what she said from a letter or a card stays out of a free Gemini's sight later on, too
-OS.quiet = function (x, kind) { x.quiet = (x.quiet || '') + kind; };
+OS.hush = function (x, kind) { x.quiet = (x.quiet || '') + kind; };
 OS.heard = function (m, always) {   // brain.js asks this for every message that it hands on
   if (!m.quiet || !always && (OS.haiku.on() || (m.quiet.indexOf('m') < 0 || kept().google) && (m.quiet.indexOf('p') < 0 || OS.contacts.setting('google')))) return m.text;
   return '(Here you told the user something from a letter or from Carnet. It is not shown to you again.)';

@@ -7,8 +7,8 @@ const STAYS = 'It stays here until you press Send', OWN = 'You are writing this 
 const el = (tag, k, t) => { const e = document.createElement(tag); if (k) e.className = k; if (t != null) e.textContent = t; return e };
 const button = (t, k, act) => { const b = el('button', k, t); b.type = 'button'; b.addEventListener('click', act); return b };
 const icon = (d, k = 'ic') => { const n = 'http://www.w3.org/2000/svg', s = document.createElementNS(n, 'svg'), p = document.createElementNS(n, 'path'); s.setAttribute('viewBox', '0 0 20 20'); s.setAttribute('class', k); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); s.append(p); return s };
-const SEEN = 'M3 8.5V17h14V8.5M3 8.5 10 3l7 5.5-7 4.5z', ENV = 'M3 4h14v12H3zM3 4l3 6h8l3-6', ANSWER = 'M8 5 3 10l5 5M3 10h8a6 6 0 0 1 6 6', BIN = 'M4 6h12M8 6V3h4v3M5.500 6l1 11h7l1-11', FILE = 'M5 2h7l4 4v12H5zM12 2v4h4';
-let inbox = [], more = '', words = '', found = null, at = '', letter = null, key = '', busy = '', turn = 0;
+const SEEN = 'M3 8.5V17h14V8.5M3 8.5 10 3l7 5.5-7 4.5z', ENV = 'M3 4h14v12H3zM3 4l3 6h8l3-6', ANSWER = 'M8 5 3 10l5 5M3 10h8a6 6 0 0 1 6 6', BIN = 'M4 6h12M8 6V3h4v3M5.500 6l1 11h7l1-11', FILE = 'M5 2h7l4 4v12H5zM12 2v4h4', DOT = 'M11.500 5H3v11h14V9.500M3 5.500l7 5.500 4-3.100M18 4.500a2 2 0 1 1-4 0 2 2 0 0 1 4 0z';
+let inbox = [], more = '', words = '', found = null, at = '', letter = null, key = '', busy = '', turn = 0, still = '', picks = null, last = '';   // still: open, and marked unread again; picks: the letters chosen for marking
 
 /* ---------- short messages and questions ---------- */
 let late = 0;
@@ -17,6 +17,28 @@ const go = n => { all('[data-screen]').forEach(s => { s.hidden = s.dataset.scree
 const screen = () => all('[data-screen]').find(s => !s.hidden).dataset.screen;
 
 /* ---------- the list ---------- */
+const lists = () => found ? [inbox, found.list] : [inbox], one = id => lists().flat().find(r => r.id === id);
+const fresh_ = id => { const r = one(id); return r ? r.fresh : letter && letter.id === id && !!letter.fresh };
+const mark = (ids, no) => { ids = ids.filter(i => fresh_(i) !== no); if (!ids.length) return; M.mark(ids, no, bad => { if (bad) toast(bad) }); if (no && ids.includes(at)) toast('It counts as unread until you open it again.') };
+const marked = (ids, no) => { lists().forEach(l => l.forEach(r => { if (ids.includes(r.id)) r.fresh = no })); if (letter && ids.includes(letter.id)) letter.fresh = no; if (ids.includes(at)) still = no ? at : ''; if (screen() === 'Letters') draw() };
+const pick = (id, e) => { const l = all('.row.mail', rows).map(r => r.dataset.l), a = l.indexOf(last || at), b = l.indexOf(id); if (!picks) picks = new Set(); if (e && e.shiftKey && a >= 0 && b >= 0) l.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(i => picks.add(i)); else if (picks.has(id)) picks.delete(id); else picks.add(id); last = id; draw() };
+const unpick = () => { picks = null; last = ''; draw() };
+const press = (id, e) => { if (picks || e.ctrlKey || e.metaKey || e.shiftKey) { e.preventDefault(); pick(id, e) } else open(id) };
+/* a small menu, for a right click or a tap with two fingers */
+let menu = null;
+const shutMenu = () => { if (menu) menu.remove(); menu = null };
+const choices = (x, y, l) => {
+  shutMenu(); menu = el('div', 'menu'); menu.setAttribute('role', 'menu'); l.forEach(([t, f]) => { const b = button(t, '', () => { shutMenu(); f() }); b.setAttribute('role', 'menuitem'); menu.append(b) }); document.body.append(menu);
+  menu.style.left = Math.max(6, Math.min(x, innerWidth - menu.offsetWidth - 6)) + 'px'; menu.style.top = Math.max(6, Math.min(y, innerHeight - menu.offsetHeight - 6)) + 'px'; menu.firstChild.focus();
+};
+const about = (e, id) => {
+  e.preventDefault(); const many = picks && picks.has(id) && picks.size > 1 ? [...picks] : null, x = e.clientX || e.target.getBoundingClientRect().left + 30, y = e.clientY || e.target.getBoundingClientRect().bottom;
+  choices(x, y, many ? [['Mark ' + many.length + ' letters as read', () => { mark(many, false); unpick() }], ['Mark ' + many.length + ' letters as unread', () => { mark(many, true); unpick() }]] : [['Open', () => open(id)], fresh_(id) ? ['Mark as read', () => mark([id], false)] : ['Mark as unread', () => mark([id], true)], ...(picks ? [] : [['Choose several', () => pick(id)]])]);
+};
+document.addEventListener('mousedown', e => { if (menu && !menu.contains(e.target)) shutMenu() }, true); addEventListener('blur', shutMenu); addEventListener('resize', shutMenu); rows.addEventListener('scroll', shutMenu);
+document.addEventListener('keydown', e => { if (!menu) { if (e.key === 'Escape' && picks && $('toast').hidden) { e.stopPropagation(); unpick() } return } const l = all('button', menu), i = l.indexOf(document.activeElement); if (e.key === 'Escape') shutMenu(); else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') l[(i + (e.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length].focus(); else return; e.preventDefault(); e.stopPropagation() }, true);
+$('p-read').addEventListener('click', () => { mark([...picks], false); unpick() }); $('p-unread').addEventListener('click', () => { mark([...picks], true); unpick() }); $('p-all').addEventListener('click', () => { all('.row.mail', rows).forEach(r => picks.add(r.dataset.l)); draw() }); $('p-end').addEventListener('click', unpick);
+
 const day = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return Math.round((new Date().setHours(0, 0, 0, 0) - d) / 864e5) };
 const clock = t => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const when = t => { const n = day(t), d = new Date(t); return n < 1 ? clock(t) : n < 7 ? d.toLocaleDateString('en-GB', { weekday: 'short' }) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : '2-digit' }) };
@@ -28,18 +50,20 @@ const group = (t, l) => { if (!l.length) return null; const s = el('section', 'g
 const drafts = () => Object.entries(M.kept().drafts).sort((a, b) => b[1].at - a[1].at);
 const draw = () => {
   const k = M.kept(), l = found ? found.list : inbox, waits = found ? [] : drafts(), away = new Set(waits.map(([w]) => w.slice(2)));
-  const mail = r => row(r.id, title(r), when(r.at), r.subject, (r.id === at ? 'on ' : '') + (r.fresh ? 'new ' : '') + (k.read[r.id] ? 'read' : ''), () => open(r.id)), rest = l.filter(r => !away.has(r.id)), of = (a, b) => rest.filter(r => day(r.at) >= a && day(r.at) < b).map(mail);
-  rows.replaceChildren(...[group('Waiting for your Send', waits.map(([w, d]) => d.row ? row(d.row.id, title(d.row), when(d.row.at), d.row.subject, (d.row.id === at ? 'on ' : '') + (k.read[d.row.id] ? 'read' : ''), () => open(d.row.id)) : row(w, 'To ' + (d.to.map(a => calls({ addr: a })).join(', ') || 'nobody yet'), when(d.at), d.subject, '', () => write(w)))), ...(found ? [group('', rest.map(mail))] : [group('Today', of(-9, 1)), group('Yesterday', of(1, 2)), group('Earlier this week', of(2, 7)), group('Earlier', of(7, 1e9))])].filter(Boolean));
+  const mail = r => { const b = row(r.id, title(r), when(r.at), r.subject, 'mail ' + (r.id === at ? 'on ' : '') + (r.fresh ? 'new ' : '') + (picks && picks.has(r.id) ? 'picked ' : '') + (k.read[r.id] ? 'read' : ''), e => press(r.id, e)); if (picks) b.setAttribute('aria-pressed', picks.has(r.id)); if (!r.sent) b.addEventListener('contextmenu', e => about(e, r.id)); return b }, rest = l.filter(r => !away.has(r.id)), of = (a, b) => rest.filter(r => day(r.at) >= a && day(r.at) < b).map(mail);
+  rows.replaceChildren(...[group('Waiting for your Send', waits.map(([w, d]) => d.row ? row(d.row.id, title(d.row), when(d.row.at), d.row.subject, (d.row.id === at ? 'on ' : '') + (fresh_(d.row.id) ? 'new ' : '') + (k.read[d.row.id] ? 'read' : ''), () => open(d.row.id)) : row(w, 'To ' + (d.to.map(a => calls({ addr: a })).join(', ') || 'nobody yet'), when(d.at), d.subject, '', () => write(w)))), ...(found ? [group('', rest.map(mail))] : [group('Today', of(-9, 1)), group('Yesterday', of(1, 2)), group('Earlier this week', of(2, 7)), group('Earlier', of(7, 1e9))])].filter(Boolean));
   if (found) all('h2', rows).forEach(h => h.remove());
+  rows.classList.toggle('picking', !!picks); $('picks').hidden = !picks; if (picks) { $('picked').textContent = picks.size + ' chosen'; $('p-read').disabled = $('p-unread').disabled = !picks.size } const b = desk.querySelector('.act.mark'); if (b && letter) label(b, fresh_(letter.id));
   if (more && (!found || found.page)) rows.append(button(busy === 'more' ? 'One moment…' : 'Show more', 'btn more', older));
   if (!rows.children.length) rows.append(el('p', 'found', busy ? 'One moment…' : found ? '' : 'No letters here.'));
 };
+const label = (b, no) => { const t = no ? 'Mark read' : 'Mark unread'; b.title = no ? 'Mark as read' : 'Mark as unread'; b.setAttribute('aria-label', b.title); b.replaceChildren(icon(no ? SEEN : DOT), el('span', '', t)) };   // the button on the open letter
 const trouble = t => { $('trouble').textContent = t || ''; $('trouble').hidden = !t };
 const load = () => { if (busy === 'inbox') return; busy = 'inbox'; $('again').classList.add('turn'); if (!inbox.length) draw(); M.look('', '', r => { busy = ''; $('again').classList.remove('turn'); trouble(r.problem); if (r.list) { inbox = r.list; if (!found) more = r.page } draw() }) };
 const older = () => { if (busy) return; busy = 'more'; draw(); const mine = turn; M.look(words, more, r => { busy = ''; if (mine !== turn) return; if (r.list) { const l = found ? found.list : inbox, had = new Set(l.map(x => x.id)); l.push(...r.list.filter(x => !had.has(x.id))); more = r.page; if (found) found.page = r.page } else trouble(r.problem); draw() }) };
 let soon = 0;
 const search = now => {
-  clearTimeout(soon); const v = q.value.trim(); if (v === words) return; const mine = ++turn; words = v;
+  clearTimeout(soon); const v = q.value.trim(); if (v === words) return; picks = null; const mine = ++turn; words = v;
   if (!v) { found = null; more = ''; $('found').hidden = true; load(); draw(); return }
   soon = setTimeout(() => { $('found').hidden = false; $('found').textContent = 'Looking…'; M.look(v, '', r => { if (mine !== turn) return; trouble(r.list ? '' : r.problem); found = r.list ? r : { list: [], page: '' }; more = found.page; const n = found.list.length; $('found').textContent = r.list ? n ? n + (r.page ? ' or more' : '') + (n === 1 ? ' letter' : ' letters') + ' with “' + v + '”' : 'No letter has “' + v + '” in it' : ''; draw() }) }, now ? 0 : 500);
 };
@@ -68,6 +92,7 @@ const show = (l, far) => {
   const note = el('div', 'note'); note.append(el('p', 'said', read ? read.said : ''), el('p', 'why', read ? read.why : '')); if (!l.sent) sheet.append(shut, note); else inn.style.borderRadius = '3px';
   const acts = el('div', 'acts'), act = (d, t, f) => { const b = button('', 'act', f); b.title = t; b.setAttribute('aria-label', t); b.append(icon(d), el('span', '', t)); return b };
   if (!l.sent) acts.append(act(ANSWER, 'Answer', () => { if (!M.kept().drafts[dkey]) M.answer(l, { text: M.sign() ? '\n\n' + M.sign() : '', by: OWN, note: elsewhere(l) }); show(l, far); draw(); const w = desk.querySelector('.ans textarea'); w.focus(); w.setSelectionRange(0, 0); w.closest('.ans').scrollIntoView({ block: 'end' }) }));
+  if (!l.sent) { const b = act(DOT, 'Mark unread', () => mark([l.id], !fresh_(l.id))); b.classList.add('mark'); label(b, still === l.id); acts.append(b) }
   acts.append(act(BIN, 'Bin', () => bin(l))); inn.append(acts, el('h2', '', l.subject || 'No subject'));
   const from = el('p', 'from'); from.append(el('b', '', l.sent ? 'You' : l.name || l.addr), ' ' + (l.name || l.sent ? l.addr : '') + ', ' + whenLong(l.at)); if (!l.known && !l.sent && M.isMail(l.addr)) from.append(button('Keep in Carnet', 'keepit', e => { const r = C.put({ name: l.name || l.addr, emails: [l.addr] }); toast(r.bad ? 'Not saved: ' + r.bad : calls(l) + ' is in Carnet now.'); if (!r.bad) e.target.remove() })); inn.append(from);
   const others = l.to.concat(l.cc).filter(p => p.addr.toLowerCase() !== M.state().who.toLowerCase()); if (others.length) inn.append(el('p', 'tos', (l.sent ? 'To ' : 'Also to ') + others.slice(0, 12).map(calls).join(', ') + (others.length > 12 ? ' and ' + (others.length - 12) + ' more' : '')));
@@ -81,12 +106,12 @@ const show = (l, far) => {
   desk.replaceChildren(a); all('textarea', desk).forEach(grow);
 };
 const elsewhere = l => l.reply.length && l.reply[0].addr.toLowerCase() !== l.addr.toLowerCase() ? 'This answer goes to ' + l.reply[0].addr + ', another address than the letter came from.' : '';
-const open = (id, end) => {
+const open = (id, end, keep) => {   // keep: it was marked unread while it was open, and only moves to another window
   if (key && key !== 'r:' + id) empty(key);
-  if (screen() !== 'Letters') go('Letters'); $('toast').hidden = true; at = id; letter = null; key = ''; const r = (found ? found.list : inbox).find(x => x.id === id); draw(); const on = rows.querySelector('.row.on'); if (on) on.scrollIntoView({ block: 'nearest' }); desk.replaceChildren(el('p', 'wait', 'One moment…')); desk.scrollTop = 0;
+  if (screen() !== 'Letters') go('Letters'); $('toast').hidden = true; at = id; letter = null; key = ''; still = keep ? id : ''; const r = (found ? found.list : inbox).find(x => x.id === id); draw(); const on = rows.querySelector('.row.on'); if (on) on.scrollIntoView({ block: 'nearest' }); desk.replaceChildren(el('p', 'wait', 'One moment…')); desk.scrollTop = 0;
   M.letter(id, l => {
     if (at !== id) return; if (l.problem) { desk.replaceChildren(el('p', 'wait', l.problem)); return } letter = l; if (r) l.fresh = r.fresh; show(l); if (l.far.length && M.kept().pictures) pictures(l); if (end) { const w = desk.querySelector('.ans'); if (w) w.scrollIntoView({ block: 'end' }) }
-    if (l.fresh || !r) { M.opened(id); [inbox, found ? found.list : []].forEach(x => x.forEach(y => { if (y.id === id) y.fresh = false })); draw() }
+    if (still === id) l.fresh = true; else if (l.fresh || !r) M.opened(id)
   });
 };
 const pictures = l => { const b = desk.querySelector('.far button'); if (b) { b.disabled = true; b.textContent = 'One moment…' } M.far(l.id, r => { if (letter !== l) return; if (r.pictures) { const s = desk.scrollTop; flush(); show(l, r.pictures); desk.scrollTop = s } else toast(r.problem) }) };
@@ -148,7 +173,7 @@ addEventListener('resize', () => all('textarea').forEach(grow));
 window.Pli = {
   shown() { if (screen() === 'Letters') { draw(); load() } else if (screen() === 'Settings') settings(); else people() },
   came(r) { inbox = r.list; if (!found) more = r.page; trouble(r.problem); if (screen() === 'Letters') draw() },
-  open(id, end) { flush(); open(id, end) }, write(k) { write(k) }, find(w) { flush(); go('Letters'); q.value = w; words = null; search(true) },
+  open(id, end, keep) { flush(); open(id, end, keep) }, marked: marked, again: load, still() { return !!at && still === at }, write(k) { write(k) }, find(w) { flush(); go('Letters'); q.value = w; words = null; search(true) },
   notes() { if (screen() !== 'Letters') return; draw(); const n = letter && M.kept().read[letter.id], a = desk.querySelector('.letter'); if (n && a && !a.classList.contains('read')) { a.querySelector('.said').textContent = n.said; a.querySelector('.why').textContent = n.why; a.classList.add('read') } },
   now() { return screen() === 'Letters' ? at : '' }, draft() { return screen() === 'New letter' ? nkey : screen() === 'Letters' ? key : '' },
   renew(k) { dirty = ''; if (k === nkey) write(k); else if (letter && k === 'r:' + letter.id) { show(letter); const w = desk.querySelector('.ans'); if (w) w.scrollIntoView({ block: 'end' }) } draw() },

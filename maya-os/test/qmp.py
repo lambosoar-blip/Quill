@@ -1,4 +1,4 @@
-"""Presses keys, moves the mouse and takes pictures in the pretend Mac. qmp.py <folder> shot a.png | type "text" | key ret | click x y | right x y | move x y | drag x y x y | quit"""
+"""Presses keys, moves the mouse and takes pictures in the pretend Mac. qmp.py <folder> shot a.png | type "text" | key ret | click x y | right x y | move x y | drag x y x y | plug drive | unplug drive | quit"""
 import json, os, socket, sys, time
 from PIL import Image
 D, do, *a = sys.argv[1:]
@@ -27,4 +27,6 @@ elif do in ('click', 'right', 'move', 'drag'):   # drag x y x y
     if do == 'drag':
         for n in range(1, 9): go(*(int(a[k]) + (int(a[k + 2]) - int(a[k])) * n // 8 for k in (0, 1)))
     if do != 'move': press(False)
+elif do == 'plug': print(cmd('device_add', driver='usb-storage', drive=a[0], id='p' + a[0], removable=True))
+elif do == 'unplug': print(cmd('device_del', id='p' + a[0]))
 else: print(cmd(do))

@@ -22,6 +22,7 @@ function folder(p) { return p.split('/').slice(0, -1).join('/'); }
 function called(p) { return p ? name(p) : 'My files'; }
 function names(l) { return l.length === 1 ? '\u201c' + name(l[0]) + '\u201d' : l.length + ' items'; }
 OS.drivePane = function () { watched = ''; at = ''; P.way('docs', null); return shelfPane(); };
+OS.fileNote = function (t, back) { note(t, back); };
 OS.browse = function (p, said) { browse(p); if (said) note(said); }; OS.show = function (p, text, said) { show(p, text, said); };
 // An empty page for one file, with its trail above: for the kinds that opens.js draws.
 OS.leaf = function (path) { var d = shelfPane(), page = el('div'); page.id = 'page'; watched = path; at = folder(path); trail(path); d.appendChild(page); return page; };
@@ -162,9 +163,9 @@ function menu(e, f) {
   if (bin) return OS.menu(e.clientX, e.clientY, l.length ? [one && ['Open', function () { open(one); }], ['Put back', function () { change({ do: 'put_back', paths: l.map(function (x) { return x.path; }) }, function (m) { return m.length === 1 ? names(m) + ' is back in ' + called(folder(m[0])) + '.' : m.length + ' items are back where they were.'; }); }, at !== 'Bin'], '-', ['Copy', function () { take('copy', l); }]] : [['Select all', all, !list.length]]);
   var pasteTo = inTo ? one.path : at, fresh = ['New folder', newFolder, closed], glue = [inTo && clip ? 'Paste into \u201c' + one.name.slice(0, 24) + (one.name.length > 24 ? '\u2026' : '') + '\u201d' : 'Paste', function () { paste(pasteTo); }, !clip || !inTo && closed];
   if (!l.length) return OS.menu(e.clientX, e.clientY, [fresh, glue, '-', ['Select all', all, !list.length], ['Sort by\u2026', function () { sorts(e.clientX, e.clientY); }]]);
-  OS.menu(e.clientX, e.clientY, [l.length > 1 && l.length + ' selected', one && ['Open', function () { open(one); }], one && OS.canChoose(one) && ['Open with\u2026', function () { OS.openWith(one, e.clientX, e.clientY, open); }], one && words && ['Show in its folder', function () { var p = one.path; browse(folder(p)); again([p]); }], '-',
+  OS.menu(e.clientX, e.clientY, [l.length > 1 && l.length + ' selected', one && ['Open', function () { open(one); }], l.some(OS.attach.good) && ['Ask Maya about ' + (one ? 'it' : 'them'), function () { OS.attach.add(l); }], one && OS.canChoose(one) && ['Open with\u2026', function () { OS.openWith(one, e.clientX, e.clientY, open); }], one && words && ['Show in its folder', function () { var p = one.path; browse(folder(p)); again([p]); }], '-',
     one && ['Rename', function () { rename(one); }, stay], ['Duplicate', function () { change({ do: 'copy', paths: l.map(function (x) { return x.path; }) }); }, stay || !words && closed], '-',
-    ['Copy', function () { take('copy', l); }], ['Cut', function () { take('move', l); }, stay], glue, '-', fresh, ['Send to Google Drive', function () { toDrive(l); }, dirs], '-', ['Put in the bin', function () { toBin(l); }, stay]]);
+    ['Copy', function () { take('copy', l); }], ['Cut', function () { take('move', l); }, stay], glue, '-', fresh, ['Send to Google Drive', function () { toDrive(l); }, dirs], OS.backup.menu(l), '-', ['Put in the bin', function () { toBin(l); }, stay]]);
 }
 function all() { pick(list.map(function (f) { return f.path; })); }
 document.addEventListener('keydown', function (e) {   // the keys of a Mac, while the list is in use
@@ -179,20 +180,20 @@ document.addEventListener('keydown', function (e) {   // the keys of a Mac, whil
   else return; e.preventDefault();
 });
 
-// ---------------------------------------------------------------- dragging: onto a folder, a part of the path at the top, the bin or the Drive
+// ---------------------------------------------------------------- dragging: onto a folder, a part of the path at the top, the bin, the Drive, or the chat
 function grab(e, f) { if (e.button || f.stays || /^Bin(\/|$)/.test(at) && !words || e.ctrlKey || e.shiftKey || e.metaKey) return; drag = { f: f, x: e.clientX, y: e.clientY, ghost: null, to: null }; }
 function target(e) { var n = document.elementFromPoint(e.clientX, e.clientY); while (n && n.into === undefined && n !== document.body) n = n.parentNode; return n && n.into !== undefined && n.into !== null ? n : null; }
-function fits(t) { return t && (t.into === '@drive' ? !picked().some(function (f) { return f.kind === 'folder'; }) : t.into !== 'Maya' && !/^Maya\//.test(t.into) && picked().every(function (f) { return t.into !== f.path && t.into.indexOf(f.path + '/') !== 0 && t.into !== folder(f.path); })); }
+function fits(t) { return t && (t.into === '@maya' ? picked().some(OS.attach.good) : t.into === '@drive' ? !picked().some(function (f) { return f.kind === 'folder'; }) : t.into !== 'Maya' && !/^Maya\//.test(t.into) && picked().every(function (f) { return t.into !== f.path && t.into.indexOf(f.path + '/') !== 0 && t.into !== folder(f.path); })); }
 document.addEventListener('pointermove', function (e) {
   if (!drag) return; if (!(e.buttons & 1)) return drop(null);
   if (!drag.ghost) { if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 8) return; if (!chosen[drag.f.path]) pick([drag.f.path]); drag.ghost = el('div', 'ghost'); document.body.appendChild(drag.ghost); document.documentElement.classList.add('dragging'); drag.roll = setInterval(roll, 40); }
   drag.px = e.clientX; drag.py = e.clientY; var t = target(e); if (!fits(t)) t = null; if (drag.to && drag.to !== t) drag.to.classList.remove('drop'); if (t) t.classList.add('drop'); drag.to = t; drag.copy = e.ctrlKey || e.metaKey;
-  drag.ghost.textContent = names(Object.keys(chosen)) + (t ? t.into === '@drive' ? ' \u2192 Google Drive' : (drag.copy && t.into !== 'Bin' ? ' \u2192 copy to ' : ' \u2192 ') + called(t.into) : ''); drag.ghost.style.transform = 'translate(' + (e.clientX + 14) + 'px,' + (e.clientY + 12) + 'px)';
+  drag.ghost.textContent = names(Object.keys(chosen)) + (t ? t.into === '@maya' ? ' \u2192 show Maya' : t.into === '@drive' ? ' \u2192 Google Drive' : (drag.copy && t.into !== 'Bin' ? ' \u2192 copy to ' : ' \u2192 ') + called(t.into) : ''); drag.ghost.style.transform = 'translate(' + (e.clientX + 14) + 'px,' + (e.clientY + 12) + 'px)';
 });
 function roll() { var s = $('shelf'); if (!drag || !s) return; var r = s.getBoundingClientRect(); if (drag.px > r.left && drag.py < r.top + 36 && drag.py > r.top - 30) s.scrollTop -= 12; else if (drag.px > r.left && drag.py > r.bottom - 36) s.scrollTop += 12; }
 function drop(to) {
   var d = drag; drag = null; if (!d || !d.ghost) return; clearInterval(d.roll); d.ghost.remove(); document.documentElement.classList.remove('dragging'); if (d.to) d.to.classList.remove('drop'); dragged = Date.now();
-  if (!to) return; var l = picked(); if (to.into === '@drive') toDrive(l); else if (to.into === 'Bin') toBin(l); else put(d.copy ? 'copy' : 'move', l.map(function (f) { return f.path; }), to.into);
+  if (!to) return; var l = picked(); if (to.into === '@maya') OS.attach.add(l); else if (to.into === '@drive') toDrive(l); else if (to.into === 'Bin') toBin(l); else put(d.copy ? 'copy' : 'move', l.map(function (f) { return f.path; }), to.into);
 }
 document.addEventListener('pointerup', function () { if (drag) drop(drag.to); }); document.addEventListener('pointercancel', function () { drop(null); });
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && drag && drag.ghost) { e.preventDefault(); e.stopPropagation(); drop(null); } }, true);
@@ -214,7 +215,7 @@ OS.on('arrived', function (a) {   // what was fetched in the browser: music and 
   OS.post('notify', ['In ' + a.where, (names.length === 1 ? names[0] + ' has arrived.' : names.length + ' files have arrived: ' + names.slice(0, 3).join(', ') + (names.length > 3 ? '\u2026' : '')) + ' Click here to ' + (names.length === 1 ? 'open it.' : 'see them.'), true, { file: names.length === 1 ? a.where + '/' + names[0] : a.where, how: 'open' }]);
 });
 OS.on('show', function (w) {   // another program asks for it, or a message was clicked
-  if (document.body.classList.contains('cinema')) OS.player.full(false); if (w.app) return OS.openApp(w.app); if (w.file == null) return;
+  if (document.body.classList.contains('cinema')) OS.player.full(false); if (w.backup) return OS.backup.open(); if (w.stick) return OS.showStick(); if (w.app) return OS.openApp(w.app); if (w.file == null) return;
   if (w.how === 'show') return OS.reveal(w.file); var f = OS.ask('about', [w.file]); if (!f || f.kind === 'folder') browse(f ? w.file : ''); else OS.openFile(f);
 });
 OS.on('documents', function (w) {
