@@ -1,18 +1,15 @@
 {
- "version": "1.7.7",
+ "version": "1.7.8",
  "words": [
-  "A guard outside Maya: when she hangs, she is started again by herself, writes down where she was stuck, and the browser and everything else stays open",
-  "The part with your files is checked before it opens, and repaired as a whole when the stick has damage. Nothing is changed before the repair was tried out in memory, and you read what was found",
-  "The power button always switches off, also when Maya hangs. Control, Alt and Delete brings a small window to start her again",
-  "One damaged spot in Maya OS\u2019s own part no longer stops everything at once",
-  "What Haiku has cost: in all, this month and last month, and what is left of your credit",
-  "Maya can read new letters in Pli as they come, when you switch that on there. They stay unread",
-  "The number of unread letters on Pli\u2019s icon",
-  "Click on the time for the date",
-  "The first start of a new stick goes step by step: the internet first, then the browser with a bar that shows how far it is, and only then the key"
+  "Show Maya a file with the + beside the message box: photos, scanned papers, PDF, Word, text. You can also drag it from Documents onto the chat, or right-click it. Above the box you see where it goes, Google or Anthropic, and the file stays where it is",
+  "Your notes are the same here and on your iPhone, both ways, when the two are in sync. If you change the same card on both, both are kept",
+  "Your texts in Quill can be the same on both too. Switch it on once in Settings, under Together with the iPhone, and choose which ones. A text that is open never changes under your hands, and a text that you changed on both is kept twice",
+  "What an iPhone version replaces is kept for 30 days, in Maya / Earlier versions. What you delete on the iPhone goes into the bin here",
+  "The Update page looks for the newest version each time you open it, and its message no longer lies over the button",
+  "Everything from 1.7.5 to 1.7.7 is in it too, if you have not installed those"
  ],
- "file": "maya-update-1.7.7.tar.gz",
- "size": 13008322,
- "sha256": "749d092d24265bd622108025bf2a4944733115b775063a46b344c63a582feb4d",
- "seal": "xxc80rb6BTqGffc9Qx/7HYjCkexIvvYQHz47tCnbuG7aJjT3Goo4DK4F/0FlMERfkilGHMKetuqr/QZZ+qnsBg=="
+ "file": "maya-update-1.7.8.tar.gz",
+ "size": 13032656,
+ "sha256": "f3a55fc27a0de2596e893660e88c62db67250bfa8b24c5b0c6bc7d7296146f76",
+ "seal": "VJGQmzKrHLZekWB+TdfJARY2X2onsArjwZp6hYOoQ+VScKcvZhh+mhz9MUaIGvLOvc6HfG87rHQfeeeVEbiJDw=="
 }
