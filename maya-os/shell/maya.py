@@ -249,7 +249,7 @@ class Maya:
         """Two fingers apart on a trackpad would make all of her page larger, her face out of view, and hard to bring back. So these pages don't hear it."""
         def deaf(w, *a):
             for x in (w.get_window(), w.get_toplevel().get_window()):
-                if x: x.set_events(x.get_events() & ~Gdk.EventMask.TOUCHPAD_GESTURE_MASK)
+                if x: x.set_events(Gdk.EventMask(int(x.get_events()) & ~int(Gdk.EventMask.TOUCHPAD_GESTURE_MASK)))
         v.connect_after('realize', deaf); v.connect_after('map', deaf)
     def create(self, v, action):
         u = action.get_request().get_uri() or ''; n = u.rpartition('#')[2]

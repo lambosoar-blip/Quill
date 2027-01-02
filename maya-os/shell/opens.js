@@ -19,7 +19,7 @@ OS.kindOf = function (f) { var k = KINDS[end(f.name)]; return f.kind === 'folder
 function choices(n) { var k = KINDS[end(n)]; return k ? [k.app].concat(k.also) : ['text', 'web']; }
 function usual(f) { var e = end(f.name), k = KINDS[e]; if (/^Maya\//.test(f.path)) return k && k.app !== 'here' && k.app !== 'player' ? 'text' : k ? k.app : 'none'; return always[e] && choices(f.name).indexOf(always[e]) >= 0 ? always[e] : k ? k.app : 'none'; }
 var DO = {
-  web: function (f) { OS.post('webFile', [f.path]); }, quill: function (f) { OS.openInQuill(f.path); }, player: function (f) { OS.playFile(f.path); },
+  web: function (f) { OS.post('webFile', [f.path]); }, quill: function (f) { OS.openQuill(f.path); }, player: function (f) { OS.playFile(f.path); },
   here: function (f) { OS.show(f.path); }, text: function (f) { OS.show(f.path, true); }, sheet: sheet, code: code, zip: zip, slides: slides, none: none
 };
 // way: how to come back to the list from which the user opened it, see P.way in os.js. Without one, closing just closes.

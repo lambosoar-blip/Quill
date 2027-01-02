@@ -73,7 +73,7 @@ function leave() { return keepAll().then(function () { tabs.forEach(function (t)
 function openQuill(path) { function go() { if (path) open(path); } if (area) go(); else if (path) after.push(go); P.open('quill', 'Quill', function (p) { make(p.body); }, true); setTimeout(focus, 60); }
 OS.windows.can('quill', 'Quill', { make: make, leave: leave });
 OS.app({ id: 'quill', name: 'Quill', icon: 'quill', open: function () { openQuill(); } });
-OS.openInQuill = openQuill;
+OS.openQuill = openQuill;
 OS.on('quill', function (a) { tabs.forEach(function (t) { var q = page(t); if (q) q.got(a[0], a[1]); }); });
 OS.on('pdf', function (name) { var q = page(paper) || page(front); if (q) q.printed(name); paper = null; });
 OS.beforeLeaving = keepAll;
