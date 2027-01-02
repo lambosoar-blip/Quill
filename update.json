@@ -1,15 +1,21 @@
 {
- "version": "1.7.8",
+ "version": "1.8",
  "words": [
-  "Show Maya a file with the + beside the message box: photos, scanned papers, PDF, Word, text. You can also drag it from Documents onto the chat, or right-click it. Above the box you see where it goes, Google or Anthropic, and the file stays where it is",
-  "Your notes are the same here and on your iPhone, both ways, when the two are in sync. If you change the same card on both, both are kept",
-  "Your texts in Quill can be the same on both too. Switch it on once in Settings, under Together with the iPhone, and choose which ones. A text that is open never changes under your hands, and a text that you changed on both is kept twice",
-  "What an iPhone version replaces is kept for 30 days, in Maya / Earlier versions. What you delete on the iPhone goes into the bin here",
-  "The Update page looks for the newest version each time you open it, and its message no longer lies over the button",
-  "Everything from 1.7.5 to 1.7.7 is in it too, if you have not installed those"
+  "Vital backup: your texts in Documents and Maya\u2019s own memory, notes and settings go to your Google Drive every day, locked with a password of your own. On a new stick, or for one file you lost, bring them back. Switch it on in Settings",
+  "Move to a bigger stick: plug in a larger one, and Maya copies herself and all your files to it. The old stick stays as it is. It is behind the little stick at the top right, and she warns you before the stick is full",
+  "Quill keeps up to five texts open, each in its own tab. They are all back after a restart, also what you had not saved yet",
+  "Quill, Easel and Pli can have a window of their own, and go beside Maya on half the screen. Closing it puts the app back into Maya",
+  "Pin a note and it stays at the right of the home screen, where you can write on it. Closing it puts it back into Notes",
+  "Dock: Notes and Carnet are in it. Drag to put it in order, drag in from Apps, drag out. Right-click it for its size and whether it is always shown, or ask Maya",
+  "Apps are square now, fifteen to a page, with arrows. Drag them to where you want them; right-click one to hide it, or to delete one that you added",
+  "The switches for sync with the iPhone are in Notes and in Quill now. Sync is also more reliable when a line is slow or the iPhone falls asleep",
+  "Ask a chatbot: take a question with a text to ChatGPT, DeepSeek or Claude on their own site, and bring the answer back to Maya. You paste and send there yourself",
+  "Trackpad and mouse have settings of their own: speed, tapping, direction of scrolling, buttons for the left hand",
+  "With a trackpad: three fingers up for the dock, down for home, sideways for the next window. In the browser two fingers sideways go back and forward, and pinching makes a page larger",
+  "Everything from 1.7.5 to 1.7.8 is in it too, if you have not installed those"
  ],
- "file": "maya-update-1.7.8.tar.gz",
- "size": 13032656,
- "sha256": "f3a55fc27a0de2596e893660e88c62db67250bfa8b24c5b0c6bc7d7296146f76",
- "seal": "VJGQmzKrHLZekWB+TdfJARY2X2onsArjwZp6hYOoQ+VScKcvZhh+mhz9MUaIGvLOvc6HfG87rHQfeeeVEbiJDw=="
+ "file": "maya-update-1.8.tar.gz",
+ "size": 13090389,
+ "sha256": "65c346d43c7df3f7944588b102426a3ca3c51e5a32159ab4d8578b6b05fa8aac",
+ "seal": "KRlCHZPNqG28+I9lkEOAWafDQgRh40Cw4+NEdb/UDVsh5NgtOE20fXNAioVL7G82ynKwG5gJkZ3UrvF/wKdkDw=="
 }
