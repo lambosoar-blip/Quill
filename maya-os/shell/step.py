@@ -23,7 +23,7 @@ def put(name_, value):
     except OSError as e: return 'the stick is full.' if e.errno in (28, 122) else f'{e.strerror}.'
 def clear():
     for p in m.HERS.glob('step-*.json'):
-        if p.name != 'step-state.json': p.unlink(missing_ok=True)
+        if p.name not in ('step-state.json', 'step-wants.json'): p.unlink(missing_ok=True)
     return ''
 def send(url, body, auth):
     """A novel on a slow line takes its time, so there is more patience here than for the conversation."""

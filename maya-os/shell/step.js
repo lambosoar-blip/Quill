@@ -5,7 +5,7 @@
 'use strict';
 var P = OS.panes, el = P.el, button = P.button, $ = function (id) { return document.getElementById(id); };
 var wants = { s: true, q: false }; try { wants = Object.assign(wants, JSON.parse(OS.ask('read', ['step-wants.json'])) || {}); } catch (e) {}
-var main = { on: false, code: '', last: 0 }, shown = true, lastRun = 0, soon = 0, started = null, turn = 0, all = [], marks = {}, waits = {}, allowed = {}, step = null;
+var main = { on: false, code: '', last: 0 }, shown = true, lastRun = 0, soon = 0, turn = 0, all = [], marks = {}, waits = {}, allowed = {}, step = null;
 function hand(name, args) { return new Promise(function (done, fail) { OS.hand(name, args || {}, function (r) { if (r === null && !/^(stepGet|textRead)$/.test(name)) fail(new Error(name + ': no answer')); else done(r); }); }); }
 function easy(act) { return function () { var a = arguments, done = a[a.length - 1], r = function () { done(act.apply(null, a)); }; if (++turn % 8) r(); else setTimeout(r, 0); }; }   // so that the page lives on while a novel is locked
 
@@ -92,26 +92,25 @@ function said(x) {
   return { new: n + ' came from your iPhone.', gone: n + ' was removed on your iPhone, so it is ' + (x.kind === 'q' ? 'in the bin here.' : 'gone here too.'), stays: n + ' was removed on one device and changed on the other, so it stays.', both: n + ' was changed on both devices. Both versions are kept. The other one is \u201c' + x.copy + '\u201d.', big: n + ' is too big to travel (more than 4 MB). It stays on ' + place + '.', full: 'There is no room left for ' + n + ' in the shared copy. It stays on ' + place + '.' }[x.what] || '';
 }
 function begin() {
-  return started = started || hand('stepGet', { name: 'state' }).then(function (s) {
-    var text = s ? JSON.stringify(s) : '';
-    step = MayaStep.create({
+  if (!step) {
+    step = MayaStep.keeper({
       address: OS.env.sync || '', by: 'computer', kinds: { s: OS.stickies.step, q: texts }, on: function (k) { return wants[k]; }, now: Date.now, dice: function (n) { return host.dice(n); }, log: function (l) { OS.post('log', [String(l)]); },
       hmac: function (key, code, t, done) { done(host.hmac(key || '', code || '', t)); }, lock: easy(function (enc, mac, id, w) { return host.lock(enc, mac, id, w); }), unlock: easy(function (enc, mac, id, b) { return host.unlock(enc, mac, id, b); }),
       send: function (url, body, auth, done) { OS.hand('stepSend', { url: url, body: body, auth: auth }, function (r) { r = r || [0, '']; done(r[0], r[1]); }); },
-      load: function () { return text; }, save: function (t) { return hand('stepPut', { name: 'state', value: JSON.parse(t) }).then(check); },
+      open: function () { return hand('stepGet', { name: 'state' }).then(function (s) { return s ? JSON.stringify(s) : ''; }); }, still: 240000, save: function (t) { return hand('stepPut', { name: 'state', value: JSON.parse(t) }).then(check); },
       shelf: { get: function (n) { return hand('stepGet', { name: n }); }, put: function (n, v) { return hand('stepPut', { name: n, value: v }).then(check); }, clear: function () { return hand('stepClear'); } },
       changed: function () { if (main.seen) draw(); }, tell: function (x) { if (/both|big|full/.test(x.what)) OS.post('notify', ['Maya', said(x)]); }
     });
-    return step;
-  });
+  }
+  return step.ready().catch(function (e) { OS.post('log', ['step: ' + e]); }); // then the round says what is wrong, and tries again
 }
 function check(bad) { if (bad) throw new Error(bad); }
-function run() { clearTimeout(soon); soon = 0; lastRun = Date.now(); if (!main.on && !started) return Promise.resolve(); return begin().then(function () { step.follow(main.on ? main.code : '', main.last); return step.cycle(); }).then(draw, function (e) { OS.post('log', ['step: ' + e]); }); }
+function run() { clearTimeout(soon); soon = 0; lastRun = Date.now(); if (!main.on && !step) return Promise.resolve(); return begin().then(function () { step.follow(main.on ? main.code : '', main.last); return step.cycle(); }).then(draw, function (e) { OS.post('log', ['step: ' + e]); }); }
 setInterval(function () { if (main.on && Date.now() - lastRun > (shown ? 45000 : 300000)) run(); held(); }, 5000);
 OS.also(function (s) { var was = main; main = { on: !!(s.sync && s.sync.on), code: s.sync && s.sync.code || '', last: s.sync && s.sync.last || 0, seen: was.seen }; if (main.on !== was.on || main.code !== was.code) setTimeout(run, 300); });
 OS.step = {
   run: run, wants: wants, wrote: function () { if (!main.on) return; clearTimeout(soon); soon = setTimeout(run, 2500); }, removed: function (id) { if (step) step.removed('s', id); this.wrote(); }, state: function () { return step && step.state(); }, inside: function () { return step; },
-  seen: function (yes) { if (yes && !shown && main.on) setTimeout(run, 800); shown = yes; }, erase: function (then) { if (step && step.state().on) step.erase(function (ok) { if (ok === false) OS.post('notify', ['Maya', 'The shared notes and texts could not be erased just now. Please try again.']); else then(); }); else then(); },
+  seen: function (yes) { if (yes && !shown && main.on) { if (step) step.wake(20000); setTimeout(run, 800); } shown = yes; }, erase: function (then) { if (step && step.state().on) step.erase(function (ok) { if (ok === false) OS.post('notify', ['Maya', 'The shared notes and texts could not be erased just now. Please try again.']); else then(); }); else then(); },
   on: function (k) { return main.on && wants[k]; }, toPage: toPage, toFile: toFile
 };
 
@@ -124,7 +123,7 @@ function want(k, yes) { if (k === 'q' && yes && !wants.q) { ticks.q.checked = fa
 // Every text of the computer, with a tick for those that were written in Quill. What has no tick stays as it is, here and there.
 function choose(first) {
   pick.textContent = ''; pick.appendChild(el('p', 'small', 'Looking for your texts\u2026'));
-  Promise.all([begin(), hand('textChoices')]).then(function (r) {
+  Promise.all([begin().then(function () { return step.ready(); }), hand('textChoices')]).then(function (r) {
     var l = r[1], box = el('div', 'text-list'); pick.textContent = '';
     pick.appendChild(el('p', 'small', (first ? 'These texts will be the same on both devices. Ticked are those that were written in Quill. ' : '') + 'A text without a tick stays as it is on each device. They travel locked, and Maya reads one only when you ask her.'));
     l.forEach(function (t) { var a = el('label', 'check'), i = el('input'), of = t.id && step.of('q', t.id); i.type = 'checkbox'; i.checked = of && of.out ? false : first ? t.quill : !!t.id; t.box = i; a.appendChild(i); a.appendChild(el('b', '', t.name)); a.appendChild(el('span', '', t.folder)); box.appendChild(a); });
