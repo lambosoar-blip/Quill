@@ -130,7 +130,7 @@ function state(k) {   // how it stands, in a few words
   return n + (k === 's' ? n === 1 ? ' note' : ' notes' : n === 1 ? ' text' : ' texts') + ' in step, ' + when(s.last).replace('Today', 'today') + '.' + (h.length ? ' Waiting: ' + h.map(function (x) { return '\u201c' + (x.title || 'a note') + '\u201d'; }).join(', ') + '.' : '');
 }
 function line(k, box) {   // one line for the place where the things are
-  if (!main.on) { box.appendChild(document.createTextNode(k === 's' ? 'These notes are only on this computer. ' : 'These texts are only on this computer. ')); box.appendChild(button('Have them on your iPhone too', 'link', toSettings)); return; }
+  if (!main.on) { box.appendChild(document.createTextNode(k === 's' ? 'These notes are only on this computer. ' : 'These texts are only on this computer. ')); box.appendChild(button('Have them on your iPhone too', 'link', toSettings)); box.appendChild(document.createTextNode('. ')); return; }
   box.appendChild(tick(k, 'The same on my iPhone')); box.appendChild(el('span', 'state', ' ' + state(k)));
 }
 // What Quill shows at the right of its bar for the text that is open.

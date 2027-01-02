@@ -9,7 +9,7 @@ from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk, WebKit2
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import backup, bluetooth, desk, drive, ear, edge, github, hands, mail, keyboards, media, move, papers, pictures, power, screen, size, step, studio, updates
+import backup, bluetooth, desk, drive, ear, edge, github, hands, mail, keyboards, media, move, papers, pictures, pointer, power, screen, size, step, studio, updates
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path(os.environ.get('MAYA_FILES') or pathlib.Path.home()).resolve()
@@ -209,7 +209,7 @@ class Pulse:
 
 class Maya:
     def __init__(self):
-        hands.m = bluetooth.m = ear.m = pictures.m = media.m = drive.m = mail.m = papers.m = desk.m = step.m = backup.m = move.m = sys.modules[__name__]; bluetooth.tell = ear.tell = media.tell = drive.tell = backup.tell = self.later
+        hands.m = bluetooth.m = ear.m = pictures.m = media.m = drive.m = mail.m = papers.m = desk.m = step.m = backup.m = move.m = pointer.m = sys.modules[__name__]; bluetooth.tell = ear.tell = media.tell = drive.tell = backup.tell = self.later
         self.http = threading.BoundedSemaphore(8)
         self.voice = self.warm = None; self.speaking = ''; self.loaded = False; self.active = True; self.net = self.cell = None; self.crashes = 0
         HERS.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -236,7 +236,7 @@ class Maya:
         self.pulse = Pulse(self)
         w.add(v); w.connect('notify::is-active', self.focus); w.connect('delete-event', lambda *a: True)
         w.show_all(); w.fullscreen(); Maya.me = self; self.fit(); w.get_screen().connect('size-changed', lambda *a: self.fit()); self.open_page()
-        self.edge = edge.Edge(self); self.arrivals = media.Watch(); desk.begin()
+        self.edge = edge.Edge(self); self.arrivals = media.Watch(); desk.begin(); pointer.begin(self.gesture)
         GLib.timeout_add_seconds(30, self.tick); GLib.timeout_add_seconds(5, self.watch)
 
     def fit(self, n=None):
@@ -261,6 +261,12 @@ class Maya:
         if w: GLib.idle_add(lambda: w.destroy() and False)
     def do_windowFront(self, n):
         if n in self.beside: self.edge.hide(); self.beside[n].present_with_time(Gdk.CURRENT_TIME)
+    def gesture(self, what):   # three fingers on a trackpad (pointer.py)
+        if self.moving or not self.loaded: return
+        if what == 'up': self.edge.call()
+        elif what == 'down' and self.edge.on and self.edge.kind == 'dock': self.edge.hide()
+        elif what == 'down': self.edge.home()
+        else: self.edge.hide(); self.background(hands.other_window, 1 if what == 'left' else -1)
     def do_snap(self, which, how): self.background(hands.snap, which, how)
     def open_page(self):
         for n in list(self.beside): self.do_windowGone(n)
@@ -370,7 +376,7 @@ class Maya:
         if self.closed: return ''
         try: keep(self.path(name), text); return ''
         except OSError as e: return 'the stick is full.' if e.errno in (28, 122) else f'{e.strerror}.'
-    def ask_copy(self, text): c = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD); c.set_text(str(text)[:2000], -1); return True
+    def ask_copy(self, text): c = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD); c.set_text(str(text)[:30000], -1); return True
     def ask_hmac(self, key, code, text): return seal(bytes.fromhex(key) if key else code.encode(), text.encode()).hex()
     def ask_lock(self, enc, mac, ident, words): return lock(bytes.fromhex(enc), bytes.fromhex(mac), ident, words)
     def ask_unlock(self, enc, mac, ident, blob): return unlock(bytes.fromhex(enc), bytes.fromhex(mac), ident, blob)
@@ -564,7 +570,7 @@ class Maya:
             self.later('OS.got', 'quill', [ident, r])
         self.background(go)
     HANDS = {'stepGet': lambda name: step.get(name), 'stepPut': lambda name, value: step.put(name, value), 'stepClear': step.clear, 'stepSend': step.send, 'texts': step.texts, 'textRead': step.read, 'textWrite': step.write, 'textRemove': step.remove, 'textChoices': step.choices, 'textMember': step.member,
-             'arriving': arriving, 'files': hands.find, 'seek': hands.seek, 'latest': hands.latest, 'stopCopy': hands.stop_copy, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'battery': power.battery_words, 'stick': power.stick, 'stickWords': power.stick_words, 'heavy': power.heavy, 'nearlyFull': power.full, 'moveLast': move.last, 'moveLook': move.disks, 'moveNeed': lambda: move.need(HOME), 'moveBegin': move.begin, 'moveStop': move.halt, 'windows': hands.windows, 'openNow': hands.now_open, 'closeWindows': lambda ids: [hands.close_windows(ids), GLib.idle_add(Maya.me.edge.closed)][0], 'elsewhere': hands.elsewhere, 'stations': hands.stations,
+             'arriving': arriving, 'files': hands.find, 'seek': hands.seek, 'latest': hands.latest, 'stopCopy': hands.stop_copy, 'read': hands.read, 'change': hands.change, 'sound': hands.sound, 'busy': hands.busy, 'battery': power.battery_words, 'stick': power.stick, 'stickWords': power.stick_words, 'heavy': power.heavy, 'nearlyFull': power.full, 'moveLast': move.last, 'moveLook': move.disks, 'moveNeed': lambda: move.need(HOME), 'moveBegin': move.begin, 'moveStop': move.halt, 'windows': hands.windows, 'openNow': hands.now_open, 'pointers': pointer.state, 'pointerSet': pointer.change, 'closeWindows': lambda ids: [hands.close_windows(ids), GLib.idle_add(Maya.me.edge.closed)][0], 'elsewhere': hands.elsewhere, 'stations': hands.stations,
              'screen': screen.change, 'screenNow': screen.now, 'sizeNow': size.now, 'size': lambda size=None: Maya.me.resize(size), 'nets': nets, 'join': join, 'btState': bluetooth.state, 'btOn': bluetooth.on, 'btKept': bluetooth.kept, 'btOff': bluetooth.leave, 'btForget': bluetooth.forget, 'btLook': lambda: bluetooth.look() and None or bluetooth.state(), 'btConnect': bluetooth.connect, 'btDisconnect': bluetooth.disconnect, 'mics': ear.mics, 'mic': ear.choose, 'letters': studio.letters,
              'driveState': drive.state, 'driveKey': drive.key, 'driveDropKey': drive.forget_key, 'driveConnect': drive.connect, 'driveStop': drive.stop, 'driveForget': drive.forget, 'driveLook': drive.look, 'driveFetch': drive.fetch, 'driveSend': drive.send,
              'sheet': papers.sheet, 'zipLook': papers.look_in, 'unpack': papers.unpack, 'script': papers.write_script, 'slides': drive.slides, 'slidesKnown': drive.slides_known,

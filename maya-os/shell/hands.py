@@ -332,6 +332,13 @@ def snap(which, how):
     GLib.idle_add(place); done.wait(5); return True
 def bring(window):
     if any(w['id'] == window for w in open_windows()): m.run('wmctrl', '-i', '-a', window, wait=5)
+def other_window(d):
+    """The next window, or the last one: Maya and the others in the order in which they were opened, round and round."""
+    l = [w['id'] for w in open_windows()]; front = m.run('xdotool', 'getactivewindow', wait=5).stdout.strip(); front = int(front) if front.isdigit() else 0
+    if not l: return
+    at = next((n + 1 for n, i in enumerate(l) if int(i, 16) == front), 0); to = (at + d) % (len(l) + 1)
+    if to: bring(l[to - 1])
+    else: m.GLib.idle_add(lambda: m.Maya.me.edge.home() and False)
 def close_windows(ids):
     """Asks them to close. One that stays, because it wants to know something, is brought to the front. Returns what is open then."""
     ids = {w['id'] for w in open_windows()} & set(map(str, ids))

@@ -100,7 +100,8 @@ var EACH = 15, sheets = el('div', 'sheets'), strip = el('div', 'apps-strip'), tu
 try { set = Object.assign(set, JSON.parse(OS.ask('read', ['drawer.json'])) || {}); } catch (e) {} if (!Array.isArray(set.order)) set.order = []; if (!Array.isArray(set.hidden)) set.hidden = [];
 function head(name, label, d) { var b = button('', 'head', function () { leaf(at + d); }); b.setAttribute('aria-label', label); b.title = label; b.appendChild(icon('up', 18)); return b; }
 var before = head('up', 'The page before', -1), after = head('up', 'The next page', 1); after.firstChild.style.transform = 'scaleX(-1)';
-sheets.appendChild(strip); launch.appendChild(sheets); launch.appendChild(turn_); [before, dots, after].forEach(function (x) { turn_.appendChild(x); });
+sheets.appendChild(strip); sheets.onscroll = function () { if (sheets.scrollLeft) sheets.scrollLeft = 0; };   // the pages move by themselves only
+ launch.appendChild(sheets); launch.appendChild(turn_); [before, dots, after].forEach(function (x) { turn_.appendChild(x); });
 function own(id) { return id.indexOf('app-') === 0; }
 function inOrder() { var l = APPS.filter(function (a) { return set.hidden.indexOf(a.id) < 0; }), k = function (a) { var i = set.order.indexOf(a.id); return i < 0 ? 1e6 + APPS.indexOf(a) : i; }; return l.sort(function (a, b) { return k(a) - k(b); }); }
 function keepSet() { OS.ask('write', ['drawer.json', JSON.stringify(set)]); }

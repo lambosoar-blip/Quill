@@ -91,7 +91,7 @@ var drag = null, moved = 0;
 function grab(e, i, b) { if (e.button || !i.app) return; drag = { id: i.id, fav: i.fav, b: b, x: e.clientX, y: e.clientY, on: false }; }
 function place(x, y) {   // before which favourite, '' for the end; null when it is not over the dock
   var r = dock.getBoundingClientRect(); if (x < r.left - 30 || x > r.right + 30 || y < r.top - 46) return null;
-  var l = Array.prototype.filter.call(dock.querySelectorAll('.dock-item'), function (b) { return b.item && b.item.fav && !(drag && b.item.id === drag.id); }); for (var k = 0; k < l.length; k++) { var q = l[k].getBoundingClientRect(); if (y < q.bottom && x < q.left + q.width / 2) return l[k].item.id; } return '';
+  var l = Array.prototype.filter.call(dock.querySelectorAll('.dock-item'), function (b) { return b.item && b.item.fav && !(drag && b.item.id === drag.id); }); for (var k = 0; k < l.length; k++) { var q = l[k].getBoundingClientRect(); if (x < q.left + q.width / 2) return l[k].item.id; } return '';
 }
 function mark(before) {   // where it would go
   Array.prototype.forEach.call(dock.querySelectorAll('.dock-item'), function (b) { b.classList.toggle('before', before !== null && b.item && b.item.fav && b.item.id === before); });
